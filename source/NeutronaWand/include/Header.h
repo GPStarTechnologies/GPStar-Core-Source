@@ -471,24 +471,33 @@ bool b_overheat_recovery = false; // Used to prevent wand from erroneously sendi
 bool b_wand_boot_error_on = false;
 uint32_t i_firing_start_ms = 0; // Time in MS to mark when firing began.
 uint32_t i_cts_firing_start_ms = 0; // Time in MS to mark when CTS firing began.
+
+/*
+ * ESP32-only infrared actions associated with wand firing edges and durations.
+ * These event values are used within an array of triggers based on configs.
+ */
 #ifdef ESP32
+const uint8_t IR_TRIGGER_EVENT_COUNT = 6; // Number of firing and CTS events with IR settings.
+const uint8_t IR_TRIGGER_MIN_ENTRY_INDEX = 2; // First selectable IR entry index; keep aligned with infrared.html.
+const uint32_t IR_TRIGGER_DELAY_MAX_MS = 60000; // Maximum delay in milliseconds; keep aligned with infrared.html.
+
+// Constant indexes for triggers, as used with firing boundary functions.
 enum IR_TRIGGER_EVENT : uint8_t {
-  IR_TRIGGER_FIRING_START,
-  IR_TRIGGER_FIRING_END,
-  IR_TRIGGER_CTS_START,
-  IR_TRIGGER_CTS_END,
-  IR_TRIGGER_FIRING_AFTER,
-  IR_TRIGGER_CTS_AFTER,
-  IR_TRIGGER_EVENT_COUNT
+  IR_TRIGGER_FIRING_START = 0,
+  IR_TRIGGER_FIRING_DELAY = 1,
+  IR_TRIGGER_FIRING_END = 2,
+  IR_TRIGGER_CTS_START = 3,
+  IR_TRIGGER_CTS_DELAY = 4,
+  IR_TRIGGER_CTS_END = 5
 };
-const uint8_t IR_TRIGGER_COMMAND_DISABLED = 0xFF;
+
+// Configuration for IR actions assigned to a trigger.
 struct IR_TRIGGER_CONFIG {
-  uint8_t commandIndex = IR_TRIGGER_COMMAND_DISABLED;
-  uint32_t delayMs = 0;
+  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index, or IR_NULL_COMMAND when disabled.
+  uint32_t delayMs = 0; // Applicable only to IR_TRIGGER_FIRING_DELAY and IR_TRIGGER_CTS_DELAY
+  bool triggered = false; // Runtime only: an assigned IR action has been attempted.
 };
-IR_TRIGGER_CONFIG irTriggerSettings[IR_TRIGGER_EVENT_COUNT] = {};
-bool b_ir_firing_duration_triggered = false;
-bool b_ir_cts_duration_triggered = false;
+IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {}; // Current triggers.
 #endif
 
 /*

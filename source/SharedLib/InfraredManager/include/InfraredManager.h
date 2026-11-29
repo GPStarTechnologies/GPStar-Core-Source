@@ -124,7 +124,8 @@ enum IR_COMMAND_INDEX : uint8_t {
   IR_TRAP_FAIL     = 6,
   IR_TRAP_CAPTURE  = 7,
   IR_TRAP_RESERVED = 8,
-  IR_GHOST_IN_TRAP = 9
+  IR_GHOST_IN_TRAP = 9,
+  IR_NULL_COMMAND  = 255
 };
 
 // Limits and constants for the command array entries.
@@ -180,6 +181,18 @@ public:
    * @return True if the index is valid and the slot is configured.
    */
   bool getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) const;
+
+  /**
+   * Copy all command slots, including unconfigured slots.
+   * @return True if command storage is available.
+   */
+  bool getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const;
+
+  /**
+   * Persist all editable command slots together, preserving protected slots.
+   * @return True if the entries are valid and persistence succeeds.
+   */
+  bool setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]);
 
   /**
    * Store or replace a custom command and persist the full slot array.

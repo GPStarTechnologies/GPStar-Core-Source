@@ -802,39 +802,42 @@ bool loadInfraredTriggerSettings() {
 
   IR_TRIGGER_CONFIG loadedSettings[IR_TRIGGER_EVENT_COUNT] = {};
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    loadedSettings[eventIndex].commandIndex = storedSettings[eventIndex];
+    loadedSettings[eventIndex].entryIndex = storedSettings[eventIndex];
   }
 
   uint8_t delayOffset = IR_TRIGGER_EVENT_COUNT;
-  for(uint8_t eventIndex = IR_TRIGGER_FIRING_AFTER; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    uint32_t delayMs = 0;
-    for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
-      delayMs |= static_cast<uint32_t>(storedSettings[delayOffset++]) << (byteIndex * 8);
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      uint32_t delayMs = 0;
+      for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
+        delayMs |= static_cast<uint32_t>(storedSettings[delayOffset++]) << (byteIndex * 8);
+      }
+      loadedSettings[eventIndex].delayMs = delayMs;
     }
-    loadedSettings[eventIndex].delayMs = delayMs;
   }
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     const IR_TRIGGER_CONFIG& trigger = loadedSettings[eventIndex];
-    bool isTimedEvent = eventIndex >= IR_TRIGGER_FIRING_AFTER;
-    if((trigger.commandIndex == IR_TRIGGER_COMMAND_DISABLED && trigger.delayMs != 0) ||
-       (trigger.commandIndex != IR_TRIGGER_COMMAND_DISABLED &&
-        ((isTimedEvent && trigger.delayMs == 0) || (!isTimedEvent && trigger.delayMs != 0)))) {
+    bool isTimedEvent = eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY;
+    if((trigger.entryIndex == IR_NULL_COMMAND && trigger.delayMs != 0) ||
+       (trigger.entryIndex != IR_NULL_COMMAND &&
+        ((isTimedEvent && (trigger.delayMs == 0 || trigger.delayMs > IR_TRIGGER_DELAY_MAX_MS)) ||
+         (!isTimedEvent && trigger.delayMs != 0)))) {
       return false;
     }
 
-    if(trigger.commandIndex != IR_TRIGGER_COMMAND_DISABLED) {
+    if(trigger.entryIndex != IR_NULL_COMMAND) {
       IR_COMMAND_ENTRY commandEntry = {};
-      if(irManager == nullptr ||
-         !irManager->getCommandEntry(trigger.commandIndex, commandEntry) ||
-         commandEntry.protection != IR_READ_WRITE) {
+      if(trigger.entryIndex < IR_TRIGGER_MIN_ENTRY_INDEX ||
+         irManager == nullptr ||
+         !irManager->getCommandEntry(trigger.entryIndex, commandEntry)) {
         return false;
       }
     }
   }
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    irTriggerSettings[eventIndex] = loadedSettings[eventIndex];
+    IR_TRIGGERS[eventIndex] = loadedSettings[eventIndex];
   }
   return true;
 }
@@ -846,13 +849,15 @@ bool saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG* settings) {
 
   uint8_t storedSettings[IR_TRIGGER_EVENT_COUNT + 8] = {};
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    storedSettings[eventIndex] = settings[eventIndex].commandIndex;
+    storedSettings[eventIndex] = settings[eventIndex].entryIndex;
   }
 
   uint8_t delayOffset = IR_TRIGGER_EVENT_COUNT;
-  for(uint8_t eventIndex = IR_TRIGGER_FIRING_AFTER; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
-      storedSettings[delayOffset++] = static_cast<uint8_t>(settings[eventIndex].delayMs >> (byteIndex * 8));
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
+        storedSettings[delayOffset++] = static_cast<uint8_t>(settings[eventIndex].delayMs >> (byteIndex * 8));
+      }
     }
   }
 

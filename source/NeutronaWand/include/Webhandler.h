@@ -29,11 +29,11 @@ extern InfraredManager* irManager;
 
 const char* const IR_TRIGGER_EVENT_NAMES[IR_TRIGGER_EVENT_COUNT] = {
   "firing_start",
+  "firing_delay",
   "firing_end",
   "cts_start",
-  "cts_end",
-  "firing_after",
-  "cts_after"
+  "cts_delay",
+  "cts_end"
 };
 
 // Declare the external binary data markers for embedded files.
@@ -524,20 +524,20 @@ String getInfraredSlots() {
   JsonObject triggers = jsonBody["triggers"].to<JsonObject>();
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     JsonObject trigger = triggers[IR_TRIGGER_EVENT_NAMES[eventIndex]].to<JsonObject>();
-    uint8_t commandIndex = irTriggerSettings[eventIndex].commandIndex;
-    if(commandIndex == IR_TRIGGER_COMMAND_DISABLED) {
-      trigger["commandIndex"] = nullptr;
+    uint8_t entryIndex = IR_TRIGGERS[eventIndex].entryIndex;
+    if(entryIndex == IR_NULL_COMMAND) {
+      trigger["entryIndex"] = nullptr;
     }
     else {
-      trigger["commandIndex"] = commandIndex;
+      trigger["entryIndex"] = entryIndex;
     }
 
-    if(eventIndex >= IR_TRIGGER_FIRING_AFTER) {
-      if(commandIndex == IR_TRIGGER_COMMAND_DISABLED) {
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      if(entryIndex == IR_NULL_COMMAND) {
         trigger["delayMs"] = nullptr;
       }
       else {
-        trigger["delayMs"] = irTriggerSettings[eventIndex].delayMs;
+        trigger["delayMs"] = IR_TRIGGERS[eventIndex].delayMs;
       }
     }
   }
@@ -1627,28 +1627,28 @@ void handleInfraredSignal(AsyncWebServerRequest *request) {
   bool validCommand = request->hasParam("command");
   String commandValue = validCommand ? request->getParam("command")->value() : "";
   validCommand = validCommand && commandValue.length() > 0;
-  uint16_t commandIndex = 0;
+  uint16_t entryIndex = 0;
 
   for(size_t characterIndex = 0; validCommand && characterIndex < commandValue.length(); characterIndex++) {
     char character = commandValue[characterIndex];
     if(character < '0' || character > '9') {
       validCommand = false;
     } else {
-      commandIndex = commandIndex * 10 + (character - '0');
-      if(commandIndex >= IR_COMMAND_MAX) {
+      entryIndex = entryIndex * 10 + (character - '0');
+      if(entryIndex >= IR_COMMAND_MAX) {
         validCommand = false;
       }
     }
   }
 
   if(validCommand) {
-    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(commandIndex));
+    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(entryIndex));
     jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
   }
   else {
     jsonResponse["status"] = "failure";
     jsonResponse["error"] = request->hasParam("command")
-      ? "Invalid command index"
+      ? "Invalid entry index"
       : "Missing 'command' parameter";
   }
 
@@ -2189,11 +2189,10 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     return;
   }
 
-  IR_COMMAND_ENTRY originalEntries[IR_COMMAND_MAX] = {};
   IR_COMMAND_ENTRY commandEntries[IR_COMMAND_MAX] = {};
-  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
-    irManager->getCommandEntry(index, originalEntries[index]);
-    commandEntries[index] = originalEntries[index];
+  if(!irManager->getCommandEntries(commandEntries)) {
+    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Infrared command storage is unavailable."));
+    return;
   }
 
   IR_TRIGGER_CONFIG updatedTriggers[IR_TRIGGER_EVENT_COUNT] = {};
@@ -2205,47 +2204,48 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     }
 
     JsonObject eventTrigger = eventValue.as<JsonObject>();
-    bool isTimedEvent = eventIndex >= IR_TRIGGER_FIRING_AFTER;
+    bool isTimedEvent = eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY;
     if(eventTrigger.size() != (isTimedEvent ? 2 : 1) ||
-       !eventTrigger.containsKey("commandIndex")) {
+       !eventTrigger["entryIndex"].is<JsonVariant>()) {
       sendInvalidRequest("Each trigger must contain its required fields only.");
       return;
     }
 
-    JsonVariant commandValue = eventTrigger["commandIndex"];
-    if(commandValue.isNull()) {
-      updatedTriggers[eventIndex].commandIndex = IR_TRIGGER_COMMAND_DISABLED;
+    JsonVariant entryValue = eventTrigger["entryIndex"];
+    if(entryValue.isNull()) {
+      updatedTriggers[eventIndex].entryIndex = IR_NULL_COMMAND;
     }
     else {
-      if(!commandValue.is<int>()) {
-        sendInvalidRequest("Trigger commandIndex must be a slot number or null.");
+      if(!entryValue.is<int>()) {
+        sendInvalidRequest("Trigger entryIndex must be an entry number or null.");
         return;
       }
 
-      int commandIndex = commandValue.as<int>();
-      if(commandIndex < 0 || commandIndex >= IR_COMMAND_MAX) {
-        sendInvalidRequest("Trigger commandIndex is outside the configured slot range.");
+      int entryIndex = entryValue.as<int>();
+      if(entryIndex < IR_TRIGGER_MIN_ENTRY_INDEX || entryIndex >= IR_COMMAND_MAX) {
+        sendInvalidRequest("Trigger entryIndex is outside the permitted entry range.");
         return;
       }
-      updatedTriggers[eventIndex].commandIndex = static_cast<uint8_t>(commandIndex);
+      updatedTriggers[eventIndex].entryIndex = static_cast<uint8_t>(entryIndex);
     }
 
     if(isTimedEvent) {
-      if(!eventTrigger.containsKey("delayMs")) {
+      if(!eventTrigger["delayMs"].is<JsonVariant>()) {
         sendInvalidRequest("Timed triggers must include delayMs.");
         return;
       }
 
       JsonVariant delayValue = eventTrigger["delayMs"];
-      if(updatedTriggers[eventIndex].commandIndex == IR_TRIGGER_COMMAND_DISABLED) {
+      if(updatedTriggers[eventIndex].entryIndex == IR_NULL_COMMAND) {
         if(!delayValue.isNull()) {
           sendInvalidRequest("Disabled timed triggers must use a null delayMs.");
           return;
         }
       }
       else {
-        if(!delayValue.is<uint32_t>() || delayValue.as<uint32_t>() == 0) {
-          sendInvalidRequest("Enabled timed triggers require a positive delayMs value.");
+        if(!delayValue.is<uint32_t>() || delayValue.as<uint32_t>() == 0 ||
+           delayValue.as<uint32_t>() > IR_TRIGGER_DELAY_MAX_MS) {
+          sendInvalidRequest("Enabled timed triggers require delayMs from 1 to 60000.");
           return;
         }
         updatedTriggers[eventIndex].delayMs = delayValue.as<uint32_t>();
@@ -2344,7 +2344,8 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     }
 
     JsonObject entry = entryValue.as<JsonObject>();
-    memset(commandEntries[index].name, 0, sizeof(commandEntries[index].name));
+    IR_COMMAND_ENTRY parsedEntry = commandEntries[index];
+    memset(parsedEntry.name, 0, sizeof(parsedEntry.name));
 
     if(!entry["name"].is<const char*>()) {
       sendInvalidRequest("Each entry must include a string name.");
@@ -2358,6 +2359,9 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     }
 
     if(name.size() == 0) {
+      if(commandEntries[index].protection == IR_READ_WRITE) {
+        commandEntries[index] = {};
+      }
       continue;
     }
 
@@ -2367,9 +2371,9 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
         sendInvalidRequest("Entry names must contain printable ASCII characters.");
         return;
       }
-      commandEntries[index].name[characterIndex] = static_cast<char>(character);
+      parsedEntry.name[characterIndex] = static_cast<char>(character);
     }
-    commandEntries[index].name[name.size()] = '\0';
+    parsedEntry.name[name.size()] = '\0';
 
     if(!entry["protocol"].is<int>()) {
       sendInvalidRequest("Each entry must include a numeric protocol.");
@@ -2380,62 +2384,51 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
       sendInvalidRequest("Protocol must be NEC (0), NEC RAW (1), or TIMINGS (2).");
       return;
     }
-    commandEntries[index].protocol = static_cast<uint8_t>(protocol);
+    parsedEntry.protocol = static_cast<uint8_t>(protocol);
 
     if(protocol == IR_NEC) {
-      if(!parseBytePair(entry["address"], commandEntries[index].address) ||
-         !parseBytePair(entry["command"], commandEntries[index].command)) {
+      if(!parseBytePair(entry["address"], parsedEntry.address) ||
+         !parseBytePair(entry["command"], parsedEntry.command)) {
         sendInvalidRequest("Address and command must each contain two byte values from 0 to 255.");
         return;
       }
     }
-    else if(protocol == IR_RAW_TIMINGS && !parseRawTimings(entry["rawData"], commandEntries[index])) {
+    else if(protocol == IR_RAW_TIMINGS && !parseRawTimings(entry["rawData"], parsedEntry)) {
       sendInvalidRequest("TIMINGS protocol requires 1 to 40 comma-separated values from 1 to 65535.");
       return;
+    }
+
+    if(commandEntries[index].protection == IR_READ_WRITE) {
+      commandEntries[index] = parsedEntry;
     }
   }
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    uint8_t commandIndex = updatedTriggers[eventIndex].commandIndex;
-    if(commandIndex == IR_TRIGGER_COMMAND_DISABLED) {
+    uint8_t entryIndex = updatedTriggers[eventIndex].entryIndex;
+    if(entryIndex == IR_NULL_COMMAND) {
       continue;
     }
 
-    const IR_COMMAND_ENTRY& commandEntry = commandEntries[commandIndex];
-    if(commandEntry.name[0] == '\0' || commandEntry.protection != IR_READ_WRITE) {
-      sendInvalidRequest("Triggers may only reference configured user-editable signal slots.");
+    const IR_COMMAND_ENTRY& commandEntry = commandEntries[entryIndex];
+    if(commandEntry.name[0] == '\0') {
+      sendInvalidRequest("Triggers may only reference configured entries.");
       return;
     }
   }
 
-  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
-    if(originalEntries[index].protection != IR_READ_WRITE) {
-      continue;
-    }
-
-    bool saved = commandEntries[index].name[0] == '\0'
-      ? irManager->clearCommandEntry(index)
-      : irManager->setCommandEntry(index, commandEntries[index]);
-
-    if(!saved) {
-      String reason = "Unable to save infrared entry slot ";
-      reason += String(index + 1);
-      reason += ".";
-      request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus(reason));
-      return;
-    }
+  if(!irManager->setCommandEntries(commandEntries)) {
+    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Unable to save infrared entries."));
+    return;
   }
 
   if(!saveInfraredTriggerSettings(updatedTriggers)) {
-    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Unable to save infrared trigger settings."));
+    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Infrared entries were saved, but unable to save trigger settings."));
     return;
   }
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
-    irTriggerSettings[eventIndex] = updatedTriggers[eventIndex];
+    IR_TRIGGERS[eventIndex] = updatedTriggers[eventIndex];
   }
-  b_ir_firing_duration_triggered = false;
-  b_ir_cts_duration_triggered = false;
 
   request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus());
 }); // infraredChangeHandler

@@ -201,5 +201,26 @@
       "rawData": []
     }
   ],
-  "triggers": {}
+  "triggers": {
+    "firing_start": {
+      "entryIndex": null
+    },
+    "firing_delay": {
+      "entryIndex": null,
+      "delayMs": null
+    },
+    "firing_end": {
+      "entryIndex": null
+    },
+    "cts_start": {
+      "entryIndex": null
+    },
+    "cts_delay": {
+      "entryIndex": null,
+      "delayMs": null
+    },
+    "cts_end": {
+      "entryIndex": null
+    }
+  }
 }

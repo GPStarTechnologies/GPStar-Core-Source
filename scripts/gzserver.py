@@ -343,11 +343,11 @@ class GzipHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if endpoint == '/infrared/update' and (
             not isinstance(body, dict)
-            or set(body) != {'signals', 'triggers'}
-            or not isinstance(body['signals'], list)
+            or set(body) != {'entries', 'triggers'}
+            or not isinstance(body['entries'], list)
             or not isinstance(body['triggers'], dict)
         ):
-            self.send_error(400, "Infrared settings must contain signals and triggers")
+            self.send_error(400, "Infrared settings must contain entries and triggers")
             return
         
         response = {"success": True, "received": len(body)}

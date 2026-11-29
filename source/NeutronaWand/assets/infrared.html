@@ -22,7 +22,7 @@
       <div class="setting" id="commandSelect" hidden>
         <label for="command"><b>Signal:</b></label>
         <select id="command"></select>
-        <button type="button" id="btnTest" class="orange" onclick="triggerInfrared()">Test IR</button>
+        <button type="button" id="btnTest" class="orange ir-test-button" onclick="triggerInfrared()">Test IR</button>
       </div>
     </div>
 
@@ -52,8 +52,8 @@
       <table>
         <thead>
           <tr>
-            <th scope="col">Event</th>
-            <th scope="col">Signal</th>
+            <th scope="col">Trigger</th>
+            <th scope="col">IR Entry</th>
             <th scope="col">Delay (ms)</th>
           </tr>
         </thead>
@@ -78,6 +78,8 @@
       const IR_ENTRIES_MAX = 20;
       const IR_ENTRY_NAME_MAX = 20;
       const IR_RAW_TIMINGS_MAX = 40;
+      const IR_TRIGGER_MIN_ENTRY_INDEX = 2;
+      const IR_TRIGGER_DELAY_MAX_MS = 60000;
       const IR_PROTECTION_READ_WRITE = 0;
       // These protocol values must stay aligned with the firmware IR_PROTOCOL enum.
       const IR_PROTOCOL_OPTIONS = [
@@ -92,12 +94,12 @@
         "Command Byte 2"
       ];
       const IR_TRIGGER_EVENTS = [
-        { key: "firing_start", label: "Firing starts", timed: false },
-        { key: "firing_end", label: "Firing ends", timed: false },
-        { key: "cts_start", label: "Crossing the streams starts", timed: false },
-        { key: "cts_end", label: "Crossing the streams ends", timed: false },
-        { key: "firing_after", label: "Firing duration reached", timed: true },
-        { key: "cts_after", label: "CTS duration reached", timed: true }
+        { key: "firing_start", label: "Firing Starts", timed: false },
+        { key: "firing_delay", label: "Firing Elapsed", timed: true },
+        { key: "firing_end", label: "Firing Ends", timed: false },
+        { key: "cts_start", label: "CTS Starts", timed: false },
+        { key: "cts_delay", label: "CTS Elapsed", timed: true },
+        { key: "cts_end", label: "CTS Ends", timed: false }
       ];
 
       window.addEventListener("load", onLoad);
@@ -136,7 +138,7 @@
             var delayInput = document.createElement("input");
             delayInput.type = "number";
             delayInput.min = "1";
-            delayInput.max = "4294967295";
+            delayInput.max = IR_TRIGGER_DELAY_MAX_MS.toString();
             delayInput.step = "1";
             delayInput.className = "ir-trigger-delay";
             delayInput.setAttribute("aria-label", event.label + " delay in milliseconds");
@@ -145,9 +147,6 @@
             commandSelect.addEventListener("change", function () {
               delayInput.disabled = commandSelect.value === "";
             });
-          }
-          else {
-            delayCell.textContent = "—";
           }
           row.appendChild(delayCell);
           rows.appendChild(row);
@@ -368,7 +367,7 @@
         document.getElementById("commandSelect").hidden = !hasEntries;
       }
 
-      // Populate trigger choices from configured, user-editable signal slots.
+      // Populate trigger choices from configured signal slots.
       function populateTriggerControls(triggers, entries) {
         IR_TRIGGER_EVENTS.forEach(function (event) {
           var row = document.getElementById("irTriggerRows").rows[IR_TRIGGER_EVENTS.indexOf(event)];
@@ -377,10 +376,9 @@
             commandSelect.remove(1);
           }
 
-          for (var index = 0; index < entries.length && index < IR_ENTRIES_MAX; index++) {
+          for (var index = IR_TRIGGER_MIN_ENTRY_INDEX; index < entries.length && index < IR_ENTRIES_MAX; index++) {
             var entry = entries[index];
-            if (!entry || entry.protection !== IR_PROTECTION_READ_WRITE ||
-                typeof entry.name !== "string" || !entry.name) continue;
+            if (!entry || typeof entry.name !== "string" || !entry.name) continue;
 
             var option = document.createElement("option");
             option.value = index.toString();
@@ -389,10 +387,10 @@
           }
 
           var trigger = triggers[event.key];
-          var commandIndex = trigger && Number.isInteger(trigger.commandIndex)
-            ? trigger.commandIndex.toString()
+          var entryIndex = trigger && Number.isInteger(trigger.entryIndex)
+            ? trigger.entryIndex.toString()
             : "";
-          commandSelect.value = commandIndex;
+          commandSelect.value = entryIndex;
 
           if (event.timed) {
             var delayInput = row.querySelector(".ir-trigger-delay");
@@ -465,16 +463,16 @@
           var event = IR_TRIGGER_EVENTS[eventIndex];
           var row = document.getElementById("irTriggerRows").rows[eventIndex];
           var commandValue = row.querySelector(".ir-trigger-command").value;
-          var commandIndex = commandValue === "" ? null : Number(commandValue);
-          var trigger = { commandIndex: commandIndex };
+          var entryIndex = commandValue === "" ? null : Number(commandValue);
+          var trigger = { entryIndex: entryIndex };
           if (event.timed) {
             var delayValue = row.querySelector(".ir-trigger-delay").value;
-            if (commandIndex !== null &&
-                (!/^\d+$/.test(delayValue) || Number(delayValue) < 1 || Number(delayValue) > 4294967295)) {
-              alert("Enter a positive whole-number delay in milliseconds for " + event.label + ".");
+            if (entryIndex !== null &&
+                (!/^\d+$/.test(delayValue) || Number(delayValue) < 1 || Number(delayValue) > IR_TRIGGER_DELAY_MAX_MS)) {
+              alert("Enter a whole-number delay from 1 to 60000 milliseconds for " + event.label + ".");
               return;
             }
-            trigger.delayMs = commandIndex === null ? null : Number(delayValue);
+            trigger.delayMs = entryIndex === null ? null : Number(delayValue);
           }
           triggers[event.key] = trigger;
         }

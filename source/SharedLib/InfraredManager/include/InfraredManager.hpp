@@ -241,6 +241,47 @@ bool InfraredManager::getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) co
   return true;
 }
 
+bool InfraredManager::getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const {
+  if(!m_EntriesAvailable) {
+    return false;
+  }
+
+  memcpy(entries, m_Entries, sizeof(m_Entries));
+  return true;
+}
+
+bool InfraredManager::setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) {
+  if(!m_EntriesAvailable) {
+    return false;
+  }
+
+  IR_COMMAND_ENTRY candidate[IR_COMMAND_MAX];
+  memcpy(candidate, m_Entries, sizeof(candidate));
+  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
+    if(m_Entries[index].protection != IR_READ_WRITE) {
+      continue;
+    }
+
+    if(entries[index].name[0] == '\0') {
+      candidate[index] = {};
+    }
+    else {
+      if(!isValidCommand(entries[index])) {
+        return false;
+      }
+      candidate[index] = entries[index];
+      candidate[index].protection = IR_READ_WRITE;
+    }
+  }
+
+  if(!saveAllCommands(candidate)) {
+    return false;
+  }
+
+  memcpy(m_Entries, candidate, sizeof(m_Entries));
+  return true;
+}
+
 bool InfraredManager::setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& entry) {
   if(!m_EntriesAvailable ||
      index >= IR_COMMAND_MAX ||

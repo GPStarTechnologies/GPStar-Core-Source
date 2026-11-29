@@ -67,7 +67,7 @@ These endpoints return JSON data from mock files:
 | `GET /wifi/settings` | WiFi configuration | `wifi_settings.json` |
 | `GET /wifi/networks` | Available networks | `wifi_networks.json` |
 | `GET /wifi/restart` | Restart WiFi (returns settings) | `wifi_restart.json` |
-| `GET /infrared/settings` | Custom infrared signals and triggers | `infrared_settings.json` |
+| `GET /infrared/settings` | Custom infrared entries and triggers | `infrared_settings.json` |
 
 ### Action Endpoints (PUT/DELETE)
 
@@ -172,7 +172,7 @@ These endpoints accept JSON body data. POST endpoints return `{"success": true, 
 | `POST /config/blaster/save` | Save blaster config | `{"blasterMode": 1, "fireRate": 2}` |
 | `POST /password/update` | Update WiFi password | `{"password": "newpassword123"}` |
 | `POST /wifi/update` | Update WiFi settings | `{"active": {"ssid": "MyWiFi", "password": "pass"}}` |
-| `PUT /infrared/update` | Save infrared settings | All 10 signal slots and an empty `triggers` object |
+| `PUT /infrared/update` | Save infrared settings | All 20 IR command entries and all six named triggers |
 
 ### Static Files (Automatic .gz Support)
 

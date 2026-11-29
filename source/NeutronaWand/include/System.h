@@ -2282,94 +2282,111 @@ void stopMashErrorSounds() {
   stopEffect(S_SMASH_ERROR_RESTART);
 }
 
+// Send the configured infrared command for one firing event, if a command is assigned.
 #ifdef ESP32
 void sendInfraredTrigger(IR_TRIGGER_EVENT eventIndex) {
-  const IR_TRIGGER_CONFIG& trigger = irTriggerSettings[eventIndex];
-  if(trigger.commandIndex == IR_TRIGGER_COMMAND_DISABLED) {
+  IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[eventIndex];
+  if(trigger.entryIndex == IR_NULL_COMMAND) {
     return;
   }
 
+  // Record an attempt even if sending fails, avoiding retries on every loop.
+  trigger.triggered = true;
   if(irManager == nullptr) {
     sendDebug("Unable to send configured infrared trigger: manager is unavailable.");
     return;
   }
 
-  JsonDocument result = irManager->sendCommand(trigger.commandIndex);
+  JsonDocument result = irManager->sendCommand(trigger.entryIndex);
   if(result["status"] != "success") {
     const char* errorMessage = result["error"] | "Unknown infrared send error";
     sendDebug(String("Configured infrared trigger failed: ") + errorMessage);
   }
 }
+
+// Clear the runtime state for every IR trigger.
+void resetInfraredTriggers() {
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex].triggered = false;
+  }
+}
 #endif
 
+/*
+ * Called on every target. Edge handlers maintain shared firing durations; ESP32 builds
+ * additionally evaluate configured infrared delay triggers here.
+ */
 void checkFiringTimers() {
 #ifdef ESP32
-  if(b_firing && !b_ir_firing_duration_triggered) {
-    const IR_TRIGGER_CONFIG& trigger = irTriggerSettings[IR_TRIGGER_FIRING_AFTER];
-    if(trigger.commandIndex != IR_TRIGGER_COMMAND_DISABLED &&
+  if(b_firing) {
+    const IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[IR_TRIGGER_FIRING_DELAY];
+    if(!trigger.triggered && trigger.entryIndex != IR_NULL_COMMAND &&
        static_cast<uint32_t>(millis() - i_firing_start_ms) >= trigger.delayMs) {
-      b_ir_firing_duration_triggered = true;
-      sendInfraredTrigger(IR_TRIGGER_FIRING_AFTER);
+      sendInfraredTrigger(IR_TRIGGER_FIRING_DELAY);
     }
   }
 
-  if(b_firing_cross_streams && !b_ir_cts_duration_triggered) {
-    const IR_TRIGGER_CONFIG& trigger = irTriggerSettings[IR_TRIGGER_CTS_AFTER];
-    if(trigger.commandIndex != IR_TRIGGER_COMMAND_DISABLED &&
+  if(b_firing_cross_streams) {
+    const IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[IR_TRIGGER_CTS_DELAY];
+    if(!trigger.triggered && trigger.entryIndex != IR_NULL_COMMAND &&
        static_cast<uint32_t>(millis() - i_cts_firing_start_ms) >= trigger.delayMs) {
-      b_ir_cts_duration_triggered = true;
-      sendInfraredTrigger(IR_TRIGGER_CTS_AFTER);
+      sendInfraredTrigger(IR_TRIGGER_CTS_DELAY);
     }
   }
 #endif
 }
 
+// Maintain shared firing timers on every board; infrared dispatch is ESP32-only.
 void firingEventStart() {
   i_firing_start_ms = millis();
 #ifdef ESP32
-  b_ir_firing_duration_triggered = false;
   sendInfraredTrigger(IR_TRIGGER_FIRING_START);
 #endif
 }
 
+// Clear the shared firing timer and dispatch the optional ESP32 infrared edge action.
 void firingEventEnd() {
 #ifdef ESP32
   if(b_firing) {
     sendInfraredTrigger(IR_TRIGGER_FIRING_END);
   }
-  b_ir_firing_duration_triggered = false;
+  resetInfraredTriggers();
 #endif
   i_firing_start_ms = 0;
 }
 
+// Maintain shared CTS state and timing; dispatch the optional ESP32 infrared edge action.
 void ctsFiringStart() {
-#ifdef ESP32
   if(!b_firing_cross_streams) {
     b_firing_cross_streams = true;
     i_cts_firing_start_ms = millis();
-    b_ir_cts_duration_triggered = false;
+#ifdef ESP32
     sendInfraredTrigger(IR_TRIGGER_CTS_START);
-  }
 #endif
+  }
 }
 
+// Clear shared CTS state and timing, and dispatch the optional ESP32 infrared edge action.
 void ctsFiringEnd() {
 #ifdef ESP32
   if(b_firing_cross_streams) {
     sendInfraredTrigger(IR_TRIGGER_CTS_END);
   }
-  b_ir_cts_duration_triggered = false;
+  IR_TRIGGERS[IR_TRIGGER_CTS_START].triggered = false;
+  IR_TRIGGERS[IR_TRIGGER_CTS_END].triggered = false;
 #endif
   b_firing_cross_streams = false;
   i_cts_firing_start_ms = 0;
 }
 
+// Return elapsed firing time, or zero when sustained firing is inactive.
 uint32_t getFiringDurationMs() {
   return b_firing
     ? static_cast<uint32_t>(millis() - i_firing_start_ms)
     : 0;
 }
 
+// Return elapsed CTS time, or zero when CTS firing is inactive.
 uint32_t getCTSFiringDurationMs() {
   return b_firing_cross_streams
     ? static_cast<uint32_t>(millis() - i_cts_firing_start_ms)
