@@ -298,15 +298,20 @@ const uint8_t i_bargraph_ramp_interval = 120;
 uint8_t i_bargraph_status = 0;
 
 /*
- * (Optional) Barmeter 28-segment bargraph configuration and timers.
- * Part #: BL28Z-3005SA04Y
+ * GPStar GPS-B-Y-30 30 segment bargraph or Barmeter 28 segment bargraph configuration and timers.
+ * GPStar Part #: GPS-B-Y-30
+ * Barmeter Part #: BL28Z-3005SA04Y
  */
 HT16K33 ht_bargraph;
 
 /*
- * Used to change to 28-segment bargraph features.
  * The bargraph is automatically detected on boot and sets this to true.
- * Part #: BL28Z-3005SA04Y
+ * GPStar Part #: GPS-B-Y-30
+ * Barmeter Part #: BL28Z-3005SA04Y
+ * 
+ * SEGMENTS_5 => Hasbro
+ * SEGMENTS_28 => Barmeter BL28Z-3005SA04Y
+ * SEGMENTS_30 => GPStar GPS-B-Y-30
  */
 enum BARGRAPH_TYPES : uint8_t {
   SEGMENTS_UNKNOWN = 0,
@@ -328,7 +333,7 @@ const uint8_t i_bargraph_multiplier_ramp_2021 = 16;
 uint16_t i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021;
 
 /*
- * (Optional) Barmeter 28-segment bargraph mapping.
+ * Barmeter 28 segment bargraph mapping.
  * Part #: BL28Z-3005SA04Y
 
  * Segment Layout:
@@ -343,7 +348,7 @@ const uint8_t i_bargraph_normal[i_bargraph_segments - 2] PROGMEM = {0, 16, 32, 4
 const uint8_t i_bargraph_power_table_28[MAX_POWER_LEVEL + 1] PROGMEM = {0, 4, 11, 16, 22, 27};
 
 /*
- * (Optional) 30 Segment bargraph mapping.
+ * GPStar GPS-B-Y-30 30 segment bargraph mapping.
 
  * Segment Layout:
  * 5: full: 24 - 29  (6 segments)
