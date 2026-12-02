@@ -36,7 +36,6 @@
     "softIron9": null,
     "magField": null,
     "useStandalone": "Allows the device to be used independently without being attached to a GPStar Proton Pack.",
-    "irWhileFiring": "Enables IR output while firing streams (disabled by default to preserve animation speeds).",
     "ledType": "Specifies the colour channel order for addressable LEDs (RGB, GRB, or GBR) to match your specific LED strip hardware.",
     "numLeds": "Number of addressable LEDs in the strip (50-500) for Stream Effects device configuration.",
     "nixieCount": "Number of nixie tube indicators to display on the Belt Gizmo device (7, 8, or 10 depending on prop variant).",
@@ -55,6 +54,9 @@
     "wandPower5": "Damage per hit at power level 5",
     "autoReset": "Whether the target will automatically reset or not",
     "autoResetDelay": "Milliseconds before target automatically resets"
+  },
+  "infrared": {
+    "irWhileFiring": "Enables IR output while firing streams (disabled by default to preserve animation speeds).",
   },
   "network": {
     "extEnabled": "Enables the device to connect to an external 2.4GHz WiFi network (e.g., your home network) instead of only operating as an access point.",
@@ -147,8 +149,8 @@
     "audioVolumeBoosted": "Allows the connected audio board to reach a maximum of +10dB (200%) if enabled. Otherwise, maximum amplification is 0dB (100%).",
     "gpstarAudioLed": "Controls the status LED on GPStar audio boards, which indicates audio playback activity. Useful for troubleshooting audio issues.",
     "numBargraphSegments": "Specifies the number of LED segments in the bargraph: 28 or 30, depending on your hardware configuration.",
-    "bargraphIdleAnimation": "Sets which animation style the bargraph uses when idle: Default (theme-appropriate), Super Hero, or Mode Original.",
-    "bargraphFireAnimation": "Sets which animation style the bargraph uses when firing: Default (theme-appropriate), Super Hero, or Mode Original.",
+    "bargraphIdleAnimation": "Sets which animation style the bargraph uses when idle: Default (theme-appropriate), Super Hero (scrolling), or Mode Original (bouncing).",
+    "bargraphFireAnimation": "Sets which animation style the bargraph uses when firing: Default (theme-appropriate), Super Hero (scrolling), or Mode Original (bouncing).",
     "bargraphOverheatBlink": "When enabled, error/overheating states will cause the bargraph to blink and alert sounds to play.",
     "invertWandBargraph": "When enabled, reverses the direction of bargraph animations (useful if the bargraph was installed upside-down).",
     "ledWandCount": "Specifies the barrel LED configuration: Hasbro (5 LEDs), Frutto (49 LEDs), GPStar Neutrona Barrel (50 LEDs), GPStar Neutrona Barrel II (49 LEDs + IR), or GPStar Neutrona Barrel Mini (2 LEDs).",

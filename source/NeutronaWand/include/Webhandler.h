@@ -296,8 +296,6 @@ String getDeviceConfig() {
   // Report the current standalone mode setting.
   jsonBody["useStandalone"] = b_wand_standalone;
 
-  jsonBody["irWhileFiring"] = b_ir_while_firing;
-
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipSettings);
   return equipSettings;
@@ -541,6 +539,8 @@ String getInfraredSlots() {
       }
     }
   }
+
+  jsonBody["irWhileFiring"] = b_ir_while_firing;
 
   serializeJson(jsonBody, irSettings);
   return irSettings;
@@ -1898,9 +1898,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
         toggleStandaloneMode(true);
       }
 
-      // Set our IR while firing flag appropriately.
-      b_ir_while_firing = jsonBody["irWhileFiring"].as<bool>() | false;
-
       // Get the track listing from the text field.
       String songList = jsonBody["songList"].as<String>();
       bool b_list_err = false;
@@ -1909,9 +1906,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       if(preferences.begin("device", false)) {
         // Store the standalone mode setting to preferences.
         preferences.putBool("standalone", b_standalone_toggled);
-
-        // Store the IR while firing setting to preferences.
-        preferences.putBool("ir_while_firing", b_ir_while_firing);
 
         // Store the orientation value to preferences if changed.
         if(INSTALL_ORIENTATION != PREVIOUS_ORIENTATION) {
@@ -2170,10 +2164,10 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
   }
 
   JsonObject settings = json.as<JsonObject>();
-  if(settings.size() != 2 ||
+  if(settings.size() < 2 || settings.size() > 3 ||
      !settings["entries"].is<JsonArray>() ||
      !settings["triggers"].is<JsonObject>()) {
-    sendInvalidRequest("Request must contain only entries and triggers.");
+    sendInvalidRequest("Request must contain entries and triggers.");
     return;
   }
 
@@ -2428,6 +2422,11 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     IR_TRIGGERS[eventIndex] = updatedTriggers[eventIndex];
+  }
+
+  // Set our IR while firing flag appropriately if provided.
+  if(settings["irWhileFiring"].is<bool>()) {
+    b_ir_while_firing = settings["irWhileFiring"].as<bool>();
   }
 
   request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus());

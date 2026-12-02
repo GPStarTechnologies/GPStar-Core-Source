@@ -48,15 +48,6 @@
           <span class="label">Use in Standalone Mode:</span>
         </label>
       </div>
-      <div class="setting">
-        <label class="toggle-switchy" data-text="yesno" data-label="left">
-          <input id="irWhileFiring" name="irWhileFiring" type="checkbox" />
-          <span class="toggle">
-            <span class="switch"></span>
-          </span>
-          <span class="label">Use IR While Firing:</span>
-        </label>
-      </div>
     </div>
 
     <h1>Installation Options</h1>
@@ -198,7 +189,6 @@
               setValue("softIron9", settings.softIron9 ?? 1);
               setValue("magField", settings.magField ?? 50);
               setToggle("useStandalone", settings.useStandalone);
-              setToggle("irWhileFiring", settings.irWhileFiring);
               setValue("songList", settings.songList || "");
               updateByteCount();
 
@@ -317,7 +307,6 @@
           softIron9: getFloat("softIron9") ?? 1,
           magField: getFloat("magField") || 50,
           useStandalone: getToggle("useStandalone"),
-          irWhileFiring: getToggle("irWhileFiring"),
           songList: getText("songList"),
         };
         var body = JSON.stringify(settings);
