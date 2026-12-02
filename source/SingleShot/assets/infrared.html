@@ -22,7 +22,7 @@
       <div class="setting" id="commandSelect" hidden>
         <label for="command"><b>Signal:</b></label>
         <select id="command"></select>
-        <button type="button" id="btnTest" class="orange" onclick="triggerInfrared()">Test IR</button>
+        <button type="button" id="btnTest" class="orange ir-test-button" onclick="triggerInfrared()">Test IR</button>
       </div>
     </div>
 
@@ -356,7 +356,7 @@
 
         var body = JSON.stringify({
           entries: entries,
-          triggers: {},
+          triggers: {}
         });
 
         var xhttp = new XMLHttpRequest();
