@@ -471,7 +471,7 @@ public:
     }
 
     // Convert HSV to RGB and return in the color order as set for the device
-    LED_RGB rgb = Lighting::hsv2rgb(hsv);
+    LED_RGB rgb = lightingLib.hsv2rgbCorrected(hsv); // Includes the LED strip colour correction.
     return Lighting::applyColorOrder(rgb, lightingLib.getColorOrder(assignedSlot));
   }
 
@@ -489,7 +489,7 @@ public:
       }
 
       // Convert the HSV color to RGB triplet.
-      LED_RGB rgb = Lighting::hsv2rgb(hsv);
+      LED_RGB rgb = lightingLib.hsv2rgbCorrected(hsv); // Includes the LED strip colour correction.
 
       // Apply the device-specific color order for the RGB values.
       LED_RGB ordered = Lighting::applyColorOrder(rgb, lightingLib.getColorOrder(assignedSlot));
@@ -532,9 +532,10 @@ public:
       // Scale all components proportionally so max becomes brightness_limit
       if(max_component > 0) {
         uint16_t scale_factor = ((uint16_t)(brightness_limit) * 256) / max_component;
-        scaled_rgb.r = (uint8_t)(current_rgb.r * scale_factor);
-        scaled_rgb.g = (uint8_t)(current_rgb.g * scale_factor);
-        scaled_rgb.b = (uint8_t)(current_rgb.b * scale_factor);
+        // scale_factor is 8.8 fixed point, so shift back down after multiplying.
+        scaled_rgb.r = (uint8_t)min((uint32_t)255, ((uint32_t)current_rgb.r * scale_factor) >> 8);
+        scaled_rgb.g = (uint8_t)min((uint32_t)255, ((uint32_t)current_rgb.g * scale_factor) >> 8);
+        scaled_rgb.b = (uint8_t)min((uint32_t)255, ((uint32_t)current_rgb.b * scale_factor) >> 8);
       }
 
       setPixelColor(index, scaled_rgb); // Apply the new color back to the same pixel.
@@ -584,7 +585,6 @@ public:
     // Since multiple devices are used, we must first obtain the correct list of pixels.
     auto& pixels = getDevicePixels(assignedSlot);
     uint16_t i_slot_leds = getCount(assignedSlot);
-    ColorOrder slotColorOrder = lightingLib.getColorOrder(assignedSlot);
 
     // Iterate over the pixels and set the color according to the device's current state.
     for(uint16_t i_curr_led = 0; i_curr_led < i_slot_leds; i_curr_led++) {
@@ -597,8 +597,8 @@ public:
                                                 speedMultiplier, // Speed for animation (1.0-10.0)
                                                 i_phase); // Calculated interpolation phase for this LED (0-255)
 
-      // Apply the device-specific color order for the RGB values.
-      LED_RGB ordered = Lighting::applyColorOrder(rgb, slotColorOrder);
+      // getPaletteColor() already returns the colour in this device's channel order.
+      LED_RGB ordered = rgb;
 
     #ifdef ESP32
       // Set the given LED to the calculated and buffer-offset, ordered RGB value.

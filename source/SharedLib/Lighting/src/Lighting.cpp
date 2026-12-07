@@ -207,13 +207,18 @@ LED_HSV Lighting::getColorHSV(ColorID color, uint8_t brightness, uint8_t saturat
   LED_HSV result = getStaticColorDefinition(color);
   
   // Apply requested brightness and saturation (unless they're fixed by the color definition)
-  if(color != C_BLACK) {  // Black always stays black (don't override brightness)
+  if(color == C_DARK_GREEN || color == C_NAVY_BLUE) {
+    // Deliberately dark colours: keep their defined darkness, scaled by the requested brightness.
+    result.v = (uint8_t)(((uint16_t)result.v * brightness) / 255);
+  }
+  else if(color != C_BLACK) {  // Black always stays black (don't override brightness)
     result.v = brightness;
   }
   
   // Only override saturation for colors that don't have fixed saturation
   switch(color) {
     case C_WHITE:
+    case C_WARM_WHITE:
     case C_PASTEL_PINK:
     case C_LIGHT_RED:
     case C_BEIGE:
@@ -707,22 +712,21 @@ LED_RGB Lighting::getPaletteColor(uint8_t deviceSlot,
   LED_HSV hsv1 = getColorHSV(palette.colors[palettePos], brightness);
   LED_HSV hsv2 = getColorHSV(palette.colors[nextPos], brightness);
   
-  // Interpolate between the two HSV colors
-  // For smooth animation, interpolate all three components
-  uint8_t interpH = hsv1.h + ((int16_t)(hsv2.h - hsv1.h) * fraction / 16);
-  uint8_t interpS = hsv1.s + ((int16_t)(hsv2.s - hsv1.s) * fraction / 16);
-  uint8_t interpV = hsv1.v + ((int16_t)(hsv2.v - hsv1.v) * fraction / 16);
-  
-  LED_HSV interpolated = {interpH, interpS, interpV};
-  
-  // Convert to RGB
-  LED_RGB rgb = hsv2rgb(interpolated);
-  
-  // Apply stored color order for this device
-  LED_RGB ordered = applyColorOrder(rgb, deviceColorOrder[deviceSlot]);
-  
-  // Apply color correction for LED strip type
-  return applyColorCorrection(ordered);
+  // Convert both neighbours to RGB first, then blend the RGB values.
+  // Blending hue/saturation/value directly makes a fade pass through unrelated
+  // hues (eg. blue fading to black went via green and yellow), because black
+  // and white have no real hue of their own.
+  LED_RGB rgb1 = hsv2rgb(hsv1);
+  LED_RGB rgb2 = hsv2rgb(hsv2);
+  LED_RGB rgb = {
+    (uint8_t)(rgb1.r + (((int16_t)rgb2.r - rgb1.r) * fraction) / 16),
+    (uint8_t)(rgb1.g + (((int16_t)rgb2.g - rgb1.g) * fraction) / 16),
+    (uint8_t)(rgb1.b + (((int16_t)rgb2.b - rgb1.b) * fraction) / 16)
+  };
+
+  // Correct the true R/G/B values first, then put them in the device's channel order.
+  // (Correcting after re-ordering applied the green factor to the wrong channel.)
+  return applyColorOrder(applyColorCorrection(rgb), deviceColorOrder[deviceSlot]);
 }
 
 // ============================================================================

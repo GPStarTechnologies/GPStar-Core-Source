@@ -287,7 +287,7 @@ public:
     }
 
     // Convert HSV to RGB and return in the color order passed from caller
-    LED_RGB rgb = Lighting::hsv2rgb(hsv);
+    LED_RGB rgb = lightingLib.hsv2rgbCorrected(hsv); // Includes the LED strip colour correction.
     return Lighting::applyColorOrder(rgb, colorOrder);
   }
 
@@ -318,7 +318,7 @@ public:
       }
 
       // Convert the HSV color to RGB triplet.
-      LED_RGB rgb = Lighting::hsv2rgb(hsv);
+      LED_RGB rgb = lightingLib.hsv2rgbCorrected(hsv); // Includes the LED strip colour correction.
 
       // Apply the device-specific color order for the RGB values.
       LED_RGB ordered = Lighting::applyColorOrder(rgb, lightingLib.getColorOrder(assignedSlot));
