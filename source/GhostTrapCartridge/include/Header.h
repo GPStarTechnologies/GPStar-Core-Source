@@ -33,7 +33,7 @@ const uint8_t NOGHOST_SWITCH_PIN = 2; // PA6
 const uint8_t PATTERN_SWITCH_PIN = 3; // PA7
 
 // Pin definition for the IR receiver
-const uint8_t IR_RECEIVER_PIN = 4; // PB5
+#define IR_RECEIVER_PIN = 4; // PB5
 
 // Pin definition for the yellow bargraph LED
 const uint8_t YELLOW_LED_PIN = 10; // PC0

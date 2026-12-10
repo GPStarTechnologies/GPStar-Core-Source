@@ -48,6 +48,10 @@
 #include <SerialTransfer.h>
 #include <Wire.h>
 
+// Shared Libraries
+#define GPSTAR_IR_RX_ONLY
+#include <InfraredManager.hpp>
+
 // Local Files
 #include "Configuration.h"
 #include "Header.h"

@@ -36,7 +36,11 @@
 #define DISABLE_CODE_FOR_RECEIVER
 #else
 #ifndef IR_RECEIVER_PIN
+#ifdef __AVR_ATtiny1616__
+#define IR_RECEIVER_PIN 4
+#else
 #define IR_RECEIVER_PIN 12
+#endif // ifdef __AVR_ATtiny1616__
 #endif // ifndef IR_RECEIVER_PIN
 #endif // ifdef GPSTAR_IR_TX_ONLY
 
@@ -49,7 +53,7 @@
 #define EXCLUDE_UNIVERSAL_PROTOCOLS // Disable universal protocols; we only use NEC.
 #define EXCLUDE_EXOTIC_PROTOCOLS // Disable exotic protocols; we only use NEC.
 #define CARRIER_KHZ 38 // Defines the standard IR carrier frequency in kHz.
-#ifndef IR_LED_PIN // Only set a default pin number if not already set.
+#if !defined(IR_LED_PIN) && !defined(__AVR_ATtiny1616__) // Only set a default pin number if not already set.
   #define IR_LED_PIN 17 // Standard IR LED pin for GPStar devices
 #endif
 
@@ -225,6 +229,7 @@ public:
    */
   uint8_t getDeviceType() const;
 
+#ifndef GPSTAR_IR_RX_ONLY
   /**
    * Start the infrared transmit timer (for automatic firing signals)
    * @param delay Timer delay in milliseconds (default: 1000ms)
@@ -247,6 +252,7 @@ public:
    * @return True if timer has finished and can send signal
    */
   bool isTXTimerExpired();
+#endif // ifndef GPSTAR_IR_TX_ONLY
 
 #ifndef GPSTAR_IR_TX_ONLY
   /**
@@ -312,15 +318,17 @@ public:
   * @return The IR command received
   */
   uint8_t dataCommand();
-#endif
+#endif // ifndef GPSTAR_IR_TX_ONLY
 
 private:
   uint8_t m_deviceType;  // Device type constant
   uint16_t m_deviceID;   // Unique device identifier
+#ifndef GPSTAR_IR_RX_ONLY
   millisDelay tx_timer;  // Timer for transmit signals
+#endif // ifndef GPSTAR_IR_RX_ONLY
 #ifndef GPSTAR_IR_TX_ONLY
   millisDelay rx_timer;  // Timer for receive signals
-#endif
+#endif // ifndef GPSTAR_IR_TX_ONLY
 #ifdef ESP32
   IR_COMMAND_ENTRY m_Entries[IR_COMMAND_MAX] = {};
   bool m_EntriesAvailable = false; // False when loading the saved slots fails.
@@ -332,7 +340,7 @@ private:
   void sendFiringCommand(JsonDocument& jsonResult, const IR_COMMAND_ENTRY& commandEntry, uint8_t streamMode, uint8_t powerLevel, uint8_t streamInfo);
   void sendGhostInTrapCommand(JsonDocument& jsonResult, const IR_COMMAND_ENTRY& commandEntry);
   void sendConfiguredProtocolCommand(JsonDocument& jsonResult, const IR_COMMAND_ENTRY& commandEntry);
-#endif
+#endif // ifdef ESP32
   /**
    * Build a 16-bit NEC address from device type and device ID
    * Format: [2-bit preamble][2-bit device type][12-bit device ID]

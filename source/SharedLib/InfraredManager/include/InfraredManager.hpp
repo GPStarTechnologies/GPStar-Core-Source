@@ -34,19 +34,19 @@
 
 InfraredManager::InfraredManager(uint8_t deviceType, uint16_t deviceID)
   : m_deviceType(deviceType), m_deviceID(deviceID) {
-  // Initialize IR LED pin
+  #ifndef GPSTAR_IR_RX_ONLY
+  // If not in RX-only mode, set up the transmitter pin and timer.
   pinMode(IR_LED_PIN, OUTPUT);
   digitalWrite(IR_LED_PIN, LOW);
   IrSender.begin(IR_LED_PIN);
+  tx_timer.start(0);
+  #endif
 
   #ifndef GPSTAR_IR_TX_ONLY
-  // If not in TX-only mode, also set up the receiver pin and timer.
+  // If not in TX-only mode, set up the receiver pin and timer.
   IrReceiver.begin(IR_RECEIVER_PIN);
   rx_timer.start(0);
   #endif
-
-  // Initialize and start the timer with 0 delay
-  tx_timer.start(0);
 
 #ifdef ESP32
   m_EntriesAvailable = loadFromPreferences();
@@ -65,6 +65,7 @@ uint8_t InfraredManager::getDeviceType() const {
   return m_deviceType;
 }
 
+#ifndef GPSTAR_IR_RX_ONLY
 void InfraredManager::startTXTimer(uint16_t delay) {
   tx_timer.start(delay);
 }
@@ -80,6 +81,7 @@ void InfraredManager::stopTXTimer() {
 bool InfraredManager::isTXTimerExpired() {
   return tx_timer.justFinished();
 }
+#endif // ifndef GPSTAR_IR_RX_ONLY
 
 #ifdef ESP32
 bool InfraredManager::isValidCommand(const IR_COMMAND_ENTRY& entry) const {
@@ -371,7 +373,7 @@ uint16_t InfraredManager::dataDeviceID() {
 uint8_t InfraredManager::dataCommand() {
   return IrReceiver.decodedIRData.command;
 }
-#endif
+#endif // ifndef GPSTAR_IR_TX_ONLY
 
 // Construct 16-bit NEC address from device type and device ID
 // Format: [2-bit preamble][2-bit device type][12-bit device ID]
