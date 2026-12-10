@@ -136,7 +136,7 @@ if [[ "$CONFIRM" != "yes" ]]; then
 fi
 
 # Burn UART_PRINT_CONTROL
-BURN_CMD=("$ESPEFUSE_BIN" --chip esp32s3 --do-not-confirm --port "$PORT" burn-efuse UART_PRINT_CONTROL 3 VDD_SPI_FORCE 1 VDD_SPI_TIEH 1 DIS_PAD_JTAG 1)
+BURN_CMD=("$ESPEFUSE_BIN" --chip esp32s3 --do-not-confirm --port "$PORT" burn-efuse UART_PRINT_CONTROL 3 DIS_PAD_JTAG 1)
 echo "Burning UART_PRINT_CONTROL using: ${BURN_CMD[*]}"
 "${BURN_CMD[@]}"
 
