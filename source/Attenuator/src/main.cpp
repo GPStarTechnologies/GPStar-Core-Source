@@ -221,7 +221,7 @@ void PreferencesTask(void *parameter) {
     // Return stored values if available, otherwise use a default value.
     encoder.setRotationInverted(preferences.getBool("invert_dial", false));
     b_left_toggle_inverted = preferences.getBool("invert_left_toggle", false);
-    b_right_toggle_inverted = preferences.getBool("invert_right_toggle, false");
+    b_right_toggle_inverted = preferences.getBool("invert_right_toggle", false);
     b_invert_leds = preferences.getBool("invert_led", false);
     b_grb_leds = preferences.getBool("grb_led", false);
     b_enable_buzzer = preferences.getBool("use_buzzer", true);
