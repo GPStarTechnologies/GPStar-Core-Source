@@ -2184,10 +2184,7 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
   }
 
   IR_COMMAND_ENTRY commandEntries[IR_COMMAND_MAX] = {};
-  if(!irManager->getCommandEntries(commandEntries)) {
-    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Infrared command storage is unavailable."));
-    return;
-  }
+  irManager->getCommandEntries(commandEntries);
 
   IR_TRIGGER_CONFIG updatedTriggers[IR_TRIGGER_EVENT_COUNT] = {};
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
@@ -2410,15 +2407,9 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     }
   }
 
-  if(!irManager->setCommandEntries(commandEntries)) {
-    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Unable to save infrared entries."));
-    return;
-  }
+  irManager->setCommandEntries(commandEntries);
 
-  if(!saveInfraredTriggerSettings(updatedTriggers)) {
-    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Infrared entries were saved, but unable to save trigger settings."));
-    return;
-  }
+  saveInfraredTriggerSettings(updatedTriggers);
 
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     IR_TRIGGERS[eventIndex] = updatedTriggers[eventIndex];

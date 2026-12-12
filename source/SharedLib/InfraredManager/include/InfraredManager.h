@@ -181,34 +181,29 @@ public:
   JsonDocument sendCommand(uint8_t commandIndex = IR_COMMAND_INDEX_INVALID, uint8_t streamMode = IR_STREAM_PROTON, uint8_t powerLevel = 5, uint8_t streamInfo = 0);
 
   /**
-   * Copy a configured custom command from its slot.
-   * @return True if the index is valid and the slot is configured.
+   * Copy a command slot, or return an empty entry for an invalid or unused slot.
    */
-  bool getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) const;
+  void getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) const;
 
   /**
    * Copy all command slots, including unconfigured slots.
-   * @return True if command storage is available.
    */
-  bool getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const;
+  void getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const;
 
   /**
-   * Persist all editable command slots together, preserving protected slots.
-   * @return True if the entries are valid and persistence succeeds.
+   * Persist caller-validated editable command slots, preserving protected slots.
    */
-  bool setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]);
+  void setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]);
 
   /**
-   * Store or replace a custom command and persist the full slot array.
-   * @return True if the entry is valid and persistence succeeds.
+   * Store or replace a caller-validated custom command.
    */
-  bool setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& entry);
+  void setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& entry);
 
   /**
    * Clear a custom command slot and persist the full slot array.
-   * @return True if the index is valid and persistence succeeds.
    */
-  bool clearCommandEntry(uint8_t index);
+  void clearCommandEntry(uint8_t index);
 #endif
 
   /**
@@ -331,10 +326,12 @@ private:
 #endif // ifndef GPSTAR_IR_TX_ONLY
 #ifdef ESP32
   IR_COMMAND_ENTRY m_Entries[IR_COMMAND_MAX] = {};
-  bool m_EntriesAvailable = false; // False when loading the saved slots fails.
 
-  bool loadFromPreferences();
-  bool saveAllCommands(const IR_COMMAND_ENTRY* entries);
+  void createDefaultCommandEntries();
+  // Load valid stored commands; otherwise keep defaults and create the key if absent.
+  void loadFromPreferences();
+  // Persist the complete command table.
+  void saveAllCommands(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]);
   bool isValidCommand(const IR_COMMAND_ENTRY& entry) const;
   void sendGPStarTestCommand(JsonDocument& jsonResult, const IR_COMMAND_ENTRY& commandEntry);
   void sendFiringCommand(JsonDocument& jsonResult, const IR_COMMAND_ENTRY& commandEntry, uint8_t streamMode, uint8_t powerLevel, uint8_t streamInfo);

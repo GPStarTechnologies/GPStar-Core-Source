@@ -291,22 +291,6 @@ void WiFiSetupTask(void *parameter) {
     debugln(xPortGetCoreID());
   #endif
 
-  // Define the WirelessManager object only after NVS/Preferences are initialized.
-  if(wirelessMgr == nullptr) {
-    wirelessMgr = new WirelessManager(WirelessDeviceType::PSTT, "192.168.2.2");
-
-    // Initialize the Infrared handler with the device type and ID.
-    if(irManager == nullptr) {
-      irManager = new InfraredManager(IR_DEVICE_PSTT, wirelessMgr->getDeviceID());
-    }
-
-    #if defined(RESET_AP_SETTINGS)
-      // Reset the WiFi password to the expected default on every startup.
-      wirelessMgr->resetWifiPassword();
-      debugln(F("WARNING: Firmware forced a reset of the local WiFi password!"));
-    #endif
-  }
-
   // Begin by setting up WiFi as a prerequisite to all else.
   if(startWiFi()) {
     if(b_local_ap_started) {
@@ -369,6 +353,22 @@ void setup() {
   // Get all special device preferences from NVS which may be needed for sensors.
   // This also loads the target configuration settings.
   getSpecialPreferences();
+
+  // Define the WirelessManager object only after NVS/Preferences are initialized.
+  if(wirelessMgr == nullptr) {
+    wirelessMgr = new WirelessManager(WirelessDeviceType::PSTT, "192.168.2.2");
+
+    #if defined(RESET_AP_SETTINGS)
+      // Reset the WiFi password to the expected default on every startup.
+      wirelessMgr->resetWifiPassword();
+      debugln(F("WARNING: Firmware forced a reset of the local WiFi password!"));
+    #endif
+  }
+
+  // Initialize the Infrared handler with the device type and ID.
+  if(irManager == nullptr) {
+    irManager = new InfraredManager(IR_DEVICE_PSTT, wirelessMgr->getDeviceID());
+  }
 
   // Attach the servo motor.
   pstt_servo.attach(PSTT_SERVO_PIN);

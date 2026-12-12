@@ -49,7 +49,7 @@ InfraredManager::InfraredManager(uint8_t deviceType, uint16_t deviceID)
   #endif
 
 #ifdef ESP32
-  m_EntriesAvailable = loadFromPreferences();
+  loadFromPreferences();
 #endif
 }
 
@@ -104,159 +104,108 @@ bool InfraredManager::isValidCommand(const IR_COMMAND_ENTRY& entry) const {
   return true;
 }
 
-bool InfraredManager::loadFromPreferences() {
-  IR_COMMAND_ENTRY loadedCommands[IR_COMMAND_MAX] = {};
-  Preferences preferences;
-
-  auto loadDefaults = [this]() {
-    // ir_GhostInTrap:  Defines raw timings as captured from the PKE device at full power.
-    static const uint16_t ir_GhostInTrap[] = {
+/**
+ * Populate default IR command entries when no "commands" key is stored.
+ * The total size is set at 20 entries where indexes 0-9 are hardcoded
+ * commands unique to GPStar and Hasbro devices.
+ *
+ * Indexes 10-19 are intended for user-defined commands and defaults to
+ * support and demonstrate how a custom infrared remote's commands could
+ * be utilized in device actions. Those actions will be managed as triggers
+ * in the device which is intended to emit the signals.
+ */
+void InfraredManager::createDefaultCommandEntries() {
+  static const IR_COMMAND_ENTRY defaultEntries[IR_COMMAND_MAX] = {
+    {"GPStarTest", IR_NEC_RAW, IR_READ_ONLY}, // IR_GPSTAR_TEST
+    {"Firing", IR_NEC_RAW, IR_DYNAMIC}, // IR_DEVICE_FIRING
+    {"Reserved1", IR_NEC_RAW, IR_DYNAMIC}, // IR_RESERVED_1
+    {"Reserved2", IR_NEC_RAW, IR_DYNAMIC}, // IR_RESERVED_2
+    {"GhostTrapOpen", IR_NEC_RAW, IR_DYNAMIC}, // IR_TRAP_OPEN
+    {"GhostTrapClose", IR_NEC_RAW, IR_DYNAMIC}, // IR_TRAP_CLOSE
+    {"GhostTrapFail", IR_NEC_RAW, IR_DYNAMIC}, // IR_TRAP_FAIL
+    {"GhostTrapCapture", IR_NEC_RAW, IR_DYNAMIC}, // IR_TRAP_CAPTURE
+    {"GhostTrapReserved", IR_NEC_RAW, IR_DYNAMIC}, // IR_TRAP_RESERVED
+    {"GhostInTrap", IR_RAW_TIMINGS, IR_READ_ONLY, {}, {}, {
       1770, 1200, 600, 600, 600, 600, 580, 1200, 600, 600,
       580, 1200, 600, 1200, 580, 600, 580, 1200, 600
-    };
-
-    static const char* const defaultNames[] = {
-      "GPStarTest", "Firing", "Reserved1", "Reserved2",
-      "GhostTrapOpen", "GhostTrapClose", "GhostTrapFail",
-      "GhostTrapCapture", "GhostTrapReserved", "GhostInTrap",
-      "HoloRun", "HoloStop", "HoloRepeat", "HoloPrevious",
-      "HoloNext", "HoloPause", "HoloDim", "HoloBright"
-    };
-
-    // Defaults for the Holo* commands using NEC protocol.
-    static const uint8_t defaultAddress[] = {0xA6, 0x0A};
-    static const uint8_t defaultCommands[][2] = {
-      {0x00, 0xFF}, {0x02, 0xFD}, {0x05, 0xFA}, {0x08, 0xF7},
-      {0x0A, 0xF5}, {0x09, 0xF6}, {0x10, 0xEF}, {0x12, 0xED}
-    };
-
-    // Clear every command slot for the in-memory array.
-    memset(m_Entries, 0, sizeof(m_Entries));
-
-    // Create new command entries by filling each named entry in slot order.
-    for(uint8_t index = 0; index < sizeof(defaultNames) / sizeof(defaultNames[0]); index++) {
-      // Copy the name as the cleared buffer already has a null terminator after it.
-      for(size_t characterIndex = 0; defaultNames[index][characterIndex] != '\0'; characterIndex++) {
-        m_Entries[index].name[characterIndex] = defaultNames[index][characterIndex];
-      }
-
-      switch(index) {
-        case IR_GPSTAR_TEST:
-          // GPStarTest
-          m_Entries[index].protocol = IR_NEC_RAW;
-          m_Entries[index].protection = IR_READ_ONLY;
-        break;
-
-        case IR_DEVICE_FIRING:
-          // Firing
-          m_Entries[index].protocol = IR_NEC_RAW;
-          m_Entries[index].protection = IR_DYNAMIC;
-        break;
-
-        case IR_RESERVED_1:
-        case IR_RESERVED_2:
-        case IR_TRAP_OPEN:
-        case IR_TRAP_CLOSE:
-        case IR_TRAP_FAIL:
-        case IR_TRAP_CAPTURE:
-        case IR_TRAP_RESERVED:
-          m_Entries[index].protocol = IR_NEC_RAW;
-          m_Entries[index].protection = IR_DYNAMIC;
-        break;
-
-        case IR_GHOST_IN_TRAP:
-          // GhostInTrap
-          m_Entries[index].protocol = IR_RAW_TIMINGS;
-          m_Entries[index].protection = IR_READ_ONLY;
-          memcpy(m_Entries[index].rawData, ir_GhostInTrap, sizeof(ir_GhostInTrap));
-          m_Entries[index].rawDataLength = sizeof(ir_GhostInTrap) / sizeof(ir_GhostInTrap[0]);
-        break;
-
-        default:
-          // Treat all other entries as user-defined commands which can be changed/removed.
-          m_Entries[index].protocol = IR_NEC;
-          m_Entries[index].protection = IR_READ_WRITE;
-
-          // Store the two address bytes and two command bytes for this slot.
-          memcpy(m_Entries[index].address, defaultAddress, sizeof(defaultAddress));
-          uint8_t commandIndex = index - IR_GHOST_IN_TRAP - 1; // Adjust index for the custom command array.
-          memcpy(m_Entries[index].command, defaultCommands[commandIndex], sizeof(defaultCommands[commandIndex]));
-        break;
-      }
-    }
-
-    return true;
+    }, 19}, // IR_GHOST_IN_TRAP
+    {"HoloRun", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x00, 0xFF}},
+    {"HoloStop", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x02, 0xFD}},
+    {"HoloRepeat", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x05, 0xFA}},
+    {"HoloPrevious", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x08, 0xF7}},
+    {"HoloNext", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x0A, 0xF5}},
+    {"HoloPause", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x09, 0xF6}},
+    {"HoloDim", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x10, 0xEF}},
+    {"HoloBright", IR_NEC, IR_READ_WRITE, {0xA6, 0x0A}, {0x12, 0xED}},
+    {},
+    {}
   };
 
-  // Open read-write so first use can create the namespace.
-  if(!preferences.begin("ir_custom", false)) {
-    return loadDefaults();
+  // Write the default commands into the local memory array.
+  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
+    m_Entries[index] = defaultEntries[index];
+  }
+}
+
+void InfraredManager::loadFromPreferences() {
+  createDefaultCommandEntries();
+  Preferences preferences;
+  // Open read-write so the namespace exists before checking its keys.
+  if(!preferences.begin("infrared", false)) {
+    return;
   }
 
-  size_t storedSize = preferences.getBytesLength("commands");
-  if(storedSize == 0) {
+  if(!preferences.isKey("commands")) {
+    // Initialize and store the default command table on first use.
+    preferences.putBytes("commands", m_Entries, sizeof(m_Entries));
     preferences.end();
-    return loadDefaults();
+    return;
   }
+
+  IR_COMMAND_ENTRY loadedCommands[IR_COMMAND_MAX] = {};
+  size_t storedSize = preferences.getBytesLength("commands");
   if(storedSize != sizeof(loadedCommands)) {
     preferences.end();
-    return false;
+    return;
   }
 
   size_t bytesRead = preferences.getBytes("commands", loadedCommands, sizeof(loadedCommands));
   preferences.end();
   if(bytesRead != sizeof(loadedCommands)) {
-    return false;
+    return;
   }
 
   for(uint8_t i = 0; i < IR_COMMAND_MAX; i++) {
     if(loadedCommands[i].name[0] != '\0' && !isValidCommand(loadedCommands[i])) {
-      return false;
+      return;
     }
   }
 
   memcpy(m_Entries, loadedCommands, sizeof(m_Entries));
-  return true;
 }
 
-bool InfraredManager::saveAllCommands(const IR_COMMAND_ENTRY* entries) {
-  if(entries == nullptr) {
-    return false;
-  }
-
+void InfraredManager::saveAllCommands(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) {
   Preferences preferences;
-  if(!preferences.begin("ir_custom", false)) {
-    return false;
+  if(!preferences.begin("infrared", false)) {
+    return;
   }
 
-  size_t bytesWritten = preferences.putBytes("commands", entries, sizeof(m_Entries));
+  preferences.putBytes("commands", entries, sizeof(m_Entries));
   preferences.end();
-  return bytesWritten == sizeof(m_Entries);
 }
 
-bool InfraredManager::getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) const {
-  if(!m_EntriesAvailable || index >= IR_COMMAND_MAX || m_Entries[index].name[0] == '\0') {
-    return false;
+void InfraredManager::getCommandEntry(uint8_t index, IR_COMMAND_ENTRY& entry) const {
+  entry = {};
+  if(index < IR_COMMAND_MAX && m_Entries[index].name[0] != '\0') {
+    entry = m_Entries[index];
   }
-
-  entry = m_Entries[index];
-  return true;
 }
 
-bool InfraredManager::getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const {
-  if(!m_EntriesAvailable) {
-    return false;
-  }
-
+void InfraredManager::getCommandEntries(IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) const {
   memcpy(entries, m_Entries, sizeof(m_Entries));
-  return true;
 }
 
-bool InfraredManager::setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) {
-  if(!m_EntriesAvailable) {
-    return false;
-  }
-
+void InfraredManager::setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COMMAND_MAX]) {
   IR_COMMAND_ENTRY candidate[IR_COMMAND_MAX];
   memcpy(candidate, m_Entries, sizeof(candidate));
   for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
@@ -268,28 +217,19 @@ bool InfraredManager::setCommandEntries(const IR_COMMAND_ENTRY (&entries)[IR_COM
       candidate[index] = {};
     }
     else {
-      if(!isValidCommand(entries[index])) {
-        return false;
-      }
       candidate[index] = entries[index];
       candidate[index].protection = IR_READ_WRITE;
     }
   }
 
-  if(!saveAllCommands(candidate)) {
-    return false;
-  }
-
+  saveAllCommands(candidate);
   memcpy(m_Entries, candidate, sizeof(m_Entries));
-  return true;
 }
 
-bool InfraredManager::setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& entry) {
-  if(!m_EntriesAvailable ||
-     index >= IR_COMMAND_MAX ||
-     m_Entries[index].protection != IR_READ_WRITE ||
-     !isValidCommand(entry)) {
-    return false;
+void InfraredManager::setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& entry) {
+  if(index >= IR_COMMAND_MAX ||
+     m_Entries[index].protection != IR_READ_WRITE) {
+    return;
   }
 
   IR_COMMAND_ENTRY candidate[IR_COMMAND_MAX];
@@ -297,19 +237,14 @@ bool InfraredManager::setCommandEntry(uint8_t index, const IR_COMMAND_ENTRY& ent
   candidate[index] = entry;
   candidate[index].protection = m_Entries[index].protection;
 
-  if(!saveAllCommands(candidate)) {
-    return false;
-  }
-
+  saveAllCommands(candidate);
   memcpy(m_Entries, candidate, sizeof(m_Entries));
-  return true;
 }
 
-bool InfraredManager::clearCommandEntry(uint8_t index) {
-  if(!m_EntriesAvailable ||
-     index >= IR_COMMAND_MAX ||
+void InfraredManager::clearCommandEntry(uint8_t index) {
+  if(index >= IR_COMMAND_MAX ||
      m_Entries[index].protection != IR_READ_WRITE) {
-    return false;
+    return;
   }
 
   IR_COMMAND_ENTRY candidate[IR_COMMAND_MAX];
@@ -317,12 +252,8 @@ bool InfraredManager::clearCommandEntry(uint8_t index) {
   IR_COMMAND_ENTRY emptyEntry = {};
   candidate[index] = emptyEntry;
 
-  if(!saveAllCommands(candidate)) {
-    return false;
-  }
-
+  saveAllCommands(candidate);
   memcpy(m_Entries, candidate, sizeof(m_Entries));
-  return true;
 }
 #endif // ESP32
 
@@ -553,15 +484,16 @@ JsonDocument InfraredManager::sendCommand(uint8_t commandIndex, uint8_t streamMo
   IR_COMMAND_ENTRY commandEntry = {};
   JsonDocument jsonResult;
 
-  if(!m_EntriesAvailable) {
-    // No commands available, fail immediately with a proper response.
+  if(commandIndex >= IR_COMMAND_MAX) {
     jsonResult["index"] = commandIndex;
     jsonResult["name"] = "Unknown";
     jsonResult["status"] = "failure";
-    jsonResult["error"] = "Custom IR command storage is unavailable";
+    jsonResult["error"] = "Invalid or unconfigured IR command index";
     return jsonResult;
   }
-  else if(commandIndex >= IR_COMMAND_MAX || !getCommandEntry(commandIndex, commandEntry)) {
+
+  getCommandEntry(commandIndex, commandEntry);
+  if(commandEntry.name[0] == '\0') {
     jsonResult["index"] = commandIndex;
     jsonResult["name"] = "Unknown";
     jsonResult["status"] = "failure";

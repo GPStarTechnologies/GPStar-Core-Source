@@ -496,13 +496,25 @@ enum IR_TRIGGER_EVENT : uint8_t {
   IR_TRIGGER_CTS_END = 5
 };
 
-// Configuration for IR actions assigned to a trigger.
+/**
+ * Settings for infrared actions triggered by wand events.
+ *
+ * IR_TRIGGERS contains six IR_TRIGGER_CONFIG instances, one per event.
+ * All events default to disabled and are replaced by valid stored settings.
+ */
 struct IR_TRIGGER_CONFIG {
-  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index, or IR_NULL_COMMAND when disabled.
+  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index (IR_NULL_COMMAND when disabled).
   uint32_t delayMs = 0; // Applicable only to IR_TRIGGER_FIRING_DELAY and IR_TRIGGER_CTS_DELAY
-  bool triggered = false; // Runtime only: an assigned IR action has been attempted.
+  bool triggered = false; // Runtime only: denotes an assigned IR action has been attempted.
 };
-IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {}; // Current triggers.
+IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_START
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_DELAY
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_END
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_CTS_START
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_CTS_DELAY
+  {IR_NULL_COMMAND, 0, false}  // IR_TRIGGER_CTS_END
+};
 #endif
 
 /*

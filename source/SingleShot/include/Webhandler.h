@@ -1880,16 +1880,11 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
       continue;
     }
 
-    bool saved = commandEntries[index].name[0] == '\0'
-      ? irManager->clearCommandEntry(index)
-      : irManager->setCommandEntry(index, commandEntries[index]);
-
-    if(!saved) {
-      String reason = "Unable to save infrared entry slot ";
-      reason += String(index + 1);
-      reason += ".";
-      request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus(reason));
-      return;
+    if(commandEntries[index].name[0] == '\0') {
+      irManager->clearCommandEntry(index);
+    }
+    else {
+      irManager->setCommandEntry(index, commandEntries[index]);
     }
   }
 

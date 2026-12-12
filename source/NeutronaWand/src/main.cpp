@@ -229,9 +229,7 @@ void setup() {
     if(irManager == nullptr) {
       irManager = new InfraredManager(IR_DEVICE_NEUTRONA_WAND, wirelessMgr->getDeviceID());
     }
-    if(!loadInfraredTriggerSettings()) {
-      sendDebug("Unable to load infrared trigger settings; configured triggers are disabled.");
-    }
+    loadInfraredTriggerSettings();
 
     #if defined(RESET_AP_SETTINGS)
       // Reset the WiFi password to the expected default on every startup.

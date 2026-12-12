@@ -781,25 +781,41 @@ void getSpecialPreferences() {
   }
 }
 
-bool loadInfraredTriggerSettings() {
+void saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG (&settings)[IR_TRIGGER_EVENT_COUNT]);
+
+/**
+ * Load and validate saved trigger settings before applying them to IR_TRIGGERS.
+ * If the key is absent, save the disabled defaults. Errors leave the initialized defaults in place.
+ */
+void loadInfraredTriggerSettings() {
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex] = {IR_NULL_COMMAND, 0, false};
+  }
+
   uint8_t storedSettings[IR_TRIGGER_EVENT_COUNT + 8] = {};
   Preferences preferences;
-  if(!preferences.begin("ir_custom", true)) {
-    return false;
+  // Open or create the namespace before checking or creating its key.
+  if(!preferences.begin("infrared", false)) {
+    sendDebug("Unable to open infrared preferences.");
+    return;
   }
 
+  // Persist the disabled defaults from Header.h on first use.
   if(!preferences.isKey("triggers")) {
     preferences.end();
-    return true;
+    saveInfraredTriggerSettings(IR_TRIGGERS);
+    return;
   }
-
+  // Require the exact size and a complete read before decoding.
   if(preferences.getBytesLength("triggers") != sizeof(storedSettings) ||
      preferences.getBytes("triggers", storedSettings, sizeof(storedSettings)) != sizeof(storedSettings)) {
     preferences.end();
-    return false;
+    sendDebug("Unable to read valid infrared trigger settings; defaults remain active.");
+    return;
   }
   preferences.end();
 
+  // Decode six indexes followed by two little-endian delay values.
   IR_TRIGGER_CONFIG loadedSettings[IR_TRIGGER_EVENT_COUNT] = {};
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     loadedSettings[eventIndex].entryIndex = storedSettings[eventIndex];
@@ -816,6 +832,7 @@ bool loadInfraredTriggerSettings() {
     }
   }
 
+  // Reject invalid slots before replacing the live settings.
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     const IR_TRIGGER_CONFIG& trigger = loadedSettings[eventIndex];
     bool isTimedEvent = eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY;
@@ -823,15 +840,21 @@ bool loadInfraredTriggerSettings() {
        (trigger.entryIndex != IR_NULL_COMMAND &&
         ((isTimedEvent && (trigger.delayMs == 0 || trigger.delayMs > IR_TRIGGER_DELAY_MAX_MS)) ||
          (!isTimedEvent && trigger.delayMs != 0)))) {
-      return false;
+      sendDebug("Invalid infrared trigger settings; defaults remain active.");
+      return;
     }
 
     if(trigger.entryIndex != IR_NULL_COMMAND) {
       IR_COMMAND_ENTRY commandEntry = {};
       if(trigger.entryIndex < IR_TRIGGER_MIN_ENTRY_INDEX ||
-         irManager == nullptr ||
-         !irManager->getCommandEntry(trigger.entryIndex, commandEntry)) {
-        return false;
+         irManager == nullptr) {
+        sendDebug("Infrared trigger references an unavailable command; defaults remain active.");
+        return;
+      }
+      irManager->getCommandEntry(trigger.entryIndex, commandEntry);
+      if(commandEntry.name[0] == '\0') {
+        sendDebug("Infrared trigger references an unavailable command; defaults remain active.");
+        return;
       }
     }
   }
@@ -839,15 +862,14 @@ bool loadInfraredTriggerSettings() {
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     IR_TRIGGERS[eventIndex] = loadedSettings[eventIndex];
   }
-  return true;
 }
 
-bool saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG* settings) {
-  if(settings == nullptr) {
-    return false;
-  }
-
+/**
+ * Save validated trigger settings to the "triggers" key.
+ */
+void saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG (&settings)[IR_TRIGGER_EVENT_COUNT]) {
   uint8_t storedSettings[IR_TRIGGER_EVENT_COUNT + 8] = {};
+  // Store six indexes followed by two little-endian 32-bit delay values.
   for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
     storedSettings[eventIndex] = settings[eventIndex].entryIndex;
   }
@@ -862,10 +884,13 @@ bool saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG* settings) {
   }
 
   Preferences preferences;
-  if(!preferences.begin("ir_custom", false)) {
-    return false;
+  if(!preferences.begin("infrared", false)) {
+    sendDebug("Unable to open infrared preferences to save trigger settings.");
+    return;
   }
   size_t bytesWritten = preferences.putBytes("triggers", storedSettings, sizeof(storedSettings));
   preferences.end();
-  return bytesWritten == sizeof(storedSettings);
+  if(bytesWritten != sizeof(storedSettings)) {
+    sendDebug("Unable to save infrared trigger settings.");
+  }
 }
