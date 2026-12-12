@@ -92,7 +92,8 @@ Scheduler schedule;
 #endif
 
 // Global instance of DeviceState class for the Proton Pack.
-DeviceState gpstarPack;
+DeviceState gpstarPack; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates user inputs.
 
 // References to global instances of all preference/sync structs.
 extern PackPrefs packConfig;

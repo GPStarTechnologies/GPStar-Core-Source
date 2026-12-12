@@ -847,6 +847,10 @@ bool handlePackCommand(uint16_t i_command, uint16_t i_value) {
     case A_SYNC_END:
       sendDebug(F("Pack Sync End"));
 
+      // Start control-state comparisons from the default after every synchronization.
+      deserializeWandControlState(0, wandControlState);
+      deserializeWandControlState(0, lastWandControlState);
+
       // Acknowledgement that the wand is now synchronized.
       packSerialSend(A_SYNCHRONIZED);
 

@@ -19,6 +19,49 @@ protected:
     }
 };
 
+TEST_F(DeviceStateDefaultFixture, EncodesWandControlsInAgreedBitOrder) {
+    WandControlState controls{};
+
+    // The {} initialization sets every field to false.
+    EXPECT_EQ(serializeWandControlState(controls), 0);
+
+    // Set one field at a time; each adds its assigned bit value.
+    controls.activateUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 1);
+
+    controls.lowerToggleUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 3);
+
+    controls.upperToggleUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 7);
+
+    controls.intensifyPressed = true;
+    EXPECT_EQ(serializeWandControlState(controls), 15);
+
+    controls.barrelWingPressed = true;
+    EXPECT_EQ(serializeWandControlState(controls), 31);
+}
+
+TEST_F(DeviceStateDefaultFixture, DecodesWandControlsAndIgnoresReservedBits) {
+    WandControlState controls{};
+
+    // Exercise all 32 combinations of the five control bits.
+    for (uint16_t value = 0; value < 32; ++value) {
+        // Set all unused upper bits too; decoding must ignore them.
+        deserializeWandControlState(value | 0xFFE0, controls);
+
+        // Convert bitfields to bool so EXPECT_EQ can compare them.
+        EXPECT_EQ(bool(controls.activateUp), (value & FLAG_TOGGLE_ACTIVATE) != 0);
+        EXPECT_EQ(bool(controls.lowerToggleUp), (value & FLAG_TOGGLE_LOWER) != 0);
+        EXPECT_EQ(bool(controls.upperToggleUp), (value & FLAG_TOGGLE_UPPER) != 0);
+        EXPECT_EQ(bool(controls.intensifyPressed), (value & FLAG_BUTTON_INTENSIFY) != 0);
+        EXPECT_EQ(bool(controls.barrelWingPressed), (value & FLAG_BUTTON_BARREL_WING) != 0);
+
+        // Encoding again keeps the five control bits, not the unused bits.
+        EXPECT_EQ(serializeWandControlState(controls), value);
+    }
+}
+
 TEST_F(DeviceStateDefaultFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }

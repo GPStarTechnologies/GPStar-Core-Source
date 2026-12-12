@@ -154,6 +154,7 @@ enum API_COMMAND : uint16_t {
   A_WAND_DISCONNECTED,
   A_WAND_ON, // d1: wand-on mode state (0=SUPER_HERO_SPECIAL, 1=NORMAL)
   A_WAND_OFF,
+  A_WAND_CONTROL_STATE, // d1: bit-wise value indicating 5 wand toggles/buttons
   // Firing States
   A_STREAM_FLAGS, // d1: stream option bitfield
   A_FIRING, // d1: firing mode/state (1/2)

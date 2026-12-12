@@ -72,7 +72,8 @@ void sendDebug(const String& message) {
 #include <WebRouter.h>
 
 // Global instance of DeviceState class for the overall system.
-DeviceState gpstarSystem;
+DeviceState gpstarSystem; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates wand user inputs.
 
 // References to global instances of all preference/sync structs.
 extern PackPrefs packConfig;

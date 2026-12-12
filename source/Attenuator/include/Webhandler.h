@@ -436,6 +436,11 @@ String getEquipmentStatus() {
     jsonBody["wand"] = (b_wand_connected ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarSystem.getStreamModeName();
+    jsonBody["wandActivateUp"] = bool(wandControlState.activateUp);
+    jsonBody["wandLowerToggleUp"] = bool(wandControlState.lowerToggleUp);
+    jsonBody["wandUpperToggleUp"] = bool(wandControlState.upperToggleUp);
+    jsonBody["wandIntensifyPressed"] = bool(wandControlState.intensifyPressed);
+    jsonBody["wandBarrelWingPressed"] = bool(wandControlState.barrelWingPressed);
     jsonBody["firing"] = (b_wand_firing ? "Firing" : "Idle");
     jsonBody["crossedStreams"] = (b_wand_firing && b_wand_firing_cts);
     jsonBody["lockout"] = b_wand_mash_lockout;

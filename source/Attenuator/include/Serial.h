@@ -327,6 +327,12 @@ bool handleCommand(uint16_t i_command, uint16_t i_value) {
       wirelessMgr->resetWifiPassword();
     break;
 
+    case A_WAND_CONTROL_STATE:
+      // Store the wand's physical control states received from the pack.
+      deserializeWandControlState(i_value, wandControlState);
+      b_state_changed = true;
+    break;
+
     case A_WAND_CONNECTED:
       sendDebug(F("Wand Connected"));
 

@@ -20,6 +20,31 @@ protected:
     }
 };
 
+TEST_F(DeviceStateOriginalFixture, DecodesAndClearsWandControls) {
+    WandControlState controls{};
+
+    // 25 combines Activate (1), Intensify (8), and Barrel Wing (16).
+    deserializeWandControlState(25, controls);
+
+    // Only the three corresponding fields should be true.
+    EXPECT_TRUE(controls.activateUp);
+    EXPECT_FALSE(controls.lowerToggleUp);
+    EXPECT_FALSE(controls.upperToggleUp);
+    EXPECT_TRUE(controls.intensifyPressed);
+    EXPECT_TRUE(controls.barrelWingPressed);
+    EXPECT_EQ(serializeWandControlState(controls), 25);
+
+    // A subsequent zero must clear all fields, including previously set ones.
+    deserializeWandControlState(0, controls);
+
+    EXPECT_FALSE(controls.activateUp);
+    EXPECT_FALSE(controls.lowerToggleUp);
+    EXPECT_FALSE(controls.upperToggleUp);
+    EXPECT_FALSE(controls.intensifyPressed);
+    EXPECT_FALSE(controls.barrelWingPressed);
+    EXPECT_EQ(serializeWandControlState(controls), 0);
+}
+
 TEST_F(DeviceStateOriginalFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }

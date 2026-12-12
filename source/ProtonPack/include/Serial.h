@@ -993,6 +993,8 @@ void doAttenuatorSync() {
   }
 
   attenuatorSerialSend(A_SYNC_END);
+  // Send the latest wand control state after the Attenuator completes sync.
+  attenuatorSerialSend(A_WAND_CONTROL_STATE, serializeWandControlState(wandControlState));
   sendDebug(F("Attenuator Sync End"));
 }
 
@@ -1216,6 +1218,11 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
 
     case A_SYNCHRONIZED:
       sendDebug(F("Wand Synchronized"));
+      // The wand starts from zero after sync; clear any previous state on both devices.
+      if(serializeWandControlState(wandControlState) != 0) {
+        deserializeWandControlState(0, wandControlState);
+        attenuatorSerialSend(A_WAND_CONTROL_STATE, 0);
+      }
       WAND_CONN_STATE = WAND_CONNECTED; // Wand sent sync confirmation, so it must be connected.
       ms_wand_check.start(i_wand_disconnect_delay); // Wand is synchronized, so start the keep-alive timer.
       attenuatorSerialSend(A_WAND_CONNECTED); // Tell the Attenuator the wand is (re-)connected.
@@ -1229,6 +1236,12 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
         // Demo light mode enabled. Send command to turn on the Neutrona Wand.
         wandSerialSend(A_TURN_WAND_ON);
       }
+    break;
+
+    case A_WAND_CONTROL_STATE:
+      // Keep the pack's copy and forward the same value to the Attenuator.
+      deserializeWandControlState(i_value, wandControlState);
+      attenuatorSerialSend(A_WAND_CONTROL_STATE, i_value);
     break;
 
     case A_WAND_ON:

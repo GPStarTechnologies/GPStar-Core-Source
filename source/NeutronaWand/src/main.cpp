@@ -114,7 +114,9 @@ Scheduler schedule;
 #endif
 
 // Global instance of DeviceState class for the Neutrona Wand.
-DeviceState gpstarWand;
+DeviceState gpstarWand; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates user inputs.
+WandControlState lastWandControlState{}; // Previous input state.
 
 // References to global instances of all preference/sync structs.
 extern WandPrefs wandConfig;
@@ -483,6 +485,9 @@ void mainLoop() {
     // If we aren't locked out due to the button mash, check for switch-related actions.
     checkSwitches();
     checkRotaryEncoder();
+
+    // Check the latest button/toggle states and send the data by API if changes occurred.
+    sendWandControlState();
   }
 
   // Handle one-off vibrations such as those in menus.

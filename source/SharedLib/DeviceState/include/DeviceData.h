@@ -147,6 +147,17 @@ struct __attribute__((packed)) SmokePrefs {
 // Output a compiler message if the final struct exceeds a specific size needed for SerialTransfer.
 static_assert(sizeof(SmokePrefs) < 35, "WARNING: SmokePrefs has grown too large (>34 bytes)");
 
+// Physical controls on the Neutrona Wand.
+// Toggle fields are true when up; button fields are true while pressed.
+// All bool values treated as bits and serialized data should fit into a uint16_t for transfer via d1.
+struct __attribute__((packed)) WandControlState {
+  bool activateUp : 1;        // Bit 0, value 1
+  bool lowerToggleUp : 1;     // Bit 1, value 2
+  bool upperToggleUp : 1;     // Bit 2, value 4
+  bool intensifyPressed : 1;  // Bit 3, value 8
+  bool barrelWingPressed : 1; // Bit 4, value 16
+};
+
 // Data for synchronizing the Neutrona Wand.
 // All bool values treated as bits and are purposefully placed at the end of the struct to ensure proper and efficient packing.
 struct __attribute__((packed)) WandSyncData {

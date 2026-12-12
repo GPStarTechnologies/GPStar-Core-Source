@@ -33,6 +33,39 @@
 // Library Header
 #include "DeviceState.h"
 
+uint16_t serializeWandControlState(const WandControlState& controls) {
+  uint16_t value = 0;
+
+  // |= turns on the control's bit without changing the other bits.
+  if(controls.activateUp) {
+    value |= FLAG_TOGGLE_ACTIVATE;
+  }
+  if(controls.lowerToggleUp) {
+    value |= FLAG_TOGGLE_LOWER;
+  }
+  if(controls.upperToggleUp) {
+    value |= FLAG_TOGGLE_UPPER;
+  }
+  if(controls.intensifyPressed) {
+    value |= FLAG_BUTTON_INTENSIFY;
+  }
+  if(controls.barrelWingPressed) {
+    value |= FLAG_BUTTON_BARREL_WING;
+  }
+
+  return value;
+}
+
+void deserializeWandControlState(uint16_t value, WandControlState& controls) {
+  // & isolates each control's bit; a nonzero result means it was set.
+  // Bits above bit 4 are ignored.
+  controls.activateUp = (value & FLAG_TOGGLE_ACTIVATE) != 0;
+  controls.lowerToggleUp = (value & FLAG_TOGGLE_LOWER) != 0;
+  controls.upperToggleUp = (value & FLAG_TOGGLE_UPPER) != 0;
+  controls.intensifyPressed = (value & FLAG_BUTTON_INTENSIFY) != 0;
+  controls.barrelWingPressed = (value & FLAG_BUTTON_BARREL_WING) != 0;
+}
+
 // Create the single global instances of each config/sync object.
 PackPrefs packConfig;
 WandPrefs wandConfig;

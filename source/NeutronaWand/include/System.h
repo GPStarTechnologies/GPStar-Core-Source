@@ -109,6 +109,30 @@ void switchLoops() {
   switch_barrel.poll();
 }
 
+// Update the wand control state from the debounced switches.
+void checkWandControlState() {
+  wandControlState.activateUp = switch_activate.on();
+  wandControlState.lowerToggleUp = switch_vent.on();
+  wandControlState.upperToggleUp = switch_wand.on();
+  wandControlState.intensifyPressed = switch_intensify.on();
+  wandControlState.barrelWingPressed = switch_mode.on();
+}
+
+// Send the latest control state to the pack but only if any state has changed.
+void sendWandControlState() {
+  if(WAND_CONN_STATE != PACK_CONNECTED) {
+    return; // Nothing to send if not connected to a pack.
+  }
+
+  checkWandControlState();
+  uint16_t i_current_inputs = serializeWandControlState(wandControlState);
+
+  if(i_current_inputs != serializeWandControlState(lastWandControlState)) {
+    packSerialSend(A_WAND_CONTROL_STATE, i_current_inputs);
+    lastWandControlState = wandControlState;
+  }
+}
+
 void ventSwitched(void* n) {
   (void)(n); // Suppress unused variable warning
   ventSwitchedCount++;

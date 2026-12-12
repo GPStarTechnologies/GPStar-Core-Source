@@ -26,6 +26,19 @@
 #include "Vibration.h"
 #include "DeviceData.h"
 
+// Bit values used to send the physical wand control states.
+enum WAND_CONTROL_FLAGS : uint16_t {
+  FLAG_TOGGLE_ACTIVATE = 1,
+  FLAG_TOGGLE_LOWER = 2,
+  FLAG_TOGGLE_UPPER = 4,
+  FLAG_BUTTON_INTENSIFY = 8,
+  FLAG_BUTTON_BARREL_WING = 16
+};
+
+// Convert between the control fields and a value sent over serial.
+uint16_t serializeWandControlState(const WandControlState& controls);
+void deserializeWandControlState(uint16_t value, WandControlState& controls);
+
 class DeviceState {
 public:
   // Constructor
