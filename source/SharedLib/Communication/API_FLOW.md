@@ -144,6 +144,7 @@ The following is an alphabetical listing of all `API_COMMAND` enums found in `Co
 | A_REQUEST_PREFERENCES_PACK                     |         | X       |         |         |
 | A_REQUEST_PREFERENCES_SMOKE                    |         | X       |         |         |
 | A_REQUEST_PREFERENCES_WAND                     |         | X       |         |         |
+| A_REQUEST_WAND_ORIENTATION                     |         | X       | X       |         |
 | A_RESET_EEPROM_SETTINGS_PACK                   |         | X       |         |         |
 | A_RESET_EEPROM_SETTINGS_WAND                   |         | X       | X       |         |
 | A_RESET_WIFI_PASSWORD                          | X       |         |         | X       |

@@ -96,7 +96,8 @@ enum PACKET_TYPE : uint8_t {
   PACKET_PACK  = 3,   // Proton Pack preferences/settings
   PACKET_WAND  = 4,   // Neutrona Wand preferences/settings
   PACKET_SMOKE = 5,   // Smoke/Overheat preferences/settings
-  PACKET_SYNC  = 6    // Synchronization data
+  PACKET_SYNC  = 6,   // Synchronization data
+  PACKET_MOTION = 7   // Neutrona Wand motion sensor data (OrientationPacket)
 };
 
 // For command signals (2 byte ID, 2 byte optional data).
@@ -113,6 +114,13 @@ struct __attribute__((packed)) DataPacket {
   uint16_t c; // Command enum (uint16_t supports up to 65,535 commands)
   uint8_t d[3]; // Reserved for multiple, arbitrary byte values.
   uint8_t e;
+};
+
+// Sent as PACKET_MOTION. The packet type identifies the payload, so no command envelope is needed.
+struct __attribute__((packed)) OrientationPacket {
+  float magX, magY, magZ; // uTesla
+  float accelX, accelY, accelZ; // m/s^2
+  float gyroX, gyroY, gyroZ; // degrees/s
 };
 
 /*
@@ -427,6 +435,7 @@ enum API_COMMAND : uint16_t {
   A_SET_WAND_GPSTAR_AUDIO_LED, // d1: 0=DISABLED, 1=ENABLED, 2=TOGGLE
   A_SET_WAND_VIBRATION_MODE, // d1: VIBRATION_MODES (ENUM)
   A_SET_WAND_WIFI, // d1: 0=DISABLED, 1=ENABLED
+  A_REQUEST_WAND_ORIENTATION,
   // End of List
   A_CMD_MAX // Sentinel value to represent the maximum command value.
 };

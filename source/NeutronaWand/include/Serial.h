@@ -233,6 +233,22 @@ bool isExcludedCommand(uint16_t i_command) {
          i_command == A_SEND_PREFERENCES_SMOKE;
 }
 
+// Sends the latest motion sensor data to the pack as its own packet type.
+#ifdef ESP32
+void sendWandOrientation() {
+  if(b_wand_standalone) {
+    return;
+  }
+
+  OrientationPacket orientation = {
+    motionData.magX, motionData.magY, motionData.magZ,
+    motionData.accelX, motionData.accelY, motionData.accelZ,
+    motionData.gyroX, motionData.gyroY, motionData.gyroZ
+  };
+  packComs.sendData(packComs.txObj(orientation), (uint8_t) PACKET_MOTION);
+}
+#endif
+
 // Outgoing commands to the pack.
 void packSerialSend(uint16_t i_command, uint16_t i_value) {
   uint16_t i_send_size = 0;
@@ -804,6 +820,12 @@ bool handlePackCommand(uint16_t i_command, uint16_t i_value) {
   (void)(i_value); // Suppress unused variable warning.
 
   switch(i_command) {
+#ifdef ESP32
+    case A_REQUEST_WAND_ORIENTATION:
+      b_send_wand_orientation = true;
+    break;
+#endif
+
     case A_HANDSHAKE:
       // Check protocol signature to ensure firmware compatibility.
       if(i_value != PROTOCOL_SIGNATURE) {

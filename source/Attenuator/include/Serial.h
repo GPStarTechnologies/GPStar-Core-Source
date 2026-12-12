@@ -41,6 +41,7 @@ struct CommandPacket sendCmd;
 struct CommandPacket recvCmd;
 struct DataPacket sendData;
 struct DataPacket recvData;
+OrientationPacket motionData{}; // Latest wand motion data requested from the Pack.
 
 // Protocol signature for detecting incompatible firmware versions.
 // Calculated from packet sizes and message type counts at compile time.
@@ -201,6 +202,19 @@ bool checkPack() {
 
           b_received_prefs_smoke = true;
           packComs.rxObj(smokeConfig);
+        break;
+
+        case PACKET_MOTION:
+          if(PACK_CONN_STATE != PACK_CONNECTED) {
+            // Can't proceed if the Pack isn't connected; prevents phantom actions from occurring.
+            return false;
+          }
+
+          // Store the latest wand reading when the size matches the expected struct.
+          if(packComs.bytesRead == sizeof(OrientationPacket)) {
+            packComs.rxObj(motionData);
+          }
+          return false;
         break;
 
         case PACKET_SYNC:

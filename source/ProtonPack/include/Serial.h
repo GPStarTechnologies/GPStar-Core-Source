@@ -61,6 +61,7 @@ struct DataPacket sendDataW;
 struct DataPacket recvDataW;
 struct DataPacket sendDataA;
 struct DataPacket recvDataA;
+OrientationPacket motionData{};
 
 // Protocol signature for detecting incompatible firmware versions.
 // Calculated from packet sizes and message type counts at compile time.
@@ -1030,6 +1031,20 @@ void checkWand() {
           if(recvDataW.c > 0 && recvDataW.s == A_COM_START && recvDataW.e == A_COM_END) {
             sendDebug(String(F("Recv. Wand Data: ")) + String(recvDataW.c));
             // No handlers at this time.
+          }
+        break;
+
+        case PACKET_MOTION:
+          if(WAND_CONN_STATE != WAND_CONNECTED) {
+            // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
+            return;
+          }
+
+          wandComs.rxObj(motionData);
+
+          if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
+            uint16_t i_send_size = attenuatorComs.txObj(motionData);
+            attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_MOTION);
           }
         break;
 

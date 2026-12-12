@@ -168,6 +168,10 @@
 #include <Adafruit_AHRS.h>
 
 extern Task motionTask; // Declare reference to the motion task used by the scheduler.
+#ifdef ESP32
+void sendWandOrientation(); // From Serial.h
+bool b_send_wand_orientation = false;
+#endif
 
 /**
  * Magnetometer and IMU
@@ -1235,6 +1239,13 @@ void checkMotionSensors() {
   if(b_imu_found && b_mag_found) {
     // Read the latest data, using it for calibration or telemetry processing.
     processMotionData();
+
+    #ifdef ESP32
+    if(b_send_wand_orientation) {
+      sendWandOrientation();
+      b_send_wand_orientation = false;
+    }
+    #endif
 
   #if defined(DEBUG_TELEMETRY_DATA)
     // Print the filtered sensor data to the debug console.

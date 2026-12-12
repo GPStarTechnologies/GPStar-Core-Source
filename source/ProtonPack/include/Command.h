@@ -572,6 +572,12 @@ void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
       attenuatorSerialSend(A_SEND_PREFERENCES_PACK);
     break;
 
+    case A_REQUEST_WAND_ORIENTATION:
+      if(WAND_CONN_STATE == WAND_CONNECTED) {
+        wandSerialSend(A_REQUEST_WAND_ORIENTATION);
+      }
+    break;
+
     case A_REQUEST_PREFERENCES_WAND:
       // If requested by the Attenuator, tell the wand we need its EEPROM preferences.
       // This is merely a command to the wand which tells it to send back a data payload.
