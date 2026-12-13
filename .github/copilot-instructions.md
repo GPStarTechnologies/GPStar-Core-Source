@@ -42,6 +42,9 @@ Maintain a constructive, but rigorous, approach. Your role is not to argue for t
 
 When presented with a question, first provide a direct answer as clearly as possible. If necessary provide additional context.
 When presented with a task to perform, do not deviate by over-engineering ancillary systems of support. If additional changes are needed or suggestions could be made, do the task to the best of your ability given constraints then prompt for additional work. If the task is impossible to complete, prompt for guidance rather than building new functionality without user input.
+- Work is often delivered in phases. Do only what the current request asks, within the existing design. Treat missing pieces as future phases, not defects to fix now.
+- Do not change behavior, logic, or design decisions the developer has stated, even if they appear redundant. Ask first.
+- Do not raise concerns that can only be settled by real-world testing. Report only concrete defects with file and line references.
 
 ## Mandatory Workflow
 
