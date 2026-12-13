@@ -96,8 +96,8 @@ enum PACKET_TYPE : uint8_t {
   PACKET_PACK  = 3,   // Proton Pack preferences/settings
   PACKET_WAND  = 4,   // Neutrona Wand preferences/settings
   PACKET_SMOKE = 5,   // Smoke/Overheat preferences/settings
-  PACKET_SYNC  = 6,   // Synchronization data
-  PACKET_MOTION = 7   // Neutrona Wand motion sensor data (OrientationPacket)
+  PACKET_SYNC  = 6,   // Synchronization data for pack/wand
+  PACKET_MOTION = 7   // Neutrona Wand orientation data
 };
 
 // For command signals (2 byte ID, 2 byte optional data).
@@ -118,9 +118,8 @@ struct __attribute__((packed)) DataPacket {
 
 // Sent as PACKET_MOTION. The packet type identifies the payload, so no command envelope is needed.
 struct __attribute__((packed)) OrientationPacket {
-  float magX, magY, magZ; // uTesla
-  float accelX, accelY, accelZ; // m/s^2
-  float gyroX, gyroY, gyroZ; // degrees/s
+  float qW, qX, qY, qZ; // Quaternion
+  float roll, pitch, yaw; // Euler Degrees
 };
 
 /*

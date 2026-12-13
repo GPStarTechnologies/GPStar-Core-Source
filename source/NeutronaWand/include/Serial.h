@@ -233,7 +233,7 @@ bool isExcludedCommand(uint16_t i_command) {
          i_command == A_SEND_PREFERENCES_SMOKE;
 }
 
-// Sends the latest motion sensor data to the pack as its own packet type.
+// Sends the latest orientation to the pack as its own packet type.
 #ifdef ESP32
 void sendWandOrientation() {
   if(b_wand_standalone) {
@@ -241,9 +241,9 @@ void sendWandOrientation() {
   }
 
   OrientationPacket orientation = {
-    motionData.magX, motionData.magY, motionData.magZ,
-    motionData.accelX, motionData.accelY, motionData.accelZ,
-    motionData.gyroX, motionData.gyroY, motionData.gyroZ
+    spatialData.quaternion[0], spatialData.quaternion[1],
+    spatialData.quaternion[2], spatialData.quaternion[3],
+    spatialData.roll, spatialData.pitch, spatialData.yaw
   };
   packComs.sendData(packComs.txObj(orientation), (uint8_t) PACKET_MOTION);
 }

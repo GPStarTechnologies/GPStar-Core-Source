@@ -30,6 +30,7 @@ SerialTransfer packComs;
 
 // Forward declarations
 void sendDebug(const String& message); // from main.cpp
+void sendWandTelemetry(); // From Webhandler.h
 bool handleCommand(uint16_t i_command, uint16_t i_value);
 bool handleData(uint8_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3);
 
@@ -213,6 +214,7 @@ bool checkPack() {
           // Store the latest wand reading when the size matches the expected struct.
           if(packComs.bytesRead == sizeof(OrientationPacket)) {
             packComs.rxObj(motionData);
+            sendWandTelemetry();
           }
           return false;
         break;

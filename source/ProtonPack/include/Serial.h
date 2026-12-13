@@ -23,6 +23,7 @@
 #ifdef ESP32
 void restartWireless(); // From Webhandler.h
 void shutdownWireless(); // From Webhandler.h
+void sendWandTelemetry(); // From Webhandler.h
 #endif
 
 /*
@@ -1040,7 +1041,15 @@ void checkWand() {
             return;
           }
 
+          if(wandComs.bytesRead != sizeof(OrientationPacket)) {
+            break;
+          }
+
           wandComs.rxObj(motionData);
+
+          #ifdef ESP32
+          sendWandTelemetry();
+          #endif
 
           if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
             uint16_t i_send_size = attenuatorComs.txObj(motionData);

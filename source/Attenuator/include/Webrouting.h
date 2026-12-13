@@ -119,6 +119,7 @@ void registerWebRoutes() {
 
   // System Status and Control
   addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS);
+  addSimpleRoute("/wand/orientation", HTTP_PUT, handleRequestWandOrientation, "Request wand orientation", "Requests the latest wand orientation", TAG_SYSTEM);
   addSimpleRoute("/restart", HTTP_DELETE, handleRestart, "Restart device", "Performs a restart of the device", TAG_SYSTEM, RESP_NO_CONTENT_RESTART);
 
   // Device Control

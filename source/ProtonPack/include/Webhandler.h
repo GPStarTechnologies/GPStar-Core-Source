@@ -673,6 +673,23 @@ void sendDebugEvent(const char* message) {
   events.send(message, "debug", millis());
 }
 
+void sendWandTelemetry() {
+  if(b_httpd_started) {
+    JsonDocument jsonTelemetry;
+    auto roundTelemetry = [](float value) { return roundf(value * 1000.0f) / 1000.0f; };
+    jsonTelemetry["roll"] = roundTelemetry(motionData.roll);
+    jsonTelemetry["pitch"] = roundTelemetry(motionData.pitch);
+    jsonTelemetry["yaw"] = roundTelemetry(motionData.yaw);
+    jsonTelemetry["qW"] = roundTelemetry(motionData.qW);
+    jsonTelemetry["qX"] = roundTelemetry(motionData.qX);
+    jsonTelemetry["qY"] = roundTelemetry(motionData.qY);
+    jsonTelemetry["qZ"] = roundTelemetry(motionData.qZ);
+    String telemetryData;
+    serializeJson(jsonTelemetry, telemetryData);
+    events.send(telemetryData.c_str(), "telemetry", millis());
+  }
+}
+
 void sendNetworkStatus() {
   if(b_httpd_started) {
     // Push network status via Server-Sent Events to all connected clients.
@@ -991,6 +1008,16 @@ void handleGetStatus(AsyncWebServerRequest *request) {
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getEquipmentStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
+}
+
+void handleRequestWandOrientation(AsyncWebServerRequest *request) {
+  if(WAND_CONN_STATE != WAND_CONNECTED) {
+    request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Wand is not connected."));
+    return;
+  }
+
+  wandSerialSend(A_REQUEST_WAND_ORIENTATION);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Wand orientation requested."));
 }
 
 void handleGetWifi(AsyncWebServerRequest *request) {
