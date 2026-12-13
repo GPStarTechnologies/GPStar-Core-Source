@@ -37,15 +37,15 @@
 }
 
 .bar {
-  background-color: lightgray;
-  border: 1px solid #222;
+  background-color: #64748b;
+  border: 1px solid #64748b;
   height: 15px;
   width: 20px;
 }
 
 .volume-control {
   align-items: center;
-  background-color: #fff;
+  background-color: #151920;
   border-radius: 5px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
   display: flex;
@@ -62,8 +62,8 @@
 
 .volume-control button {
   align-items: center;
-  background-color: #008cba;
-  border: 1px solid #006c9a;
+  background-color: #334fb4;
+  border: 1px solid #2a476b;
   cursor: pointer;
   display: flex;
   font-size: 20px;
@@ -75,7 +75,7 @@
 }
 
 .volume-control button:hover {
-  background-color: #009dcb;
+  background-color: #2a476b;
 }
 
 .volume-control button:active {
@@ -100,8 +100,8 @@
 
 .music-navigation button {
   align-items: center;
-  background-color: #008cba;
-  border: 1px solid #006c9a;
+  background-color: #334fb4;
+  border: 1px solid #2a476b;
   border-radius: 0;
   cursor: pointer;
   display: flex;
@@ -123,7 +123,7 @@
 }
 
 .music-navigation button:hover {
-  background-color: #009dcb;
+  background-color: #2a476b;
 }
 
 .music-navigation button:active {
@@ -150,19 +150,19 @@
   background: #fff;
 }
 .toggle-switchy > input + .toggle + .label {
-  color: #000;
+  color: #fff;
 }
 .toggle-switchy > input:checked + .toggle {
-  background: #3498db;
+  background: #166534;
 }
 .toggle-switchy > input:not(:checked) + .toggle {
-  background: #ccc;
+  background: #475569;
 }
 .toggle-switchy > input:checked + .toggle > .switch {
-  border: 3px solid #3498db;
+  border: 3px solid #166534;
 }
 .toggle-switchy > input:not(:checked) + .toggle > .switch {
-  border: 3px solid #ccc;
+  border: 3px solid #475569;
 }
 .toggle-switchy > input + .toggle {
   border-radius: 4px;

@@ -36,7 +36,7 @@ The `prepare_assets.py` script combines these files IN ORDER into one file per p
 
 ## Common Include
 
-`CommonAssets.h` declares `extern` symbols for the 8 shared outputs listed above. Projects include it from `include/Webhandler.h`, for example `source/Toaster/include/Webhandler.h:28` and `source/ProtonPack/include/Webhandler.h:29`. Each project also declares its own page symbols in `Webhandler.h`, and some re-declare shared symbols there too. For example, `source/Toaster/include/Webhandler.h:30` re-declares `_binary_assets_common_js_gz_start`. Every declaration must match the `.gz` names the script produces and the project's `board_build.embed_files`.
+`CommonAssets.h` declares `extern` symbols for the 8 shared outputs listed above. Projects include it from `include/Webhandler.h`, for example `source/Toaster/include/Webhandler.h:28` and `source/ProtonPack/include/Webhandler.h:29`. Each project also declares its own page symbols in `Webhandler.h`, and some redeclare shared symbols there too. For example, `source/Toaster/include/Webhandler.h:30` redeclares `_binary_assets_common_js_gz_start`. Every declaration must match the `.gz` names the script produces and the project's `board_build.embed_files`.
 
 ## SCons Build Process
 

@@ -21,8 +21,8 @@ Our built-in web server allows us to offer a special URI endpoint `/ws` to suppo
 All devices support the WebSocket output, which primarily reports the current device status and is updated after specific system actions occur. Note that while this data will always be in the form of a JSON object, some events may send a plain string, so always check the contents of the text data carefully before usage to ensure you are working with the expected data format. The main benefit of using WebSockets is that this data stream is bi-directional! So while a device can immediately notify clients when something happens, clients could potentially communicate over the same socket they're already connected to. Currently this is limited to only keeping a heartbeat from clients to know they're still attached, but could be expanded in the future.
 
 Pack and Attenuator status JSON includes five Boolean wand controls:
-`wandActivateUp`, `wandLowerToggleUp`, and `wandUpperToggleUp` are true when the
-corresponding toggle is up; `wandIntensifyPressed` and `wandBarrelWingPressed`
+`wandActivate`, `wandLowerToggle`, and `wandUpperToggle` are true when the
+corresponding toggle is up; `wandIntensify` and `wandBarrelWing`
 are true while the corresponding button is pressed.
 
 ### Server-Sent Events

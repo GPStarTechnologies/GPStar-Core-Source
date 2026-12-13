@@ -446,11 +446,11 @@ String getEquipmentStatus() {
     jsonBody["wand"] = (WAND_CONN_STATE == WAND_CONNECTED ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarPack.getStreamModeName();
-    jsonBody["wandActivateUp"] = bool(wandControlState.activateUp);
-    jsonBody["wandLowerToggleUp"] = bool(wandControlState.lowerToggleUp);
-    jsonBody["wandUpperToggleUp"] = bool(wandControlState.upperToggleUp);
-    jsonBody["wandIntensifyPressed"] = bool(wandControlState.intensifyPressed);
-    jsonBody["wandBarrelWingPressed"] = bool(wandControlState.barrelWingPressed);
+    jsonBody["wandActivate"] = bool(wandControlState.activateUp);
+    jsonBody["wandLowerToggle"] = bool(wandControlState.lowerToggleUp);
+    jsonBody["wandUpperToggle"] = bool(wandControlState.upperToggleUp);
+    jsonBody["wandIntensify"] = bool(wandControlState.intensifyPressed);
+    jsonBody["wandBarrelWing"] = bool(wandControlState.barrelWingPressed);
     jsonBody["firing"] = (b_wand_firing ? "Firing" : "Idle");
     jsonBody["crossedStreams"] = (b_wand_firing && b_wand_firing_cts);
     jsonBody["lockout"] = b_wand_mash_lockout;
@@ -679,7 +679,7 @@ void sendMusicVU() {
   static bool b_sent_zero = true; // Tracks when music is stopped (VU is 0).
   static float f_vu_avg = 0.0f;
   static uint8_t i_prev_vu = 0;
-  uint8_t i_vu = i_last_music_vu;
+  uint8_t i_vu = i_music_vu;
 
   if(i_vu == 0) {
     if(b_sent_zero) {
