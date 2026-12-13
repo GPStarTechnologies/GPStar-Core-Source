@@ -9,28 +9,27 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Pack Settings</h1>
     <div class="block left">
       <p>
         Change system configuration options using the available toggles and selectors. Options may only be changed when the pack and wand are not powered and running. Use the
         "Update Settings" button to save values to your equipment.
       </p>
-      <br />
     </div>
 
     <h1>General Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Operation Mode:</b>
-        <select id="defaultSystemModePack" name="defaultSystemModePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="defaultSystemModePack">Operation Mode:</label>
+        <select id="defaultSystemModePack" name="defaultSystemModePack">
           <option value="1">Super Hero</option>
           <option value="2">Mode Original</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;Default Theme:</b>
-        <select id="defaultYearThemePack" name="defaultYearThemePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="defaultYearThemePack">Default Theme:</label>
+        <select id="defaultYearThemePack" name="defaultYearThemePack">
           <option value="1">System Toggle</option>
           <option value="2">1984</option>
           <option value="3">1989</option>
@@ -38,17 +37,17 @@
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;Current Theme:</b>
-        <select id="currentYearThemePack" name="currentYearThemePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="currentYearThemePack">Current Theme:</label>
+        <select id="currentYearThemePack" name="currentYearThemePack">
           <option value="2">1984</option>
           <option value="3">1989</option>
           <option selected value="4">Afterlife</option>
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Use Vibration:</b>
+      <div class="setting select-row">
+        <label for="packVibration">Use Vibration:</label>
         <select id="packVibration" name="packVibration">
           <option value="1">Always</option>
           <option value="2">When Firing</option>
@@ -167,9 +166,9 @@
 
     <h1>Cyclotron Lid</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
-        <select id="ledCycLidCount" name="ledCycLidCount" style="width: 200px">
+      <div class="setting select-row">
+        <label for="ledCycLidCount">LED Count:</label>
+        <select id="ledCycLidCount" name="ledCycLidCount">
           <option value="12">12 - Stock</option>
           <option value="20">20 - Frutto (4x5)</option>
           <option selected value="36">36 - GPStar (4x9)</option>
@@ -223,8 +222,8 @@
           <span class="label">Spin Direction:</span>
         </label>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Center LEDs:</b>
+      <div class="setting select-row">
+        <label for="ledCycLidCenter">Center LEDs:</label>
         <select id="ledCycLidCenter" name="ledCycLidCenter">
           <option value="1">1 LED</option>
           <option value="0">3 LED</option>
@@ -270,9 +269,9 @@
 
     <h1>Inner Cyclotron</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Inner Panel RGB LEDs:</b>
-        <select id="ledCycInnerPanel" name="ledCycInnerPanel" style="width: 180px">
+      <div class="setting select-row">
+        <label for="ledCycInnerPanel">Inner Panel RGB LEDs:</label>
+        <select id="ledCycInnerPanel" name="ledCycInnerPanel">
           <option value="1">Disabled</option>
           <option value="2">Static Colours</option>
           <option selected value="3">Dynamic Colours</option>
@@ -284,8 +283,8 @@
         <input type="range" id="ledCycPanLum" name="ledCycPanLum" min="20" max="100" value="100" step="5" oninput="panLumOut.value = ledCycPanLum.value" />
         <output class="labelSlider" id="panLumOut" for="ledCycPanLum"></output>
       </div>
-      <div class="setting">
-        <b>Ring LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledCycCakeCount">Ring LED Count:</label>
         <select id="ledCycCakeCount" name="ledCycCakeCount">
           <option selected value="36">36</option>
           <option value="35">35</option>
@@ -357,8 +356,8 @@
         <input type="range" id="ledCycCavCount" name="ledCycCavCount" min="0" max="20" value="0" step="1" oninput="ledCycCavCountOut.value = ledCycCavCount.value" />
         <output class="labelSlider" id="ledCycCavCountOut" for="ledCycCavCount"></output>
       </div>
-      <div class="setting">
-        <b>Cavity LED Type:</b>
+      <div class="setting select-row">
+        <label for="ledCycCavType">Cavity LED Type:</label>
         <select id="ledCycCavType" name="ledCycCavType">
           <option value="1">RGB</option>
           <option value="2">GRB</option>
@@ -378,8 +377,8 @@
 
     <h1>Power Cell</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledPowercellCount">LED Count:</label>
         <select id="ledPowercellCount" name="ledPowercellCount">
           <option value="13">13 - Stock</option>
           <option selected value="15">15 - GPStar</option>

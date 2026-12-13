@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Single Shot Blaster Settings</h1>
     <div class="block left">
       <p>
@@ -21,9 +21,9 @@
 
     <h1>General Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Enable Vibration:</b>
-        <select id="deviceVibration" name="deviceVibration" style="width: 170px">
+      <div class="setting select-row">
+        <label for="deviceVibration">Enable Vibration:</label>
+        <select id="deviceVibration" name="deviceVibration">
           <option value="1">Always</option>
           <option value="2">When Firing</option>
           <option selected value="3">Never</option>

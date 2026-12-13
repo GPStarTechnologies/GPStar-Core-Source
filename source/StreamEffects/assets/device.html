@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Device Settings</h1>
     <div class="block left">
       <p>
@@ -24,7 +24,7 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>Private Network:</b>
+        <label for="wifiName">Private Network:</label>
         <input
           type="text"
           id="wifiName"
@@ -40,16 +40,16 @@
         <input type="range" id="numLeds" name="numLeds" min="50" max="500" value="250" step="1" oninput="numLedsOut.value = numLeds.value" />
         <output class="labelSlider" id="numLedsOut" for="numLeds"></output>
       </div>
-      <div class="setting">
-        <b>LED Color Type:</b>
+      <div class="setting select-row">
+        <label for="ledType">LED Color Type:</label>
         <select id="ledType" name="ledType">
           <option value="0">RGB</option>
           <option selected value="1">GRB</option>
           <option value="2">GBR</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Max Brightness:</b>
+      <div class="setting select-row">
+        <label for="maxBrightness">Max Brightness:</label>
         <select id="maxBrightness" name="maxBrightness">
           <option value="26">10%</option>
           <option value="51">20%</option>
@@ -63,8 +63,8 @@
           <option value="255">100%</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Default Power Level:</b>
+      <div class="setting select-row">
+        <label for="defaultWandPower">Default Power Level:</label>
         <select id="defaultWandPower" name="defaultWandPower">
           <option value="1">1 (Slow)</option>
           <option value="2">2 (Slower)</option>

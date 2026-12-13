@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Ghost Trap Settings</h1>
     <div class="block left">
       <p>
@@ -24,7 +24,7 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>Private Network:</b>
+        <label for="wifiName">Private Network:</label>
         <input
           type="text"
           id="wifiName"
@@ -34,8 +34,8 @@
           title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters."
         />
       </div>
-      <div class="setting">
-        <b>Status Display:</b>
+      <div class="setting select-row">
+        <label for="displayType">Status Display:</label>
         <select id="displayType" name="displayType">
           <option value="0">Text</option>
           <option selected value="1">Graphical</option>

@@ -2,6 +2,8 @@
 
 Contains files which are identical for every project, either acting as a distinct file or part of a larger library.
 
+See the [GPStar device UI style guide](./STYLE_GUIDE.md) for shared colors, typography, mobile-first layouts and settings page examples.
+
 ## Direct Files
 
 The `prepare_assets.py` script gzips these files only when the source is newer than the existing `.gz` output:

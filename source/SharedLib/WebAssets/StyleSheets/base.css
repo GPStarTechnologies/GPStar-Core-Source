@@ -75,12 +75,14 @@ html {
 
 body {
   margin: 0 0 20px;
-  background-color: #131418;
+  background-color: #000000;
   color: #fff;
   position: relative;
 }
 
 h1 {
+  text-align: left;
+  font-weight: 500;
   background: #151920;
   color: #fff;
   font-size: 1.5rem;
@@ -89,11 +91,13 @@ h1 {
 }
 
 h2 {
+  font-weight: 500;
   font-size: 1.25rem;
   margin: 0.5rem 0;
 }
 
 h3 {
+  font-weight: 500;
   color: #fff;
   font-size: 1.1rem;
   margin: 0.5rem 0;
@@ -146,7 +150,7 @@ details > summary {
 
 /* Theme & Utility Classes */
 .dark {
-  background-color: #131418;
+  background-color: #000000;
 }
 
 .blinking {
@@ -222,15 +226,15 @@ details > summary {
 
 /* Card Component */
 .card {
-  background: #151920;
-  border-radius: 12px;
+  background: #161c18;
+  border-radius: 16px;
   box-sizing: border-box;
-  box-shadow: 0 2px 12px -4px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 2px 12px -4px rgba(0, 0, 0, 0.28);
   color: #fff;
-  margin: 10px auto;
+  margin: 12px auto;
   max-width: 360px;
   min-height: 200px;
-  padding: 10px 15px;
+  padding: 16px;
   text-align: left;
   width: 100%;
 }
@@ -277,10 +281,8 @@ details > summary {
 button {
   background-color: #242833;
   border: 2px solid #64748b;
-  border-radius: 8px;
-  box-shadow:
-    0 4px 8px rgba(0, 0, 0, 0.2),
-    0 3px 10px rgba(0, 0, 0, 0.19);
+  border-radius: 10px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
   color: #fff;
   font-size: 0.95rem;
   margin: 5px;
@@ -311,7 +313,7 @@ button[disabled] {
 }
 
 button:active:not(:disabled) {
-  box-shadow: 4px 3px 14px 1px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   transform: translateY(4px);
 }
 
@@ -321,7 +323,7 @@ textarea {
   border: 2px solid rgba(255, 255, 255, 0.55);
   background-color: #151920;
   color: #fff;
-  border-radius: 4px;
+  border-radius: 8px;
   box-sizing: border-box;
   font-size: 0.95rem;
   margin: 4px 0;
@@ -342,9 +344,7 @@ textarea:focus {
 select {
   background-color: #242833;
   border-radius: 8px;
-  box-shadow:
-    0 8px 16px rgba(0, 0, 0, 0.2),
-    0 6px 20px rgba(0, 0, 0, 0.19);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
   color: #fff;
   cursor: pointer;
   font-size: 0.95rem;
@@ -430,7 +430,10 @@ select {
 }
 
 .setting {
-  margin: 10px 0;
+  width: 100%;
+  max-width: 480px;
+  margin: 10px auto;
+  padding-inline: 16px;
 }
 
 .labelSlider {
@@ -502,7 +505,7 @@ input[type="text"] {
 
 /* Special groupings */
 #audio-toggles {
-  background: #151920;
+  background: #161c18;
   margin: 0px auto;
   min-height: 100px;
   text-align: center;
@@ -595,8 +598,8 @@ input[type="text"] {
 
 .help-modal-content {
   background-color: #242833;
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
   color: #fff;
   margin: 15% auto;
   max-width: 500px;
@@ -658,7 +661,7 @@ input[type="text"] {
   color: #fff;
   font-size: 1.1rem;
   min-width: 280px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
 
 .connection-overlay-content p {

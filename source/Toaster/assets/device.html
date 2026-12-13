@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Special Device Settings</h1>
     <div class="block left">
       <p>
@@ -25,7 +25,7 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>Custom Name:</b>
+        <label for="wifiName">Custom Name:</label>
         <input
           type="text"
           id="wifiName"
@@ -35,8 +35,8 @@
           title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters."
         />
       </div>
-      <div class="setting">
-        <b>Action Button Slot:</b>
+      <div class="setting select-row">
+        <label for="actionSlot">Action Button Slot:</label>
         <select id="actionSlot">
           <option value="0">Slot 0</option>
           <option value="1">Slot 1</option>

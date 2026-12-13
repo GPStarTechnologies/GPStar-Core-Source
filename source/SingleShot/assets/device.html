@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Special Device Settings</h1>
     <div class="block left">
       <p>
@@ -25,7 +25,7 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>Custom Name:</b>
+        <label for="wifiName">Custom Name:</label>
         <input
           type="text"
           id="wifiName"
@@ -35,10 +35,9 @@
           title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters."
         />
       </div>
-      <div class="setting">
-        <b>Controller Installation Orientation:</b>
-        <br />
-        <select id="orientation" class="custom-select" style="width: 320px">
+      <div class="setting select-row">
+        <label for="orientation">Controller Installation Orientation:</label>
+        <select id="orientation" class="custom-select">
           <option value="1">Components Up, USB Front</option>
           <option value="2">Components Up, USB Rear</option>
           <option value="3">Components Down, USB Front</option>
@@ -76,7 +75,7 @@
         <input type="text" id="softIron9" size="9" maxlength="8" placeholder="Value 9" />
       </div>
       <div class="setting">
-        <b>Magnetic Field (&micro;T):</b>
+        <label for="magField">Magnetic Field (&micro;T):</label>
         <br />
         <input type="text" id="magField" size="9" maxlength="8" placeholder="0" />
       </div>

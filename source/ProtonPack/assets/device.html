@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Special Device Settings</h1>
     <div class="block left">
       <p>
@@ -25,7 +25,7 @@
     <h1>Device Identification</h1>
     <div class="block left">
       <div class="setting">
-        <b>Custom Name:</b>
+        <label for="wifiName">Custom Name:</label>
         <input
           type="text"
           id="wifiName"
@@ -39,8 +39,8 @@
 
     <h1>User-Input Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Web UI Status Display:</b>
+      <div class="setting select-row">
+        <label for="displayType">Web UI Status Display:</label>
         <select id="displayType" name="displayType">
           <option value="0">Text</option>
           <option selected value="1">Graphical</option>

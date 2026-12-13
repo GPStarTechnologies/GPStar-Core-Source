@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Wand Settings</h1>
     <div class="block left">
       <p>
@@ -39,17 +39,17 @@
           <span id="currentStreamMode">...</span>
         </b>
       </div>
-      <div class="setting">
-        <b>&nbsp;Stream/Firing Mode:</b>
-        <select id="defaultFiringMode" name="defaultFiringMode" style="width: 170px" onchange="updateStreamModeToggles()">
+      <div class="setting select-row">
+        <label for="defaultFiringMode">Stream/Firing Mode:</label>
+        <select id="defaultFiringMode" name="defaultFiringMode" onchange="updateStreamModeToggles()">
           <option value="0">Video Game</option>
           <option value="1">CTS</option>
           <option value="3">CTS Mix</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Wand Year Theme:</b>
-        <select id="defaultYearModeWand" name="defaultYearModeWand" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultYearModeWand">Wand Year Theme:</label>
+        <select id="defaultYearModeWand" name="defaultYearModeWand">
           <option value="1">Via System</option>
           <option value="2">1984</option>
           <option value="3">1989</option>
@@ -57,25 +57,25 @@
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Default CTS Mode:</b>
-        <select id="defaultYearModeCTS" name="defaultYearModeCTS" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultYearModeCTS">Default CTS Mode:</label>
+        <select id="defaultYearModeCTS" name="defaultYearModeCTS">
           <option value="1">Via System</option>
           <option value="2">1984</option>
           <option value="4">Afterlife</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;Use Wand Vibration:</b>
-        <select id="wandVibration" name="wandVibration" style="width: 170px">
+      <div class="setting select-row">
+        <label for="wandVibration">Use Wand Vibration:</label>
+        <select id="wandVibration" name="wandVibration">
           <option value="4">Via Toggle</option>
           <option value="3">Never</option>
           <option value="2">When Firing</option>
           <option value="1">Always</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Barrel Safety Switch:</b>
+      <div class="setting select-row">
+        <label for="barrelSwitchPolarity">Barrel Safety Switch:</label>
         <select id="barrelSwitchPolarity" name="barrelSwitchPolarity">
           <option value="1">Default</option>
           <option value="2">Inverted</option>
@@ -154,9 +154,9 @@
         <b>Note:</b>
         Stream Modes are only available when using "Super Hero" system mode and "Video Game" firing mode.
       </small>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Default Stream:</b>
-        <select id="defaultStreamMode" name="defaultStreamMode" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultStreamMode">Default Stream:</label>
+        <select id="defaultStreamMode" name="defaultStreamMode">
           <option value="0">Proton Stream</option>
           <option value="1">Dark Matter Gen.</option>
           <option value="2">Plasm System</option>
@@ -289,24 +289,24 @@
 
     <h1>Bargraph Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Num Segments:</b>
-        <select id="numBargraphSegments" name="numBargraphSegments" style="width: 180px">
+      <div class="setting select-row">
+        <label for="numBargraphSegments">Num Segments:</label>
+        <select id="numBargraphSegments" name="numBargraphSegments">
           <option value="28">28 Segments</option>
           <option value="30">30 Segments</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Idle Animation:</b>
-        <select id="bargraphIdleAnimation" name="bargraphIdleAnimation" style="width: 180px">
+      <div class="setting select-row">
+        <label for="bargraphIdleAnimation">Idle Animation:</label>
+        <select id="bargraphIdleAnimation" name="bargraphIdleAnimation">
           <option value="1">Default</option>
           <option value="2">Super Hero</option>
           <option value="3">Mode Original</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Firing Animation:</b>
-        <select id="bargraphFireAnimation" name="bargraphFireAnimation" style="width: 180px">
+      <div class="setting select-row">
+        <label for="bargraphFireAnimation">Firing Animation:</label>
+        <select id="bargraphFireAnimation" name="bargraphFireAnimation">
           <option value="1">Default</option>
           <option value="2">Super Hero</option>
           <option value="3">Mode Original</option>
@@ -334,8 +334,8 @@
 
     <h1>Barrel LEDs</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledWandCount">LED Count:</label>
         <select id="ledWandCount" name="ledWandCount">
           <option value="1">Hasbro Barrel (5)</option>
           <option value="2">Frutto Barrel (49)</option>

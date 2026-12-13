@@ -45,9 +45,9 @@
 
 .volume-control {
   align-items: center;
-  background-color: #151920;
-  border-radius: 5px;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+  background-color: #161c18;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -83,7 +83,7 @@
 }
 
 .volume-label {
-  font-weight: 700;
+  font-weight: 600;
   margin-bottom: 5px;
 }
 
@@ -115,11 +115,11 @@
 }
 
 .music-navigation button:first-child {
-  border-radius: 5px 0 0 5px;
+  border-radius: 10px 0 0 10px;
 }
 
 .music-navigation button:last-child {
-  border-radius: 0 5px 5px 0;
+  border-radius: 0 10px 10px 0;
 }
 
 .music-navigation button:hover {
@@ -234,6 +234,15 @@
   margin-right: 10px;
   font-weight: bold;
 }
+.setting > .toggle-switchy[data-label="left"] {
+  display: flex;
+  width: 100%;
+}
+.setting > .toggle-switchy[data-label="left"] > .label {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
 .toggle-switchy > input + .toggle:before {
   opacity: 0;
 }
@@ -295,4 +304,82 @@
 }
 .toggle-switchy[data-text="repeat"] > input + .toggle:after {
   content: "ALL";
+}
+
+/* Opt in on settings pages only. */
+body.settings-page {
+  max-width: 400px;
+  margin-inline: auto;
+}
+.settings-page .block {
+  width: 100%;
+  margin: 0 auto 12px;
+  padding: 10px 16px;
+}
+.settings-page .setting {
+  padding-inline: 0;
+}
+.settings-page .setting.select-row,
+.settings-page .setting > .toggle-switchy[data-label="left"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 40px;
+  column-gap: 10px;
+  align-items: center;
+}
+.settings-page .select-row > label,
+.settings-page .setting > .toggle-switchy[data-label="left"] > input + .toggle + .label {
+  grid-column: 1;
+  grid-row: 1;
+  text-align: left;
+  margin: 0;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+.settings-page .select-row > select,
+.settings-page .setting > .toggle-switchy[data-label="left"] > .toggle {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  margin: 0;
+}
+.settings-page .select-row > select {
+  width: 160px;
+  min-width: 0;
+  max-width: min(180px, calc(50vw - 16px));
+}
+.settings-page input[type="range"] {
+  max-width: calc(100% - 4rem);
+}
+
+/* WiFi Network Settings */
+#availNetworks,
+#savedNetworks {
+  width: 230px;
+}
+
+#refreshNetworks,
+#deleteNetwork {
+  height: 40px;
+  padding: 0 8px;
+}
+
+/* Settings text fields */
+.settings-page .setting.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(60%, 200px);
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-page .field-row > label {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.settings-page .field-row > input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
 }

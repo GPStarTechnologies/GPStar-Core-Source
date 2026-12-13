@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1>WiFi Settings</h1>
     <div class="block left">
       <p>
@@ -29,35 +29,27 @@
         </label>
       </div>
       <div class="setting">
-        <b>Select an available 2.4GHz Network:</b>
-        <br />
+        <label for="availNetworks">Select an available 2.4GHz Network:</label>
         <select id="availNetworks"></select>
         <button type="button" class="orange" onclick="getNetworks()" id="refreshNetworks">Refresh</button>
       </div>
-      <br />
       Or...
       <br />
       <div class="setting">
-        <b>Select a previously-used Network:</b>
-        <br />
+        <label for="savedNetworks">Select a previously-used Network:</label>
         <select id="savedNetworks"></select>
         <button type="button" class="red" onclick="deleteNetwork()" id="deleteNetwork">Delete</button>
       </div>
-      <br />
-      <br />
-      <br />
       <b>Current Network Settings:</b>
       <br />
-      <div class="setting">
-        <b>WiFi Network:</b>
-        <input type="text" id="ssid" size="60" maxlength="32" placeholder="External SSID" title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters." />
+      <div class="setting field-row">
+        <label for="ssid">WiFi Network:</label>
+        <input type="text" id="ssid" maxlength="32" placeholder="External SSID" title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters." />
       </div>
-      <div class="setting">
-        <b>WiFi Password:</b>
-        <input type="text" id="password" size="60" maxlength="63" placeholder="External Password" />
+      <div class="setting field-row">
+        <label for="password">WiFi Password:</label>
+        <input type="text" id="password" maxlength="63" placeholder="External Password" />
       </div>
-      <br />
-      <br />
       <b>Advanced Settings:</b>
       Enable the "Use Static IP Address" toggle to specify a static IP address, subnet, and gateway to be used by this device on the preferred WiFi network. Note that any changes
       to the network name or password will clear any previously-entered static IP values. When the toggle is disabled you may return to this screen to view the IP address
@@ -71,17 +63,17 @@
           <span class="label">Use Static IP Address</span>
         </label>
       </div>
-      <div class="setting">
-        <b>IP Address:</b>
-        <input type="text" id="address" size="20" maxlength="15" disabled />
+      <div class="setting field-row">
+        <label for="address">IP Address:</label>
+        <input type="text" id="address" maxlength="15" disabled />
       </div>
-      <div class="setting">
-        <b>Subnet Mask:</b>
-        <input type="text" id="subnet" size="20" maxlength="15" disabled />
+      <div class="setting field-row">
+        <label for="subnet">Subnet Mask:</label>
+        <input type="text" id="subnet" maxlength="15" disabled />
       </div>
-      <div class="setting">
-        <b>Gateway IP:</b>
-        <input type="text" id="gateway" size="20" maxlength="15" disabled />
+      <div class="setting field-row">
+        <label for="gateway">Gateway IP:</label>
+        <input type="text" id="gateway" maxlength="15" disabled />
       </div>
     </div>
 
