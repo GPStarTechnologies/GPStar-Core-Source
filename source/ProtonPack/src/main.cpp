@@ -646,11 +646,14 @@ void mainLoop() {
 
 // The main loop of the program which manages all system operations which must occur on every loop.
 void loop() {
-  #ifdef ESP32
+#ifdef ESP32
   if(b_initial_wifi_setup_finished) {
-  #endif
+#endif
   // Update the available audio device.
   updateAudio();
+
+  // Check for latest VU level from music (if playing).
+  updateMusicVU();
 
   // Check for any new serial commands were received from the Neutrona Wand.
   checkWand();
@@ -676,6 +679,7 @@ void loop() {
   }
 #ifdef ESP32
   }
+
   // The ESP32 uses a dual-core CPU with the loop() executing in Core0 by default.
   // Using vTaskDelay even without core-pinning will allow other tasks to run on Core1.
   // Features such as networking, WiFi, and OTA updates can benefit from this delay.

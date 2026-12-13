@@ -38,7 +38,7 @@ The following libraries are required to be installed. All can be found within th
 - **SerialTransfer** by PowerBroker2 (3.1.4+)
 - **Simple ht16k33 Library** by Ipaseen (1.0.3+)
 - **Switch** by Albert van Dalen (1.2.8+)
-- **GPStar Audio Serial Library** by Michael Rajotte (1.2.2+)
+- **GPStar Audio Serial Library** by Michael Rajotte (1.0.6+)
 
 ## +++ IMPORTANT WHEN FLASHING UPDATES +++
 

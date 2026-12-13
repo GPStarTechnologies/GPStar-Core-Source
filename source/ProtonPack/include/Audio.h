@@ -92,6 +92,7 @@ bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audi
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
+uint8_t i_last_music_vu = 0; // Last value read for VU levels when playing music on GPStar Audio V112+
 
 #ifndef VERSION_STRING_LEN
 // Necessary for newer GPStar Audio library.
@@ -352,6 +353,11 @@ void playMusic() {
 
         audio.trackGain(i_current_music_track, i_volume_music);
         audio.trackPlayPoly(i_current_music_track, true, b_preload_tracks ? 50 : 0);
+
+        if(i_audio_version >= 112) {
+          // Enable tracking of VU levels as of V112 firmware.
+          audio.setTrackVu(i_current_music_track, 1);
+        }
 
         audio.resetTrackCounter();
       break;
@@ -1553,3 +1559,26 @@ void updateAudio() {
     break;
   }
 }
+
+void updateMusicVU() {
+  if(b_playing_music && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
+    // Get the latest music VU level when music is playing.
+    i_last_music_vu = audio.getVu();
+  }
+  else {
+    i_last_music_vu = 0; // Reset when track stops or VU is not available.
+  }
+}
+
+/**
+ * 
+ * 1. Request Track Info:
+ *     gpstar.requestTrackTitle(500);
+ * 2. Run Update:
+ *     gpstaraudio.update()
+ * 3. Fetch Info After:
+ *     if(gpstar.trackTitleReceived() && gpstar.getTrackTitleNumber() == 500) {
+ *       const char* title = gpstar.getTrackTitle();
+ *       //Serial.println(title);
+ *     }
+ */

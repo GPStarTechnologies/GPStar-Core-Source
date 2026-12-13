@@ -673,6 +673,41 @@ void sendDebugEvent(const char* message) {
   events.send(message, "debug", millis());
 }
 
+// Send a VU level event to connected clients via Server-Sent Events (SSE).
+// Sends { "vu": current, "avg": running average } while music is playing.
+void sendMusicVU() {
+  static bool b_sent_zero = true; // Tracks when music is stopped (VU is 0).
+  static float f_vu_avg = 0.0f;
+  static uint8_t i_prev_vu = 0;
+  uint8_t i_vu = i_last_music_vu;
+
+  if(i_vu == 0) {
+    if(b_sent_zero) {
+      return;
+    }
+    b_sent_zero = true;
+    i_prev_vu = 0; // Reset the previous VU value.
+    f_vu_avg = 0.0f; // Restart the average on the next track.
+  }
+  else {
+    // Only send nonzero values when they change.
+    if(i_vu == i_prev_vu) {
+      return;
+    }
+    b_sent_zero = false;
+    i_prev_vu = i_vu; // Remember the previous VU value.
+    // Exponential moving average over nonzero samples. A zero average means no samples yet.
+    f_vu_avg = (f_vu_avg == 0.0f) ? i_vu : f_vu_avg + (i_vu - f_vu_avg) * 0.2f;
+  }
+
+  JsonDocument jsonVU;
+  jsonVU["vu"] = i_vu;
+  jsonVU["avg"] = roundf(f_vu_avg);
+  String vuData;
+  serializeJson(jsonVU, vuData);
+  events.send(vuData.c_str(), "vu", millis());
+}
+
 void sendWandTelemetry() {
   if(b_httpd_started) {
     JsonDocument jsonTelemetry;
@@ -733,6 +768,8 @@ void webLoops() {
       // Restart timer for next check.
       ms_otacheck.start(i_otaCheck);
     }
+
+    sendMusicVU();
   }
 }
 
