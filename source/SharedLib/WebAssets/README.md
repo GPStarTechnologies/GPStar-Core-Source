@@ -4,7 +4,7 @@ Contains files which are identical for every project, either acting as a distinc
 
 ## Direct Files
 
-These files should be pre-compressed using GZIP only if the source file has been modified (newer than the current .gz file):
+The `prepare_assets.py` script gzips these files only when the source is newer than the existing `.gz` output:
 
 - Data
   - help.json --> `help.json.gz`
@@ -14,11 +14,9 @@ These files should be pre-compressed using GZIP only if the source file has been
   - favicon.ico --> `favicon.ico.gz`
   - favicon.svg --> `favicon.svg.gz`
 
-TODO: Determine where to place only the .gz file so that it is accessible to project builds.
-
 ## Combined Files
 
-These files should be combined IN ORDER to produce a new file unique for each project. If ANY of the files in the shared WebAssets folder or a local files in a project has changed since the current per-project .gz file then the contents must be re-combined and compressed new for each project:
+The `prepare_assets.py` script combines these files IN ORDER into one file per project. If any shared file or the project's local file has changed since the current per-project `.gz` was written, the script re-combines and re-compresses it for that project:
 
 - JavaScript --> `<project>/assets/common.js.gz`
   - Shared:
@@ -32,24 +30,23 @@ These files should be combined IN ORDER to produce a new file unique for each pr
   - Shared:
     - base.css
     - controls.css
-    - animation.css
+    - animations.css
   - Project:
     - style.css
 
 ## Common Include
 
-To simplify the inclusion of common files a `CommonAssets.h` may be included in the Webhandler.h to define the `extern` statements which agree with the `board_build.embed_files` of the platformio.ini file per-project.
+`CommonAssets.h` declares `extern` symbols for the 8 shared outputs listed above. Projects include it from `include/Webhandler.h`, for example `source/Toaster/include/Webhandler.h:28` and `source/ProtonPack/include/Webhandler.h:29`. Each project also declares its own page symbols in `Webhandler.h`, and some re-declare shared symbols there too. For example, `source/Toaster/include/Webhandler.h:30` re-declares `_binary_assets_common_js_gz_start`. Every declaration must match the `.gz` names the script produces and the project's `board_build.embed_files`.
 
 ## SCons Build Process
 
 ### Overview
 
-The SCons build process automatically manages asset preparation for each project during the PlatformIO build phase. A shared build script in `SharedLib/WebAssets/prepare_assets.py` handles all copy, combine, and compress operations with proper dependency tracking. This ensures:
+The SCons build process manages asset preparation for each project during the PlatformIO build phase. The shared script `SharedLib/WebAssets/prepare_assets.py` handles all copy, combine, and compress operations with dependency tracking:
 
-- Files are automatically rebuilt only when sources change
+- Files are rebuilt only when their sources change
 - Single source of truth in SharedLib/WebAssets
-- Consistent output across all projects
-- Works identically in CLI, GitHub Actions, VSCode, and other build environments
+- Output is the same for every project, since the shared sources are identical
 
 ### Architecture
 
@@ -85,23 +82,22 @@ All generated `.gz` files are placed in each project's `assets/` directory:
 3. Executes only the required operations (see phases below)
 
 **Phase 2: Direct File Compression**
-For each direct file, if source is newer than output:
-- Copy from `../SharedLib/WebAssets/Data/help.json` → `assets/help.json`
-- Copy from `../SharedLib/WebAssets/HTML/swaggerui.html` → `assets/swaggerui.html`
-- Copy from `../SharedLib/WebAssets/Images/favicon.ico` → `assets/favicon.ico`
-- Copy from `../SharedLib/WebAssets/Images/favicon.svg` → `assets/favicon.svg`
-- Compress each file: `file` → `file.gz`
+For each direct file, if source is newer than output, gzip it directly into `assets/` (no uncompressed copy is written):
+- `../SharedLib/WebAssets/Data/help.json` → `assets/help.json.gz`
+- `../SharedLib/WebAssets/HTML/swaggerui.html` → `assets/swaggerui.html.gz`
+- `../SharedLib/WebAssets/Images/favicon.ico` → `assets/favicon.ico.gz`
+- `../SharedLib/WebAssets/Images/favicon.svg` → `assets/favicon.svg.gz`
 
 **Phase 3: Combined File Generation**
 For each combined file, if ANY source is newer than output:
 
 *JavaScript Concatenation → Compression:*
 - Combine in order:
-  1. `assets/common.js` (project-specific)
-  2. `../SharedLib/WebAssets/JavaScript/api.js` (shared)
-  3. `../SharedLib/WebAssets/JavaScript/dom.js` (shared)
-  4. `../SharedLib/WebAssets/JavaScript/help.js` (shared)
-  5. `../SharedLib/WebAssets/JavaScript/utils.js` (shared)
+  1. `../SharedLib/WebAssets/JavaScript/api.js` (shared)
+  2. `../SharedLib/WebAssets/JavaScript/dom.js` (shared)
+  3. `../SharedLib/WebAssets/JavaScript/help.js` (shared)
+  4. `../SharedLib/WebAssets/JavaScript/utils.js` (shared)
+  5. `assets/common.js` (project-specific, last)
 - Output: `assets/common.js.gz`
 
 *StyleSheet Concatenation → Compression:*
@@ -112,8 +108,18 @@ For each combined file, if ANY source is newer than output:
   4. `assets/style.css` (project-specific)
 - Output: `assets/style.css.gz`
 
+**Phase 3b: Project File Compression**
+Project-specific files already in `assets/` are also gzipped if newer than their `.gz` output. Files compressed:
+- `*.html`, `*.svg`, `*.ico`, `*.stl`
+- `index.js`, `three.min.js`
+
+Intermediate `assets/combined.js` and `assets/combined.css` are deleted after compression.
+
+**Build Cache Reset**
+If any step above produced an update, `.pio/buildcache/` is removed so the link phase picks up the new symbols.
+
 **Phase 4: PlatformIO Embedding**
-After script completes, PlatformIO's `board_build.embed_files` references only local files:
+Each project's `board_build.embed_files` lists only `assets/*.gz` files, and the list differs by project. Shared outputs appear in every project, and project pages are added on top. ProtonPack is an example (`source/ProtonPack/platformio.ini`, lines 101–117):
 ```ini
 board_build.embed_files =
   assets/help.json.gz
@@ -122,12 +128,17 @@ board_build.embed_files =
   assets/favicon.svg.gz
   assets/common.js.gz
   assets/style.css.gz
+  assets/equipment.svg.gz
   assets/index.html.gz
   assets/index.js.gz
   assets/device.html.gz
   assets/network.html.gz
   assets/password.html.gz
+  assets/pack.html.gz
+  assets/wand.html.gz
+  assets/smoke.html.gz
 ```
+Toaster is a smaller example (`source/Toaster/platformio.ini`, lines 67–79). It has no `equipment.svg`, `pack.html`, `wand.html`, or `smoke.html`.
 
 ### Symbol Name Generation
 
@@ -141,7 +152,7 @@ Because all embedded files are in the local `assets/` directory, binary symbols 
 
 ### Shared CommonAssets.h
 
-All projects include a single shared header from `SharedLib/WebAssets/CommonAssets.h` (no per-project copies needed). The header declares extern symbols matching the generated binary names:
+Projects include this header from `include/Webhandler.h`. It declares only the 8 shared symbols and has no `#include` of its own, so the including file must already provide `uint8_t`. Projects declare their page symbols in their own `Webhandler.h`.
 
 **Location:** `source/SharedLib/WebAssets/CommonAssets.h`
 
@@ -186,21 +197,6 @@ Example:
 
 ### Git Ignore
 
-Add to project `.gitignore`:
-```
-assets/*.gz
-```
-This ensures only source files are committed; `.gz` files are generated fresh on each build across all environments (CLI, GitHub Actions, Docker, etc.).
+The generated `.gz` files are ignored by the root `.gitignore` (line 11, `source/*/assets/*.gz`). The per-project `.gitignore` files do not repeat this rule.
 
-### Implementation Checklist
-
-- [ ] Create `source/SharedLib/WebAssets/prepare_assets.py` (SCons builder script)
-- [ ] Verify `source/SharedLib/WebAssets/CommonAssets.h` has correct extern declarations
-- [ ] Update each project's `platformio.ini` to reference the script with `pre:../SharedLib/WebAssets/prepare_assets.py`
-- [ ] Update each project's `board_build.embed_files` to reference only `assets/*` files
-- [ ] Add `#include "../../SharedLib/WebAssets/CommonAssets.h"` in each project's web handler
-- [ ] Add `assets/*.gz` to `.gitignore` in each project
-- [ ] Test build in CLI: `pio run --project-dir <project>`
-- [ ] Verify symbol resolution during link phase
-- [ ] Test in GitHub Actions workflow
 
