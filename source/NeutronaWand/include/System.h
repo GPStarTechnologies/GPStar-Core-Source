@@ -6079,7 +6079,7 @@ void cyclotronSpeedUp(uint8_t i_switch) {
   if(i_switch != i_cyclotron_multiplier && i_cyclotron_multiplier < 4) {
     if(i_switch == 4) {
       // Tell pack to start beeping before we overheat it.
-      packSerialSend(A_BEEP_START);
+      packSerialSend(A_OVERHEAT_BEEP_START, ms_overheat_initiate.remaining() / 100);
 
       // Play overheat alert beeps before we overheat.
       switch(getSystemYearMode()) {

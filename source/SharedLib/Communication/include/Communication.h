@@ -38,7 +38,7 @@
  *   - PackPrefs = 26 packet bytes, 32 total bytes sent
  *   - WandPrefs = 16 packet bytes, 22 total bytes sent
  *   - SmokePrefs = 12 packet bytes, 18 total bytes sent
- *   - WandSyncData = 9 packet bytes, 15 total bytes sent
+ *   - WandSyncData = 10 packet bytes, 16 total bytes sent
  *   - AttenuatorSyncData = 24 packet bytes, 30 total bytes sent
  *   - These all fit within one SerialTransfer packet.
  *
@@ -63,7 +63,7 @@
  *       PackPrefs: 32 total bytes, about 33.3 ms (Pack <-> Attenuator)
  *       WandPrefs: 22 total bytes, about 22.9 ms (Pack <-> Attenuator, Pack <-> Wand)
  *       SmokePrefs: 18 total bytes, about 18.8 ms (Pack <-> Attenuator, Pack <-> Wand)
- *       WandSyncData: 15 total bytes, about 15.6 ms (Pack <-> Wand)
+ *       WandSyncData: 16 total bytes, about 16.7 ms (Pack <-> Wand)
  *       AttenuatorSyncData: 30 total bytes, about 31.3 ms (Pack <-> Attenuator)
  *
  * Send timing:
@@ -154,6 +154,7 @@ enum API_COMMAND : uint16_t {
   // Device State Change Commands
   A_PACK_ON,
   A_PACK_OFF, // d1: shutdown state (0=NORMAL_OFF, 1=SHUTTING_DOWN)
+  A_PACK_VIBRATION, // d1: pack motor PWM output (0-255)
   A_TURN_PACK_ON,
   A_TURN_PACK_OFF,
   A_TURN_WAND_ON,
@@ -349,7 +350,7 @@ enum API_COMMAND : uint16_t {
   A_SAVE_PREFERENCES_SMOKE,
   // Sound Effects/Voices
   A_BEEPS_ALT,
-  A_BEEP_START,
+  A_OVERHEAT_BEEP_START, // d1: time remaining in tenths of a second
   A_BOSON_DART_SOUND,
   A_MESON_COLLIDER_SOUND,
   A_SHOCK_BLAST_SOUND,

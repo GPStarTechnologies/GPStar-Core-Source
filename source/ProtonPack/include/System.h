@@ -115,10 +115,21 @@ bool isBrassPack() {
   return (gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE && !b_cyclotron_lid_on && (gpstarPack.inStreamMode(PROTON) || gpstarPack.inStreamMode(SPECTRAL_CUSTOM)));
 }
 
+// Writes the pack motor output and reports changes to the connected or syncing wand.
+void setPackVibrationOutput(uint8_t i_level) {
+  analogWrite(VIBRATION_PIN, i_level);
+  if(i_pack_vibration_level != i_level) {
+    i_pack_vibration_level = i_level;
+    if(WAND_CONN_STATE == WAND_CONNECTED || WAND_CONN_STATE == WAND_SYNCING) {
+      wandSerialSend(A_PACK_VIBRATION, i_level);
+    }
+  }
+}
+
 void vibrationOff() {
   ms_menu_vibration.stop();
   i_vibration_level_prev = i_vibration_level_min;
-  analogWrite(VIBRATION_PIN, LOW);
+  setPackVibrationOutput(0);
 }
 
 // Special values for colour cycles: current hue (colour) and when to change colour.
@@ -1086,7 +1097,7 @@ void vibrationPack(uint8_t i_level) {
       if(b_wand_firing) {
         if(i_level != i_vibration_level_prev) {
           i_vibration_level_prev = i_level;
-          analogWrite(VIBRATION_PIN, i_level);
+          setPackVibrationOutput(i_level);
         }
       }
       else {
@@ -1096,7 +1107,7 @@ void vibrationPack(uint8_t i_level) {
     else {
       if(i_level != i_vibration_level_prev) {
         i_vibration_level_prev = i_level;
-        analogWrite(VIBRATION_PIN, i_level);
+        setPackVibrationOutput(i_level);
       }
     }
   }
@@ -1190,7 +1201,7 @@ void packStartup(bool fullStartup) {
 
   // Start up the Cyclotron motor, if enabled.
   if(gpstarPack.getVibrationMode() == CYCLOTRON_MOTOR && b_vibration_switch_on) {
-    analogWrite(VIBRATION_PIN, 255);
+    setPackVibrationOutput(255);
   }
 
   stopEffect(S_PACK_RIBBON_ALARM_1);
@@ -4063,6 +4074,8 @@ void packOverheatingFinished() {
 }
 
 void packOverheatingStart() {
+  i_overheat_remaining = 0;
+
   if(gpstarPack.inStreamMode(SLIME)) {
     playEffect(S_SLIME_EMPTY);
   }
@@ -5105,6 +5118,8 @@ void modeFireStopSounds(bool tailSounds = true) {
 }
 
 void wandStoppedFiring(bool playSounds) {
+  i_overheat_remaining = 0;
+
   modeFireStopSounds(playSounds);
 
   ms_firing_sound_mix.stop();
@@ -5168,11 +5183,11 @@ void checkMenuVibration() {
     else if(ms_menu_vibration.isRunning()) {
       if(PACK_STATE == MODE_OFF) {
         // If we're off we must be in the EEPROM Config Menu; vibrate at 59%.
-        analogWrite(VIBRATION_PIN, 150);
+        setPackVibrationOutput(150);
       }
       else {
         // If we're on we must be firing a semi-auto blast; vibrate at 71%.
-        analogWrite(VIBRATION_PIN, 180);
+        setPackVibrationOutput(180);
       }
     }
   }
@@ -5322,7 +5337,7 @@ void restartFromWandMash() {
 
           // Restart the Cyclotron motor, if enabled.
           if(gpstarPack.getVibrationMode() == CYCLOTRON_MOTOR && b_vibration_switch_on) {
-            analogWrite(VIBRATION_PIN, 255);
+            setPackVibrationOutput(255);
           }
         break;
       }

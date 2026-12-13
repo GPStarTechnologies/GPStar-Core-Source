@@ -1139,6 +1139,7 @@ void doWandSync() {
   wandSyncData.cyclotronLidState = b_cyclotron_lid_on;
   wandSyncData.packOn = (PACK_STATE != MODE_OFF);
   wandSyncData.powerLevel = gpstarPack.getPowerLevel();
+  wandSyncData.packVibrationLevel = i_pack_vibration_level;
 
   // Tell the wand what audio board we are currently using.
   wandSyncData.packAudioVersion = i_audio_version;
@@ -1695,6 +1696,7 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
 
     case A_FIRING_STOPPED:
       // Wand just stopped firing.
+      i_overheat_remaining = 0;
       if(b_wand_firing) {
         wandStoppedFiring();
 
@@ -2042,7 +2044,9 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_CYCLOTRON_INCREASE_SPEED);
     break;
 
-    case A_BEEP_START:
+    case A_OVERHEAT_BEEP_START:
+      i_overheat_remaining = i_value;
+
       // Play overheat alert beeps before we overheat.
       switch(gpstarPack.getSystemTheme()) {
         case SYSTEM_AFTERLIFE:

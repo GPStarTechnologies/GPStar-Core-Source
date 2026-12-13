@@ -41,7 +41,7 @@ sequenceDiagram
 
     alt Initial Connection or Resync Needed
       W->>P: A_SYNC_START (d1 = PROTOCOL_SIGNATURE)
-      P->>W: A_SYNC_DATA (PACKET_SYNC, WandSyncData)
+      P->>W: A_SYNC_DATA (PACKET_SYNC, WandSyncData including motor PWM)
       P->>W: A_SYNC_END
       W->>P: A_SYNCHRONIZED
     end

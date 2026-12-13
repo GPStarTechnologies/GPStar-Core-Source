@@ -215,6 +215,7 @@ const uint8_t i_vibration_idle_1984 = 38; // Base idle vibration value for 1984/
 const uint8_t i_vibration_idle_afterlife_1 = i_vibration_level_min * 1.5; // Base half idle vibration value for AL/FE.
 const uint8_t i_vibration_idle_afterlife_2 = i_vibration_level_min * 2; // Base full idle vibration value for AL/FE.
 uint8_t i_vibration_level_current = 0; // Set the current value to 0 (off) on first start.
+uint8_t i_pack_vibration_level = 0; // Most recently received pack motor PWM output.
 bool b_1984_vibration_ramp = false;
 ramp r_vibration_ramp; // Ramp to control vibration during state transitions.
 millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing in the vibration menu.

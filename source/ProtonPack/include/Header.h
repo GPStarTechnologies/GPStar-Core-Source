@@ -223,6 +223,7 @@ const uint8_t i_vibration_idle_level_1984 = 38; // 1984/1989 idle level is 15%.
 const uint8_t i_vibration_level_min = 30; // Minimum vibration level is 11.7%.
 uint8_t i_vibration_level = i_vibration_level_min;
 uint8_t i_vibration_level_prev = i_vibration_level_min;
+uint8_t i_pack_vibration_level = 0;
 millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing in the vibration menu.
 
 /*
@@ -235,7 +236,8 @@ bool b_vibration_switch_on = true;
  * Overheating and smoke timers for NFILTER_SMOKE_PIN.
  */
 millisDelay ms_overheating;
-const uint16_t i_overheating_delay = 4000;
+const uint16_t i_overheating_delay = 4000; // Delay for Lite kit behavior.
+uint16_t i_overheat_remaining = 0; // Remaining time in tenths of a second.
 bool b_overheating = false;
 bool b_venting = false;
 millisDelay ms_smoke_timer;

@@ -6,6 +6,10 @@ This document captures current, code-verified discoveries from serial handlers a
 
 The following is an alphabetical listing of all `API_COMMAND` enums found in `Communication.h`, with observed direction(s) inferred from send wrappers in the codebase.
 
+`WandSyncData` includes the pack motor's current PWM output (0-255). `A_PACK_VIBRATION` reports subsequent changes in `d1`, including during synchronization. The wand stores the value independently of its own vibration.
+
+`A_OVERHEAT_BEEP_START` sends the remaining time in tenths of a second when the warning starts. The pack stores this snapshot and clears it when firing stops or overheating starts.
+
 | API Name                                       | P --> A | A --> P | P --> W | W --> P |
 | ---------------------------------------------- | ------- | ------- | ------- | ------- |
 | A_AFTERLIFE_GUN_LOOP_1                         |         |         |         | X       |
@@ -27,7 +31,6 @@ The following is an alphabetical listing of all `API_COMMAND` enums found in `Co
 | A_BARREL_RETRACTED                             | X       |         |         | X       |
 | A_BATTERY_VOLTAGE_PACK                         | X       |         |         |         |
 | A_BEEPS_ALT                                    |         |         |         | X       |
-| A_BEEP_START                                   |         |         |         | X       |
 | A_BOSON_DART_SOUND                             |         |         |         | X       |
 | A_BUTTON_MASHING                               |         |         |         | X       |
 | A_CANCEL_LOCKOUT                               | X       | X       | X       |         |
@@ -125,6 +128,7 @@ The following is an alphabetical listing of all `API_COMMAND` enums found in `Co
 | A_NEUTRONA_WAND_VOLUME_ADJUSTMENT              |         |         |         | X       |
 | A_OVERHEATING                                  | X       |         |         | X       |
 | A_OVERHEATING_FINISHED                         | X       |         | X       |         |
+| A_OVERHEAT_BEEP_START                          |         |         |         | X       |
 | A_OVERHEAT_DECREASE_LEVEL_1                    |         |         |         | X       |
 | A_OVERHEAT_DECREASE_LEVEL_2                    |         |         |         | X       |
 | A_OVERHEAT_DECREASE_LEVEL_3                    |         |         |         | X       |
@@ -137,6 +141,7 @@ The following is an alphabetical listing of all `API_COMMAND` enums found in `Co
 | A_OVERHEAT_INCREASE_LEVEL_5                    |         |         |         | X       |
 | A_PACK_OFF                                     | X       |         | X       |         |
 | A_PACK_ON                                      | X       |         | X       |         |
+| A_PACK_VIBRATION                               |         |         | X       |         |
 | A_POST_FINISH                                  |         |         | X       |         |
 | A_POWERCELL_DIMMING                            |         |         | X       |         |
 | A_PROTON_PACK_VOLUME_ADJUSTMENT                |         |         |         | X       |

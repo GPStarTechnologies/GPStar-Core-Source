@@ -744,6 +744,7 @@ void checkPack() {
 
           // Import sync data into DeviceState using centralized method
           gpstarWand.importData(wandSyncData);
+          i_pack_vibration_level = wandSyncData.packVibrationLevel;
 
           vgModeCheck(); // Re-check VG/CTS mode.
 
@@ -820,6 +821,15 @@ bool handlePackCommand(uint16_t i_command, uint16_t i_value) {
   (void)(i_value); // Suppress unused variable warning.
 
   switch(i_command) {
+    case A_PACK_VIBRATION:
+      if(i_value <= 255) {
+        i_pack_vibration_level = (uint8_t)i_value;
+      }
+      else {
+        sendDebug(F("Invalid pack vibration level"));
+      }
+    break;
+
 #ifdef ESP32
     case A_REQUEST_WAND_ORIENTATION:
       b_send_wand_orientation = true;

@@ -166,6 +166,7 @@ struct __attribute__((packed)) WandSyncData {
   uint8_t streamFlags = FLAG_PROTON;
   STREAM_MODES streamMode = PROTON;
   POWER_LEVELS powerLevel = LEVEL_5;
+  uint8_t packVibrationLevel = 0;
   uint8_t packAudioVersion = 0;
   uint8_t effectsVolume = 50;
   uint8_t musicStatus = 0;
