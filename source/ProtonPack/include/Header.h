@@ -416,6 +416,7 @@ void attenuatorSerialSend(uint16_t i_command);
 void checkAttenuator();
 void checkWand();
 void powercellDraw(uint8_t i_start = 0);
+void powercellDrawVU(uint8_t i_leds, uint8_t i_zone);
 
 /**
  * WiFi Activation Preference (GPStar II Only).

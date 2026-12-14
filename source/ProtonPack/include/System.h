@@ -2912,6 +2912,53 @@ void powercellDraw(uint8_t i_start) {
   }
 }
 
+// Lights the first i_leds Power Cell LEDs and turns off the rest.
+// Colour is set by LED position: the first LED is purple and the last LED is red, with the colours spread across the bar.
+// Only draws while the pack is OFF and a track is playing (not paused); otherwise every LED is blanked.
+void powercellDrawVU(uint8_t i_leds, uint8_t i_zone) {
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
+  uint8_t i_brightness = getBrightness(i_powercell_brightness);
+
+  if(!(PACK_STATE == MODE_OFF && b_playing_music && !b_music_paused)) {
+    i_leds = 0; // No LEDs lit, so the loop below sets them all to black.
+  }
+
+  const ColorID c_vu_colours[] = { C_BLUE, C_GREEN, C_YELLOW, C_ORANGE, C_RED };
+  // Zone 0 is full saturation and zone 4 drops to 50% (128), so no LED fades to white.
+  uint8_t i_saturation = 255 - (min(i_zone, (uint8_t)4) * 127) / 4;
+
+  for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
+    // The first LED is purple; the rest spread blue through red across the remaining LEDs.
+    ColorID i_colour = (i == 0) ? C_PURPLE : c_vu_colours[((i - 1) * 5) / (i_powercell_num_leds - 1)];
+
+    uint8_t i_tmp_powercell_led = 0;
+
+    if(b_powercell_invert) {
+      if(i_powercell_num_leds == HASLAB_POWERCELL_LED_COUNT) {
+        i_tmp_powercell_led = PROGMEM_READU8(powercell_13_invert[i]);
+      }
+      else {
+        i_tmp_powercell_led = PROGMEM_READU8(powercell_15_invert[i]);
+      }
+    }
+    else {
+      if(i_powercell_num_leds == HASLAB_POWERCELL_LED_COUNT) {
+        i_tmp_powercell_led = PROGMEM_READU8(powercell_13[i]);
+      }
+      else {
+        i_tmp_powercell_led = PROGMEM_READU8(powercell_15[i]);
+      }
+    }
+
+    if(i < i_leds) {
+      powercellMgr.setPixelColor(i_tmp_powercell_led, powercellMgr.getColorRGB(i_colour, i_brightness, i_saturation));
+    }
+    else {
+      powercellMgr.setPixelColor(i_tmp_powercell_led, C_BLACK, i_brightness);
+    }
+  }
+}
+
 // This function handles returning 1984 Cyclotron lookup table values.
 uint8_t cyclotron84LookupTable(uint8_t index) {
   // First include a sanity check that will reject indexes above 3.

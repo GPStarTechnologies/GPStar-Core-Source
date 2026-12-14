@@ -703,6 +703,9 @@ void sendMusicVU() {
   // The zones are indices only; the animation code decides the colours.
   uint8_t i_zone = (uint8_t)min(f_level * 5.0f, 4.0f);
 
+  // Light the Power Cell LEDs from the same values sent to the web client.
+  powercellDrawVU(i_leds, i_zone);
+
   // Build a JSON payload to hold the data for easy parsing later.
   JsonDocument jsonVU;
   jsonVU["vu"] = i_vu; // Raw VU value from the sound card.

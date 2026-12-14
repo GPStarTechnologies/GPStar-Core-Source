@@ -475,6 +475,19 @@ public:
     return Lighting::applyColorOrder(rgb, lightingLib.getColorOrder(assignedSlot));
   }
 
+  // Get an RGB color by ColorID with a saturation value, with colour order applied.
+  LED_RGB getColorRGB(ColorID colorEnum, uint8_t brightness, uint8_t saturation) {
+    LED_HSV hsv;
+    if(Lighting::isColorDynamic(colorEnum)) {
+      hsv = lightingLib.getDynamicColorHSV(assignedSlot, colorEnum, brightness, saturation);
+    } else {
+      hsv = lightingLib.getColorHSV(colorEnum, brightness, saturation);
+    }
+
+    LED_RGB rgb = lightingLib.hsv2rgbCorrected(hsv);
+    return Lighting::applyColorOrder(rgb, lightingLib.getColorOrder(assignedSlot));
+  }
+
   // Set a pixel color by ColorID and automatically apply stored color order.
   void setPixelColor(uint16_t index, ColorID colorEnum, uint8_t brightness = 255) {
     auto& pixels = getDevicePixels(assignedSlot);
