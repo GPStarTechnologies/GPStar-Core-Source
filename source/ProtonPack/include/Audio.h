@@ -1547,22 +1547,7 @@ bool setupAudioDevice() {
   }
 }
 
-// SSE debugging is only available on ESP32, where Webhandler.h is included.
-#ifdef ESP32
-void sendDebugEvent(const char* message);
-#endif
-
 void updateMusicVU() {
-  #ifdef ESP32
-    String s_vu_debug = String(F("VU check: playing=")) + String(b_playing_music) +
-                        F(" gpstar_adv=") + String(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) +
-                        F(" version=") + String(i_audio_version) +
-                        F(" version_ok=") + String(i_audio_version >= 112) +
-                        F(" track=") + String(i_current_music_track) +
-                        F(" raw_vu=") + String(audio.getVu());
-    sendDebugEvent(s_vu_debug.c_str());
-  #endif
-
   if(b_playing_music && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
   #ifdef ESP32
     // Get the latest music VU level when music is playing.
