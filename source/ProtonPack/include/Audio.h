@@ -354,14 +354,14 @@ void playMusic() {
         audio.trackGain(i_current_music_track, i_volume_music);
         audio.trackPlayPoly(i_current_music_track, true, b_preload_tracks ? 50 : 0);
 
+        audio.resetTrackCounter();
+
       #ifdef ESP32
         if(i_audio_version >= 112) {
           // Enable tracking of VU levels as of V112 firmware.
           audio.setTrackVu(i_current_music_track, 1);
         }
       #endif
-
-        audio.resetTrackCounter();
       break;
 
       case AUDIO_NONE:
@@ -1547,22 +1547,22 @@ bool setupAudioDevice() {
   }
 }
 
-void updateAudio() {
-  switch(AUDIO_DEVICE) {
-    case AUDIO_WAV_TRIGGER:
-    case AUDIO_GPSTAR:
-    case AUDIO_GPSTAR_ADV:
-      audio.update();
-    break;
-
-    case AUDIO_NONE:
-    default:
-      // Nothing.
-    break;
-  }
-}
+// SSE debugging is only available on ESP32, where Webhandler.h is included.
+#ifdef ESP32
+void sendDebugEvent(const char* message);
+#endif
 
 void updateMusicVU() {
+  #ifdef ESP32
+    String s_vu_debug = String(F("VU check: playing=")) + String(b_playing_music) +
+                        F(" gpstar_adv=") + String(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) +
+                        F(" version=") + String(i_audio_version) +
+                        F(" version_ok=") + String(i_audio_version >= 112) +
+                        F(" track=") + String(i_current_music_track) +
+                        F(" raw_vu=") + String(audio.getVu());
+    sendDebugEvent(s_vu_debug.c_str());
+  #endif
+
   if(b_playing_music && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
   #ifdef ESP32
     // Get the latest music VU level when music is playing.
@@ -1571,6 +1571,26 @@ void updateMusicVU() {
   }
   else {
     i_music_vu = 0; // Reset when track stops or VU is not available.
+  }
+}
+
+void updateAudio() {
+  switch(AUDIO_DEVICE) {
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+      audio.update();
+    break;
+
+    case AUDIO_GPSTAR_ADV:
+      audio.update();
+
+      updateMusicVU(); // Check for latest VU level from music (if playing).
+    break;
+
+    case AUDIO_NONE:
+    default:
+      // Nothing.
+    break;
   }
 }
 

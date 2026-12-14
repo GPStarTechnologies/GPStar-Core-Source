@@ -681,8 +681,6 @@ void sendMusicVU() {
   static uint8_t i_prev_vu = 0;
   uint8_t i_vu = i_music_vu;
 
-  events.send(String(i_music_vu).c_str(), "vu_test", millis());
-
   if(i_vu == 0) {
     if(b_sent_zero) {
       return;

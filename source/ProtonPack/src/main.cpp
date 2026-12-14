@@ -652,9 +652,6 @@ void loop() {
   // Update the available audio device.
   updateAudio();
 
-  // Check for latest VU level from music (if playing).
-  updateMusicVU();
-
   // Check for any new serial commands were received from the Neutrona Wand.
   checkWand();
 
