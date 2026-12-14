@@ -2912,20 +2912,53 @@ void powercellDraw(uint8_t i_start) {
   }
 }
 
-// Lights the first i_leds Power Cell LEDs and turns off the rest.
+// Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
+void updateVUData(uint8_t i_vu) {
+  vuData.prev_vu = vuData.vu; // Keep the previous value before storing the new one.
+  vuData.vu = i_vu;
+
+  // Level in dB relative to full scale. Not clamped here; the bar position below is clamped to the floor.
+  // A VU of 0 has no defined dB value, so it is stored as the floor.
+  vuData.db = (i_vu > 0) ? 20.0f * log10f(i_vu / f_vu_full_scale) : f_db_floor;
+
+  // Position within the floor-to-0 dB window, from 0.0 to 1.0.
+  float f_level = constrain((vuData.db - f_db_floor) / -f_db_floor, 0.0f, 1.0f);
+
+  // Lit LEDs, from 1 (always at least one) up to the device LED count. A device with no LEDs gets 0.
+  auto litLeds = [f_level](uint8_t i_total) -> uint8_t {
+    return (i_total > 0) ? 1 + (uint8_t)roundf(f_level * (i_total - 1)) : 0;
+  };
+  vuData.pc = litLeds(i_powercell_num_leds);
+  vuData.cycLid = litLeds(i_cyclotron_num_leds);
+  vuData.cycCake = litLeds(i_inner_cyclotron_cake_num_leds);
+
+  // Colour zone 0 to 4: each zone covers one fifth of the window (0 = softest, 4 = loudest).
+  // The zones are indices only; the animation code decides the usage (colors, saturation, etc.).
+  vuData.zone = (uint8_t)min(f_level * 5.0f, 4.0f);
+}
+
+// Lights the first vuData.pc Power Cell LEDs and fades the rest out over i_vu_fall_ms.
 // Colour is set by LED position: the first LED is purple and the last LED is red, with the colours spread across the bar.
-// Only draws while the pack is OFF and a track is playing (not paused); otherwise every LED is blanked.
-void powercellDrawVU(uint8_t i_leds, uint8_t i_zone) {
+void powercellDrawVU() {
+#ifndef ESP32
+  return; // VU is only supported on ESP32.
+#endif
+
+  // Returns without touching the LEDs when not OFF or while ramping down, so powercellLoop() keeps control.
+  if(PACK_STATE != MODE_OFF || b_ramp_down) {
+    return;
+  }
+
+  bool b_vu_active = (PACK_STATE == MODE_OFF && b_playing_music && !b_music_paused);
   auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   uint8_t i_brightness = getBrightness(i_powercell_brightness);
-
-  if(!(PACK_STATE == MODE_OFF && b_playing_music && !b_music_paused)) {
-    i_leds = 0; // No LEDs lit, so the loop below sets them all to black.
-  }
+  uint32_t ms_now = millis();
+  float f_fade_step = (float)(ms_now - ms_vu_last_draw) / i_vu_fall_ms;
+  ms_vu_last_draw = ms_now;
 
   const ColorID c_vu_colours[] = { C_BLUE, C_GREEN, C_YELLOW, C_ORANGE, C_RED };
   // Zone 0 is full saturation and zone 4 drops to 50% (128), so no LED fades to white.
-  uint8_t i_saturation = 255 - (min(i_zone, (uint8_t)4) * 127) / 4;
+  uint8_t i_saturation = 255 - (min(vuData.zone, (uint8_t)4) * 127) / 4;
 
   for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
     // The first LED is purple; the rest spread blue through red across the remaining LEDs.
@@ -2950,8 +2983,18 @@ void powercellDrawVU(uint8_t i_leds, uint8_t i_zone) {
       }
     }
 
-    if(i < i_leds) {
-      powercellMgr.setPixelColor(i_tmp_powercell_led, powercellMgr.getColorRGB(i_colour, i_brightness, i_saturation));
+    if(!b_vu_active) {
+      f_vu_led_level[i] = 0.0f; // Blank right away when not playing.
+    }
+    else if(i < vuData.pc) {
+      f_vu_led_level[i] = 1.0f; // Lit LEDs rise immediately.
+    }
+    else {
+      f_vu_led_level[i] = max(0.0f, f_vu_led_level[i] - f_fade_step); // Unlit LEDs fade out.
+    }
+
+    if(f_vu_led_level[i] > 0.0f) {
+      powercellMgr.setPixelColor(i_tmp_powercell_led, powercellMgr.getColorRGB(i_colour, (uint8_t)(i_brightness * f_vu_led_level[i]), i_saturation));
     }
     else {
       powercellMgr.setPixelColor(i_tmp_powercell_led, C_BLACK, i_brightness);
