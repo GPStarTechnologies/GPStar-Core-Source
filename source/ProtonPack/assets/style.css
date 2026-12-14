@@ -200,3 +200,17 @@
   top: 425px;
   z-index: 2;
 }
+
+/* Music VU meter below the track select */
+#musicViz {
+  margin-top: 8px;
+  height: 12px;
+  border-radius: 6px;
+  background: #222;
+  overflow: hidden;
+}
+
+#musicVizFill {
+  height: 100%;
+  width: 0%;
+}

@@ -480,7 +480,7 @@ void mainLoop() {
       }
 
       /**
-       * Update the vizualizations during music playback when the pack is OFF.
+       * Update the visualizations during music playback when the pack is OFF.
        * These methods should handle confirming that any ramp-down has completed.
        */
       powercellDrawVU();

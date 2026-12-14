@@ -32,6 +32,9 @@ var musicTrackStart = 0,
     musicTrackMax = 0,
     musicTrackCurrent = 0,
     musicTrackList = [];
+let bMusicPlaying = false; // Set from the status updates, used to gate the VU meter.
+const i_viz_db_floor = -48; // Quietest level shown on the meter; 0 dB fills it. Matches the firmware floor.
+const viz_zone_colors = ["#8a2be2", "#1e90ff", "#32cd32", "#ffd700", "#ff8c00", "#ff0000"]; // Purple, blue, green, yellow, orange, red.
 
 // Initialize connection wrappers
 const wsClient = new WebSocketClient({
@@ -55,6 +58,11 @@ const esManager = new EventSourceManager({
     'network': (data) => {
       try {
         updateNetworkInfo(JSON.parse(data));
+      } catch (e) {}
+    },
+    'vu': (data) => {
+      try {
+        updateMusicViz(JSON.parse(data));
       } catch (e) {}
     }
   }
@@ -205,6 +213,49 @@ function updateTrackListing() {
       }
     }
   }
+}
+
+// Draw the horizontal VU meter from the "vu" event data: width from dB, colour from zone.
+let i_viz_steps = 15; // Number of steps across the bar, matching the Power Cell LED count.
+let i_viz_rise_ms = 20; // Time in milliseconds to rise one step. Lower is faster.
+let i_viz_fall_ms = 30; // Time in milliseconds to fall one step. Lower is faster.
+let f_viz_display = 0; // Displayed fill, from 0 to 100 percent.
+let f_viz_target = 0; // Latest fill from the firmware, from 0 to 100 percent.
+
+// Moves the displayed fill toward the target one step at a time.
+function stepMusicViz() {
+  const fill = getEl("musicVizFill");
+  if (!fill) return;
+
+  const f_step = 100 / i_viz_steps;
+  const f_tick = 10; // Milliseconds per timer tick.
+  if (f_viz_display < f_viz_target) {
+    f_viz_display = Math.min(f_viz_target, f_viz_display + f_step * f_tick / i_viz_rise_ms);
+  } else if (f_viz_display > f_viz_target) {
+    f_viz_display = Math.max(f_viz_target, f_viz_display - f_step * f_tick / i_viz_fall_ms);
+  } else {
+    return;
+  }
+  fill.style.width = f_viz_display + "%";
+}
+setInterval(stepMusicViz, 10);
+
+function updateMusicViz(jObj) {
+  const fill = getEl("musicVizFill");
+  if (!fill) return;
+
+  if (!bMusicPlaying) {
+    f_viz_display = 0;
+    f_viz_target = 0;
+    fill.style.width = "0%";
+    return;
+  }
+
+  const dB = Math.max(i_viz_db_floor, Math.min(0, jObj.dB ?? i_viz_db_floor));
+  const zone = Math.max(0, Math.min(viz_zone_colors.length - 1, jObj.zone ?? 0));
+  const f_level = (dB - i_viz_db_floor) / -i_viz_db_floor;
+  f_viz_target = Math.round(f_level * i_viz_steps) / i_viz_steps * 100;
+  fill.style.background = viz_zone_colors[zone];
 }
 
 function clearLens(lensNumber) {
@@ -849,6 +900,10 @@ function updateEquipment(jObj) {
     } else {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
+    }
+    bMusicPlaying = !!(jObj.musicPlaying && !jObj.musicPaused);
+    if (!bMusicPlaying) {
+      updateMusicViz({ dB: i_viz_db_floor, zone: 0 }); // Clear the meter when music is not playing.
     }
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
