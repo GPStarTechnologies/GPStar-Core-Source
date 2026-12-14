@@ -358,8 +358,8 @@ void playMusic() {
 
       #ifdef ESP32
         if(i_audio_version >= 112) {
-          // Enable tracking of VU levels as of V112 firmware.
-          audio.setTrackVu(i_current_music_track, 1);
+          // Enable tracking of VU levels as of the V112 firmware.
+          audio.setTrackVu(i_current_music_track, true);
         }
       #endif
       break;

@@ -674,35 +674,41 @@ void sendDebugEvent(const char* message) {
 }
 
 // Send a VU level event to connected clients via Server-Sent Events (SSE).
-// Sends { "vu": current, "avg": running average } while music is playing.
 void sendMusicVU() {
-  static bool b_sent_zero = true; // Tracks when music is stopped (VU is 0).
-  static float f_vu_avg = 0.0f;
+  // Only send when the raw VU level changes while music is playing.
   static uint8_t i_prev_vu = 0;
   uint8_t i_vu = i_music_vu;
 
-  if(i_vu == 0) {
-    if(b_sent_zero) {
-      return;
-    }
-    b_sent_zero = true;
-    i_prev_vu = 0; // Reset the previous VU value.
-    f_vu_avg = 0.0f; // Restart the average on the next track.
+  if(i_vu == i_prev_vu) {
+    return; // Skip update when value has not actually changed.
   }
-  else {
-    // Only send nonzero values when they change.
-    if(i_vu == i_prev_vu) {
-      return;
-    }
-    b_sent_zero = false;
-    i_prev_vu = i_vu; // Remember the previous VU value.
-    // Exponential moving average over nonzero samples. A zero average means no samples yet.
-    f_vu_avg = (f_vu_avg == 0.0f) ? i_vu : f_vu_avg + (i_vu - f_vu_avg) * 0.2f;
-  }
+  i_prev_vu = i_vu; // Remember this as the last value.
 
+  // Tune these two values to match the VU range the audio board actually reports.
+  // The VU value equal to full scale maps to 0 dB (top of the bar); the floor is the dB level at the bottom.
+  constexpr float f_vu_full_scale = 100.0f;
+  constexpr float f_db_floor = -48.0f;
+
+  // Level in dB relative to full scale. Not clamped here; the bar position below is clamped to the floor.
+  // A VU of 0 has no defined dB value, so it is sent as the floor.
+  float f_db = (i_vu > 0) ? 20.0f * log10f(i_vu / f_vu_full_scale) : f_db_floor;
+
+  // Position within the floor-to-0 dB window, from 0.0 to 1.0.
+  float f_level = constrain((f_db - f_db_floor) / -f_db_floor, 0.0f, 1.0f);
+
+  // Lit powercell LEDs, from 1 (always at least one) up to the configured LED count.
+  uint8_t i_leds = 1 + (uint8_t)roundf(f_level * (i_powercell_num_leds - 1));
+
+  // Colour zone 0 to 4: each zone covers one fifth of the window (0 = softest, 4 = loudest).
+  // The zones are indices only; the animation code decides the colours.
+  uint8_t i_zone = (uint8_t)min(f_level * 5.0f, 4.0f);
+
+  // Build a JSON payload to hold the data for easy parsing later.
   JsonDocument jsonVU;
-  jsonVU["vu"] = i_vu;
-  jsonVU["avg"] = roundf(f_vu_avg);
+  jsonVU["vu"] = i_vu; // Raw VU value from the sound card.
+  jsonVU["db"] = roundf(f_db * 10.0f) / 10.0f; // Approximate dB level.
+  jsonVU["leds"] = i_leds; // How many LEDs to illuminate.
+  jsonVU["zone"] = i_zone; // Indicates the color palette to use.
   String vuData;
   serializeJson(jsonVU, vuData);
   events.send(vuData.c_str(), "vu", millis());
