@@ -484,6 +484,7 @@ void mainLoop() {
        * These methods should handle confirming that any ramp-down has completed.
        */
       powercellDrawVU();
+      cyclotronDrawVU();
     break;
 
     case MODE_ON:

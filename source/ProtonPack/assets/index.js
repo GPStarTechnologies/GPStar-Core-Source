@@ -215,7 +215,7 @@ function updateTrackListing() {
   }
 }
 
-// Draw the horizontal VU meter from the "vu" event data: width from dB, colour from zone.
+// Draw the vertical VU meter from the "vu" event data: height from dB, colour from zone.
 let i_viz_steps = 15; // Number of steps across the bar, matching the Power Cell LED count.
 let i_viz_rise_ms = 20; // Time in milliseconds to rise one step. Lower is faster.
 let i_viz_fall_ms = 30; // Time in milliseconds to fall one step. Lower is faster.
@@ -236,7 +236,7 @@ function stepMusicViz() {
   } else {
     return;
   }
-  fill.style.width = f_viz_display + "%";
+  fill.style.height = f_viz_display + "%";
 }
 setInterval(stepMusicViz, 10);
 
@@ -247,7 +247,7 @@ function updateMusicViz(jObj) {
   if (!bMusicPlaying) {
     f_viz_display = 0;
     f_viz_target = 0;
-    fill.style.width = "0%";
+    fill.style.height = "0%";
     return;
   }
 

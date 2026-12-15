@@ -689,9 +689,9 @@ void sendMusicVU() {
   jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
   jsonVU["dB"] = roundf(vuData.db * 10.0f) / 10.0f; // Approximate dB level.
   jsonVU["zone"] = vuData.zone; // Indicates the color palette to use.
-  jsonVU["pc"] = vuData.pc; // Powercell LEDs lit.
-  jsonVU["cycLid"] = vuData.cycLid; // Outer cyclotron LEDs lit.
-  jsonVU["cycCake"] = vuData.cycCake; // Inner cyclotron LEDs lit.
+  jsonVU["pc"] = vuData.pcell; // Powercell LEDs lit.
+  jsonVU["lid"] = vuData.cycLid; // Outer cyclotron LEDs lit.
+  jsonVU["cake"] = vuData.cycCake; // Inner cyclotron LEDs lit.
   String vuPayload;
   serializeJson(jsonVU, vuPayload);
   events.send(vuPayload.c_str(), "vu", millis());

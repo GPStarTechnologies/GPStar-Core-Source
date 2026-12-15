@@ -128,11 +128,14 @@
             <span id="effectsVolume"></span>
             <button type="button" id="btnVolFxDown" onclick="volFxDown()">&minus;</button>
           </div>
-          <div class="volume-control">
+          <div class="volume-control" id="volMusicCard">
             <h3>Music</h3>
             <button type="button" id="btnVolMusicUp" onclick="volMusicUp()">+</button>
             <span id="musicVolume"></span>
             <button type="button" id="btnVolMusicDown" onclick="volMusicDown()">&minus;</button>
+            <div id="musicViz">
+              <div id="musicVizFill"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -174,9 +177,6 @@
           <button type="button" id="btnMusicStartStop" onclick="musicStartStop()" title="Start/Stop">&#9634;&nbsp;&#9654;</button>
           <button type="button" id="btnMusicPauseResume" onclick="musicPauseResume()" title="Play/Pause">&#9646;&#9646;&nbsp;&#9654;</button>
           <button type="button" id="btnMusicNext" onclick="musicNext()" title="Next Track">&#9654;&#9654;</button>
-        </div>
-        <div id="musicViz">
-          <div id="musicVizFill"></div>
         </div>
         <div class="music-playback">
           <span id="playbackStatus" class="infoLabel">&mdash;</span>
