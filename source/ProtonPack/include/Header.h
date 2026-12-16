@@ -407,30 +407,6 @@ float f_temperature_f = 0;
 bool b_received_prefs_wand = false;
 
 /*
- * VU Meter - Settings and State
- */
-constexpr float f_vu_full_scale = 100.0f; // Full-scale raw VU value reported by the audio board. This value maps to 0 dB (top of the bar).
-constexpr float f_db_floor = -48.0f; // Lowest dB level shown on the bar. Anything quieter than this sits at the bottom.
-constexpr uint8_t i_vu_brightness_floor = 50; // Brightness percentage of the lit LEDs at the softest level. Rises to 100% at the loudest.
-uint16_t i_vu_rise_ms = 10; // Time in milliseconds for the Power Cell VU level to rise by one LED. Lower is faster.
-uint16_t i_vu_fall_ms = 20; // Time in milliseconds for the Power Cell VU level to fall by one LED. Lower is faster.
-float f_vu_led_level[MAX_POWERCELL_LED_COUNT] = { 0 }; // Current brightness of each Power Cell LED while fading, from 0.0 to 1.0.
-uint32_t ms_vu_last_draw = 0; // Timestamp of the last Power Cell VU draw, used to step the displayed level.
-float f_vu_display_leds = 0.0f; // Displayed Power Cell VU level in LEDs, rising and falling toward vuData.pcell.
-uint32_t ms_vu_cyc_last_draw = 0; // Timestamp of the last Cyclotron lid VU draw.
-float f_vu_display_cyc = 0.0f; // Displayed Cyclotron lid VU level in LEDs, rising and falling toward vuData.cycLid.
-struct VUData {
-  uint8_t vu = 0;      // Current raw VU value from the sound card.
-  uint8_t prev_vu = 0; // Previous raw VU value, used to send only on change.
-  float db = 0.0f;     // Approximate dB level relative to full scale.
-  uint8_t zone = 0;    // Colour zone from 0 (softest) to 5 (loudest).
-  uint8_t pcell = 0;   // Count of Power Cell LEDs to illuminate.
-  uint8_t cycLid = 0;  // Count of outer Cyclotron LEDs to illuminate.
-  uint8_t cycCake = 0; // Count of inner Cyclotron LEDs to illuminate.
-};
-VUData vuData; // Single VU State.
-
-/*
  * Function prototypes.
  */
 void wandSerialSend(uint16_t i_command, uint16_t i_value);
@@ -440,8 +416,6 @@ void attenuatorSerialSend(uint16_t i_command);
 void checkAttenuator();
 void checkWand();
 void powercellDraw(uint8_t i_start = 0);
-void powercellDrawVU();
-void cyclotronDrawVU();
 
 /**
  * WiFi Activation Preference (GPStar II Only).

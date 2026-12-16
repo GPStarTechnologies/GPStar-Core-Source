@@ -115,6 +115,7 @@ extern AttenuatorSyncData attenuatorSyncData;
   #include "PreferencesATMega.h"
 #endif
 #include "System.h"
+#include "VU.h"
 #include "Command.h"
 #include "Serial.h"
 #ifdef ESP32
