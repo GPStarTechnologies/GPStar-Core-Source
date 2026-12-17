@@ -108,6 +108,7 @@ extern AttenuatorSyncData attenuatorSyncData;
 #include "MusicSounds.h"
 #include "Header.h"
 #include "Audio.h"
+#include "VU.h"
 #include "PowerMeter.h"
 #ifdef ESP32
   #include "PreferencesESP.h"
@@ -115,7 +116,6 @@ extern AttenuatorSyncData attenuatorSyncData;
   #include "PreferencesATMega.h"
 #endif
 #include "System.h"
-#include "VU.h"
 #include "Command.h"
 #include "Serial.h"
 #ifdef ESP32
@@ -147,6 +147,11 @@ Task animateTask(6, TASK_FOREVER, &animateTaskCallback);
 Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 
 void setup() {
+#ifdef ESP32
+  // Create the VU Meter once, before any task or loop uses it.
+  vuMeter = new VUMeter();
+#endif
+
   // Initialize LED driver for each hardware chain
 #ifdef ESP32
   // ESP32: Single shared NeoPXL8 driver manages all pins - initialize once
@@ -414,6 +419,13 @@ void animateTaskCallback() {
 // Task callback for handling music playback.
 void musicTaskCallback() {
   checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
+
+#ifdef ESP32
+  // Pick up the current track title once the audio board has returned it.
+  if(checkTrackTitle()) {
+    notifyWSClients(); // Push the new title to the web UI.
+  }
+#endif
 }
 
 // Loop logic dedicated to this device which handles all of the standard operations.
@@ -484,8 +496,9 @@ void mainLoop() {
        * Update the visualizations during music playback when the pack is OFF.
        * These methods should handle confirming that any ramp-down has completed.
        */
-      powercellDrawVU();
-      cyclotronDrawVU();
+      vuMeter->drawPowercell();
+      vuMeter->drawCyclotron();
+      vuMeter->drawInnerCake();
     break;
 
     case MODE_ON:

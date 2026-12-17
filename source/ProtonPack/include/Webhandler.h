@@ -463,6 +463,7 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = c_song_title;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
@@ -676,18 +677,21 @@ void sendDebugEvent(const char* message) {
 // Send a VU level event to connected clients via Server-Sent Events (SSE).
 // Occurs on every web loop to ensure the latest VU data is sent on change.
 void sendMusicVU() {
+  uint8_t i_vu = getMusicVU();
+
   // Only send when the raw VU level changes while music is playing.
-  if(i_music_vu == vuData.vu) {
+  if(i_vu == vuMeter->getData().vu) {
     return; // Skip update when VU data has not actually changed.
   }
 
   // Update the single VU state with raw and calculated values.
-  updateVUData(i_music_vu);
+  vuMeter->update(i_vu);
 
   // Build a JSON payload to hold the data for easy parsing later.
+  const VUData& vuData = vuMeter->getData();
   JsonDocument jsonVU;
   jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
-  jsonVU["dB"] = roundf(vuData.db * 10.0f) / 10.0f; // Approximate dB level.
+  jsonVU["pos"] = roundf(vuData.position * 1000.0f) / 1000.0f; // Position within the running peak/floor range, including kick (0.0-1.0).
   jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-5).
   String vuPayload;
   serializeJson(jsonVU, vuPayload);

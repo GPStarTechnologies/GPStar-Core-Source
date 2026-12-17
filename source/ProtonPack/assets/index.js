@@ -33,8 +33,8 @@ var musicTrackStart = 0,
     musicTrackCurrent = 0,
     musicTrackList = [];
 let bMusicPlaying = false; // Set from the status updates, used to gate the VU meter.
-const i_viz_db_floor = -48; // Quietest level shown on the meter; 0 dB fills it. Matches the firmware floor.
-const viz_zone_colors = ["#8a2be2", "#1e90ff", "#32cd32", "#ffd700", "#ff8c00", "#ff0000"]; // Purple, blue, green, yellow, orange, red.
+const viz_zone_colors = ["#32cd32", "#32cd32", "#32cd32", "#ffd700", "#ffd700", "#ff0000"]; // Zones 1-3 green, 4-5 yellow, 6 red (zero-based indices 0-5).
+
 
 // Initialize connection wrappers
 const wsClient = new WebSocketClient({
@@ -215,7 +215,7 @@ function updateTrackListing() {
   }
 }
 
-// Draw the vertical VU meter from the "vu" event data: height from dB, colour from zone.
+// Draw the vertical VU meter from the "vu" event data: height from position, colour from zone.
 let i_viz_steps = 15; // Number of steps across the bar, matching the Power Cell LED count.
 let i_viz_rise_ms = 20; // Time in milliseconds to rise one step. Lower is faster.
 let i_viz_fall_ms = 30; // Time in milliseconds to fall one step. Lower is faster.
@@ -251,10 +251,9 @@ function updateMusicViz(jObj) {
     return;
   }
 
-  const dB = Math.max(i_viz_db_floor, Math.min(0, jObj.dB ?? i_viz_db_floor));
+  const f_pos = Math.max(0, Math.min(1, jObj.pos ?? 0));
   const zone = Math.max(0, Math.min(viz_zone_colors.length - 1, jObj.zone ?? 0));
-  const f_level = (dB - i_viz_db_floor) / -i_viz_db_floor;
-  f_viz_target = Math.round(f_level * i_viz_steps) / i_viz_steps * 100;
+  f_viz_target = Math.round(f_pos * i_viz_steps) / i_viz_steps * 100;
   fill.style.background = viz_zone_colors[zone];
 }
 
@@ -903,7 +902,7 @@ function updateEquipment(jObj) {
     }
     bMusicPlaying = !!(jObj.musicPlaying && !jObj.musicPaused);
     if (!bMusicPlaying) {
-      updateMusicViz({ dB: i_viz_db_floor, zone: 0 }); // Clear the meter when music is not playing.
+      updateMusicViz({ pos: 0, zone: 0 }); // Clear the meter when music is not playing.
     }
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);

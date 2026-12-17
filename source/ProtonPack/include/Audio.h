@@ -92,7 +92,7 @@ bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audi
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
-uint8_t i_music_vu = 0; // Last value read for VU levels when playing music on GPStar Audio V112+
+const char* c_song_title = ""; // Music track title, supported only on GPStar Audio v112+
 
 #ifndef VERSION_STRING_LEN
 // Necessary for newer GPStar Audio library.
@@ -361,6 +361,9 @@ void playMusic() {
           // Enable tracking of VU levels as of the V112 firmware.
           audio.setTrackVu(i_current_music_track, true);
         }
+
+        // Request the current track title when playing starts.
+        audio.requestTrackTitle(i_current_music_track);
       #endif
       break;
 
@@ -517,6 +520,7 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
     stopMusic();
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
+    c_song_title = "";
 
     // Play the appropriate track on pack and wand, and notify the Attenuator.
     playMusic();
@@ -524,6 +528,7 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
   else {
     // Set the new track.
     i_current_music_track = i_temp_track;
+    c_song_title = "";
 
     attenuatorSerialSend(A_MUSIC_IS_NOT_PLAYING, i_current_music_track); // Updates the music track on the attenuator.
   }
@@ -574,6 +579,7 @@ void musicPrevTrack() {
     stopMusic();
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
+    c_song_title = "";
 
     // Play the appropriate track on pack and wand, and notify the Attenuator.
     playMusic();
@@ -581,6 +587,7 @@ void musicPrevTrack() {
   else {
     // Set the new track.
     i_current_music_track = i_temp_track;
+    c_song_title = "";
 
     attenuatorSerialSend(A_MUSIC_IS_NOT_PLAYING, i_current_music_track); // Updates the music track on the attenuator.
   }
@@ -1276,6 +1283,7 @@ void checkMusicAdvance() {
       if(!b_playing_music && music_state == MUSIC_STATE_PLAYING) {
         sendDebug(F("MUSIC: User stopped music, resetting to IDLE"));
         i_wait_counter = 0;
+        c_song_title = "";
         music_state = MUSIC_STATE_IDLE;
       }
 
@@ -1547,16 +1555,36 @@ bool setupAudioDevice() {
   }
 }
 
-void updateMusicVU() {
+// Obtain the latest VU data from the audio buffer (currently only supported on ESP32).
+uint8_t getMusicVU() {
   if(b_playing_music && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
   #ifdef ESP32
     // Get the latest music VU level when music is playing.
-    i_music_vu = audio.getVu();
+    return audio.getVu();
+  #else
+    return 0; // Always returns 0 for ATMega.
   #endif
   }
   else {
-    i_music_vu = 0; // Reset when track stops or VU is not available.
+    return 0; // Reset when track stops or VU is not available.
   }
+}
+
+bool checkTrackTitle() {
+  // Only look for a title while music is playing on firmware v112+ and the title is still unknown.
+  if(!b_playing_music || i_audio_version < 112 || c_song_title[0] != '\0') {
+    return false;
+  }
+
+#ifdef ESP32
+  // Accept only a title for the track that is currently playing.
+  if(audio.trackTitleReceived() && audio.getTrackTitleNumber() == i_current_music_track) {
+    c_song_title = audio.getTrackTitle();
+    return true;
+  }
+#endif
+
+  return false; 
 }
 
 void updateAudio() {
@@ -1569,7 +1597,7 @@ void updateAudio() {
     case AUDIO_GPSTAR_ADV:
       audio.update();
 
-      updateMusicVU(); // Check for latest VU level from music (if playing).
+      getMusicVU(); // Check for latest VU level from music (if playing).
     break;
 
     case AUDIO_NONE:
@@ -1578,15 +1606,3 @@ void updateAudio() {
     break;
   }
 }
-
-/**
- * 1. Request Track Info:
- *     gpstar.requestTrackTitle(500);
- * 2. Run Update:
- *     gpstaraudio.update()
- * 3. Fetch Info After:
- *     if(gpstar.trackTitleReceived() && gpstar.getTrackTitleNumber() == 500) {
- *       const char* title = gpstar.getTrackTitle();
- *       //Serial.println(title);
- *     }
- */
