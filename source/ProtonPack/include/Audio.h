@@ -93,6 +93,10 @@ bool b_microsd_outdated = false; // Sets whether the microSD card sound effect c
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
 const char* c_song_title = ""; // Music track title, supported only on GPStar Audio v112+
+#ifdef ESP32
+char c_song_title_buf[GP_TRACK_TITLE_MAX + 1] = ""; // Local copy of the title, since the library buffer is reset on each request.
+bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
+#endif
 
 #ifndef VERSION_STRING_LEN
 // Necessary for newer GPStar Audio library.
@@ -363,6 +367,7 @@ void playMusic() {
         }
 
         // Request the current track title when playing starts.
+        b_song_title_pending = true;
         audio.requestTrackTitle(i_current_music_track);
       #endif
       break;
@@ -1571,15 +1576,29 @@ uint8_t getMusicVU() {
 }
 
 bool checkTrackTitle() {
-  // Only look for a title while music is playing on firmware v112+ and the title is still unknown.
-  if(!b_playing_music || i_audio_version < 112 || c_song_title[0] != '\0') {
+  // Only look for a title while music is playing on firmware v112+ and a request is awaiting its reply.
+  if(!b_playing_music || i_audio_version < 112) {
     return false;
   }
 
 #ifdef ESP32
-  // Accept only a title for the track that is currently playing.
+  if(!b_song_title_pending) {
+    return false;
+  }
+
+  // Accept only the reply for the track that is currently playing.
   if(audio.trackTitleReceived() && audio.getTrackTitleNumber() == i_current_music_track) {
-    c_song_title = audio.getTrackTitle();
+    // The reply is consumed once, even if empty, so it does not retrigger on every loop.
+    b_song_title_pending = false;
+
+    // An empty title means GPStar Audio has no name for this track.
+    if(audio.getTrackTitle()[0] == '\0') {
+      return false;
+    }
+
+    strncpy(c_song_title_buf, audio.getTrackTitle(), GP_TRACK_TITLE_MAX);
+    c_song_title_buf[GP_TRACK_TITLE_MAX] = '\0';
+    c_song_title = c_song_title_buf;
     return true;
   }
 #endif
