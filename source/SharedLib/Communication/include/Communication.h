@@ -436,6 +436,7 @@ enum API_COMMAND : uint16_t {
   A_SET_WAND_VIBRATION_MODE, // d1: VIBRATION_MODES (ENUM)
   A_SET_WAND_WIFI, // d1: 0=DISABLED, 1=ENABLED
   A_REQUEST_WAND_ORIENTATION,
+  A_MUSIC_VU, // DataPacket d[0]: raw VU, d[1]: zone (0-5), d[2]: position (0-255)
   // End of List
   A_CMD_MAX // Sentinel value to represent the maximum command value.
 };

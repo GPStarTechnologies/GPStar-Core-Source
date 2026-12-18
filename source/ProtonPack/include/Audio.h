@@ -92,9 +92,8 @@ bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audi
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
-const char* c_song_title = ""; // Music track title, supported only on GPStar Audio v112+
+String s_song_title = ""; // Music track title, supported only on GPStar Audio v112+
 #ifdef ESP32
-char c_song_title_buf[GP_TRACK_TITLE_MAX + 1] = ""; // Local copy of the title, since the library buffer is reset on each request.
 bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
 #endif
 
@@ -367,8 +366,8 @@ void playMusic() {
         }
 
         // Request the current track title when playing starts.
-        b_song_title_pending = true;
         audio.requestTrackTitle(i_current_music_track);
+        b_song_title_pending = true; // Indicates a pending title request.
       #endif
       break;
 
@@ -404,8 +403,7 @@ void stopMusic() {
 
   b_music_paused = false;
   b_playing_music = false;
-
-  // Tell connected wand that music playback has started.
+  s_song_title = ""; // Clear the title only when playback stops.
   wandSerialSend(A_MUSIC_STATUS, b_playing_music ? 2 : 1);
 
   // Tell connected serial device music playback has stopped.
@@ -525,7 +523,6 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
     stopMusic();
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
-    c_song_title = "";
 
     // Play the appropriate track on pack and wand, and notify the Attenuator.
     playMusic();
@@ -533,7 +530,6 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
   else {
     // Set the new track.
     i_current_music_track = i_temp_track;
-    c_song_title = "";
 
     attenuatorSerialSend(A_MUSIC_IS_NOT_PLAYING, i_current_music_track); // Updates the music track on the attenuator.
   }
@@ -584,7 +580,6 @@ void musicPrevTrack() {
     stopMusic();
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
-    c_song_title = "";
 
     // Play the appropriate track on pack and wand, and notify the Attenuator.
     playMusic();
@@ -592,7 +587,6 @@ void musicPrevTrack() {
   else {
     // Set the new track.
     i_current_music_track = i_temp_track;
-    c_song_title = "";
 
     attenuatorSerialSend(A_MUSIC_IS_NOT_PLAYING, i_current_music_track); // Updates the music track on the attenuator.
   }
@@ -1288,7 +1282,7 @@ void checkMusicAdvance() {
       if(!b_playing_music && music_state == MUSIC_STATE_PLAYING) {
         sendDebug(F("MUSIC: User stopped music, resetting to IDLE"));
         i_wait_counter = 0;
-        c_song_title = "";
+        s_song_title = "";
         music_state = MUSIC_STATE_IDLE;
       }
 
@@ -1582,23 +1576,21 @@ bool checkTrackTitle() {
   }
 
 #ifdef ESP32
+  // If we don't expect to be waiting on a track name, then just return immediately.
   if(!b_song_title_pending) {
     return false;
   }
 
   // Accept only the reply for the track that is currently playing.
   if(audio.trackTitleReceived() && audio.getTrackTitleNumber() == i_current_music_track) {
-    // The reply is consumed once, even if empty, so it does not retrigger on every loop.
-    b_song_title_pending = false;
-
     // An empty title means GPStar Audio has no name for this track.
     if(audio.getTrackTitle()[0] == '\0') {
+      b_song_title_pending = false; // Clear the flag if no name is present.
       return false;
     }
 
-    strncpy(c_song_title_buf, audio.getTrackTitle(), GP_TRACK_TITLE_MAX);
-    c_song_title_buf[GP_TRACK_TITLE_MAX] = '\0';
-    c_song_title = c_song_title_buf;
+    s_song_title = audio.getTrackTitle(); // Fully copy the character array to String.
+    b_song_title_pending = false; // Clear the flag once we have a title available.
     return true;
   }
 #endif

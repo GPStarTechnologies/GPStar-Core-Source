@@ -682,6 +682,20 @@ void sendNetworkStatus() {
   }
 }
 
+// Push the music VU data received from the Proton Pack via Server-Sent Events (SSE).
+// Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
+  if(b_httpd_started) {
+    JsonDocument jsonVU;
+    jsonVU["vu"] = i_vu;
+    jsonVU["pos"] = roundf(i_position / 255.0f * 1000.0f) / 1000.0f;
+    jsonVU["zone"] = i_zone;
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {

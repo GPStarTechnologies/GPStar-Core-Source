@@ -56,6 +56,11 @@ const esManager = new EventSourceManager({
       try {
         updateNetworkInfo(JSON.parse(data));
       } catch (e) {}
+    },
+    'vu': (data) => {
+      try {
+        updateMusicViz(JSON.parse(data));
+      } catch (e) {}
     }
   }
 });
@@ -65,6 +70,7 @@ window.addEventListener("load", onLoad);
 function onLoad(event) {
   document.getElementsByClassName("tablinks")[0].click();
   setDefaultOverlays(); // Set graphics to defaults.
+  startMusicViz(); // Start the VU meter animation.
   getDevicePrefs(); // Get all preferences.
   getNetworkInfo(); // Get networking info.
   getStatus(updateEquipment); // Get status immediately.
@@ -845,6 +851,9 @@ function updateEquipment(jObj) {
     setToggle("toggleMute", jObj.volMuted);
 
     // Music Playback Status
+    if (!(jObj.musicPlaying && !jObj.musicPaused)) {
+      clearMusicViz(); // Clear the meter when music is not playing.
+    }
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
       setHtml("playbackStatus", "Music Playing");

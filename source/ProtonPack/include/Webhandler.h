@@ -463,7 +463,7 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
-    jsonBody["musicTitle"] = c_song_title;
+    jsonBody["musicTitle"] = s_song_title;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
@@ -696,6 +696,10 @@ void sendMusicVU() {
   String vuPayload;
   serializeJson(jsonVU, vuPayload);
   events.send(vuPayload.c_str(), "vu", millis());
+
+  // Mirror the same change to the Attenuator and Wand.
+  attenuatorSerialSend(A_MUSIC_VU);
+  wandSerialSend(A_MUSIC_VU);
 }
 
 void sendWandTelemetry() {

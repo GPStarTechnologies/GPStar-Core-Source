@@ -23,6 +23,7 @@
 #ifdef ESP32
 void restartWireless(); // From Webhandler.h
 void shutdownWireless(); // From Webhandler.h
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position); // From Webhandler.h
 #endif
 void toggleStandaloneMode(bool); // From System.h
 
@@ -670,6 +671,13 @@ void checkPack() {
             sendDebug(String(F("Recv. Message: ")) + String(recvData.c));
 
             switch(recvData.c) {
+              #ifdef ESP32
+              case A_MUSIC_VU:
+                // Forward VU data to web clients only.
+                sendMusicVU(recvData.d[0], recvData.d[1], recvData.d[2]);
+              break;
+              #endif
+
               default:
                 // Nothing here yet.
               break;

@@ -32,7 +32,8 @@ SerialTransfer packComs;
 void sendDebug(const String& message); // from main.cpp
 void sendWandTelemetry(); // From Webhandler.h
 bool handleCommand(uint16_t i_command, uint16_t i_value);
-bool handleData(uint8_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3);
+bool handleData(uint16_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3);
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position); // From Webhandler.h
 
 // Declare external reference to WirelessManager pointer (allocated in main.cpp after NVS init)
 extern WirelessManager* wirelessMgr;
@@ -910,7 +911,7 @@ bool handleCommand(uint16_t i_command, uint16_t i_value) {
   return b_state_changed;
 }
 
-bool handleData(uint8_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3) {
+bool handleData(uint16_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3) {
   bool b_state_changed = false; // Indicates when a crucial state change occurred.
 
   switch(i_command) {
@@ -925,6 +926,11 @@ bool handleData(uint8_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i
       }
 
       return true; // Indicates a status change.
+    break;
+
+    case A_MUSIC_VU:
+      // Forward VU data to web clients only, so no websocket state change is flagged.
+      sendMusicVU(i_value1, i_value2, i_value3);
     break;
 
     case A_SPECTRAL_COLOUR_DATA:

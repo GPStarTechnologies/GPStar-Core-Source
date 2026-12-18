@@ -294,6 +294,7 @@ void getSmokePrefsObject() {
 // Helper function to check if a command is excluded from WebSocket notifications.
 bool isExcludedCommand(uint16_t i_command) {
   return i_command == A_HANDSHAKE ||
+         i_command == A_MUSIC_VU ||
          i_command == A_SYNC_START ||
          i_command == A_SYNC_DATA ||
          i_command == A_SYNC_END ||
@@ -447,6 +448,21 @@ void attenuatorSerialSend(uint16_t i_command, uint16_t i_value) {
       attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
     break;
 
+    case A_MUSIC_VU: {
+      const VUData& vuData = vuMeter->getData();
+      sendDataA.s = A_COM_START;
+      sendDataA.c = i_command;
+      sendDataA.e = A_COM_END;
+
+      sendDataA.d[0] = vuData.vu;
+      sendDataA.d[1] = vuData.zone;
+      sendDataA.d[2] = (uint8_t)roundf(vuData.position * 255.0f);
+
+      i_send_size = attenuatorComs.txObj(sendDataA);
+      attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
+    }
+    break;
+
     default:
       sendCmdA.s = A_COM_START;
       sendCmdA.c = i_command;
@@ -491,6 +507,21 @@ void wandSerialSend(uint16_t i_command, uint16_t i_value) {
     case A_SAVE_PREFERENCES_SMOKE:
       i_send_size = wandComs.txObj(smokeConfig);
       wandComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
+    break;
+
+    case A_MUSIC_VU: {
+      const VUData& vuData = vuMeter->getData();
+      sendDataW.s = A_COM_START;
+      sendDataW.c = i_command;
+      sendDataW.e = A_COM_END;
+
+      sendDataW.d[0] = vuData.vu;
+      sendDataW.d[1] = vuData.zone;
+      sendDataW.d[2] = (uint8_t)roundf(vuData.position * 255.0f);
+
+      i_send_size = wandComs.txObj(sendDataW);
+      wandComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
+    }
     break;
 
     default:
@@ -1047,9 +1078,9 @@ void checkWand() {
 
           wandComs.rxObj(motionData);
 
-          #ifdef ESP32
-          sendWandTelemetry();
-          #endif
+        #ifdef ESP32
+          sendWandTelemetry(); // Web UI update only available on ESP32 devices.
+        #endif
 
           if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
             uint16_t i_send_size = attenuatorComs.txObj(motionData);
