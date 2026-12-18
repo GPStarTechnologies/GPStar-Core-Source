@@ -331,7 +331,7 @@ bool DeviceState::supportsVGStreams() const {
 bool DeviceState::supportsAllVGStreams() const {
   if(systemMode == MODE_ORIGINAL) { return false; } // Not allowed in Mode Original.
   if(firingMode != FLAG_VG_MODE) { return false; } // Not allowed in CTS/CTS Mix.
-  return (streamModeOpts == (FLAG_STASIS | FLAG_SLIME | FLAG_MESON));
+  return ((streamModeOpts & FLAG_STASIS != 0) && (streamModeOpts & FLAG_SLIME != 0) && (streamModeOpts & FLAG_MESON != 0));
 }
 
 // Return a boolean result if any spectral or holiday stream modes are enabled.
@@ -345,7 +345,7 @@ bool DeviceState::supportsSpectralStreams() const {
 bool DeviceState::supportsAllSpectralStreams() const {
   if(systemMode == MODE_ORIGINAL) { return false; } // Not allowed in Mode Original.
   if(firingMode != FLAG_VG_MODE) { return false; } // Not allowed in CTS/CTS Mix.
-  return (streamModeOpts == (FLAG_SPECTRAL | FLAG_SPECTRAL_CUSTOM | FLAG_HOLIDAY_HALLOWEEN | FLAG_HOLIDAY_CHRISTMAS));
+  return ((streamModeOpts & FLAG_SPECTRAL != 0) && (streamModeOpts & FLAG_SPECTRAL_CUSTOM != 0) && (streamModeOpts & FLAG_HOLIDAY_HALLOWEEN != 0) && (streamModeOpts & FLAG_HOLIDAY_CHRISTMAS != 0));
 }
 
 // Return a boolean result if any stream other than Proton is enabled.

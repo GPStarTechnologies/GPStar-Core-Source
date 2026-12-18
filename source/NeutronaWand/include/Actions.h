@@ -913,7 +913,7 @@ void checkWandAction() {
             if(WAND_MENU_LEVEL == MENU_LEVEL_1) {
               // Due to limited wand menu space, this toggles ALL spectral/holiday stream modes on or off.
               // This should account for the user manually adjusting individual modes outside of the menu.
-              if(gpstarWand.supportsAllSpectralStreams()) {
+              if(gpstarWand.supportsSpectralStreams()) {
                 // Disable all spectral/holiday stream modes if ANY are enabled.
                 gpstarWand.removeAllSpectralStreams();
 
