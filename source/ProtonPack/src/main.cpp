@@ -670,6 +670,7 @@ void loop() {
 #ifdef ESP32
   if(b_initial_wifi_setup_finished) {
 #endif
+
   // Update the available audio device.
   updateAudio();
 
