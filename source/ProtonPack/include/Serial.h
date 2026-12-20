@@ -25,6 +25,7 @@ void restartWireless(); // From Webhandler.h
 void shutdownWireless(); // From Webhandler.h
 void sendWandTelemetry(); // From Webhandler.h
 #endif
+void handleWandPacket(uint8_t i_packet_type);
 
 /*
  * Neutrona Wand & Attenuator communication.
@@ -1038,19 +1039,10 @@ void checkWand() {
     // sendDebug(String(F("Wand PacketID: ")) + String(i_packet_id));
 
     if(i_packet_id > 0) {
-      if(ms_wand_check.isRunning() && WAND_CONN_STATE == WAND_CONNECTED) {
-        // If the timer is still running and wand is connected, consider any request as proof of life.
-        ms_wand_check.restart();
-      }
-
       // Determine the type of packet which was sent by the wand device.
       switch(i_packet_id) {
         case PACKET_COMMAND:
           wandComs.rxObj(recvCmdW);
-          if(recvCmdW.c > 0 && recvCmdW.s == A_COM_START && recvCmdW.e == A_COM_END) {
-            sendDebug(String(F("Recv. Wand Command: ")) + String(recvCmdW.c) + String(F(" | Conn. State: ")) + String(WAND_CONN_STATE));
-            handleWandCommand(recvCmdW.c, recvCmdW.d1);
-          }
         break;
 
         case PACKET_DATA:
@@ -1060,10 +1052,14 @@ void checkWand() {
           }
 
           wandComs.rxObj(recvDataW);
-          if(recvDataW.c > 0 && recvDataW.s == A_COM_START && recvDataW.e == A_COM_END) {
-            sendDebug(String(F("Recv. Wand Data: ")) + String(recvDataW.c));
-            // No handlers at this time.
+        break;
+
+        case PACKET_WAND:
+          if(WAND_CONN_STATE != WAND_CONNECTED) {
+            // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
+            return;
           }
+          wandComs.rxObj(wandConfig);
         break;
 
         case PACKET_MOTION:
@@ -1088,41 +1084,65 @@ void checkWand() {
           }
         break;
 
-        case PACKET_WAND:
-          if(WAND_CONN_STATE != WAND_CONNECTED) {
-            // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
-            return;
-          }
-
-          wandComs.rxObj(wandConfig);
-          sendDebug(F("Recv. Wand Config Prefs"));
-
-          // Update the flag for our local wifi if applicable.
-          #ifdef ESP32
-          if(WIFI_USER_MODE == WIFI_ENABLED || (WIFI_USER_MODE == WIFI_DEFAULT && ATTENUATOR_CONN_STATE != ATTENUATOR_CONNECTED && ATTENUATOR_CONN_STATE != ATTENUATOR_SYNCING)) {
-            b_received_prefs_wand = true;
-          }
-          #endif
-
-          // Send the EEPROM preferences just returned by the wand.
-          attenuatorSerialSend(A_SEND_PREFERENCES_WAND);
-        break;
-
         case PACKET_SMOKE:
           if(WAND_CONN_STATE != WAND_CONNECTED) {
             // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
             return;
           }
-
           wandComs.rxObj(smokeConfig);
-          sendDebug(F("Recv. Wand Smoke Prefs"));
-
-          // Send the EEPROM preferences just returned by the wand.
-          // This data will combine with the pack's smoke settings.
-          attenuatorSerialSend(A_SEND_PREFERENCES_SMOKE);
         break;
       }
+
+      if(ms_wand_check.isRunning() && WAND_CONN_STATE == WAND_CONNECTED) {
+        // If the timer is still running and wand is connected, consider any request as proof of life.
+        ms_wand_check.restart();
+      }
+
+      handleWandPacket(i_packet_id);
+      return;
     }
+  }
+}
+
+void handleWandPacket(uint8_t i_packet_type) {
+  // Take action based on the packet type and extracted data object.
+  switch(i_packet_type) {
+    case PACKET_COMMAND:
+      if(recvCmdW.c > 0 && recvCmdW.s == A_COM_START && recvCmdW.e == A_COM_END) {
+        sendDebug(String(F("Recv. Wand Command: ")) + String(recvCmdW.c) + String(F(" | Conn. State: ")) + String(WAND_CONN_STATE));
+        handleWandCommand(recvCmdW.c, recvCmdW.d1);
+      }
+    break;
+
+    case PACKET_DATA:
+      wandComs.rxObj(recvDataW);
+      if(recvDataW.c > 0 && recvDataW.s == A_COM_START && recvDataW.e == A_COM_END) {
+        sendDebug(String(F("Recv. Wand Data: ")) + String(recvDataW.c));
+        // No handlers at this time.
+      }
+    break;
+
+    case PACKET_WAND:
+      sendDebug(F("Recv. Wand Config Prefs"));
+
+      // Update the flag for our local wifi if applicable.
+      #ifdef ESP32
+      if(WIFI_USER_MODE == WIFI_ENABLED || (WIFI_USER_MODE == WIFI_DEFAULT && ATTENUATOR_CONN_STATE != ATTENUATOR_CONNECTED && ATTENUATOR_CONN_STATE != ATTENUATOR_SYNCING)) {
+        b_received_prefs_wand = true;
+      }
+      #endif
+
+      // Send the EEPROM preferences just returned by the wand.
+      attenuatorSerialSend(A_SEND_PREFERENCES_WAND);
+    break;
+
+    case PACKET_SMOKE:
+      sendDebug(F("Recv. Wand Smoke Prefs"));
+
+      // Send the EEPROM preferences just returned by the wand.
+      // This data will combine with the pack's smoke settings.
+      attenuatorSerialSend(A_SEND_PREFERENCES_SMOKE);
+    break;
   }
 }
 
@@ -1139,7 +1159,7 @@ void doWandSync() {
   }
 
   // Begin the synchronization process which tells the wand the pack got the handshake.
-  sendDebug(F("Wand Sync Start"));
+  sendDebug(String(F("doWandSync() -> Sending A_SYNC_START c=")) + String(A_SYNC_START));
   wandSerialSend(A_SYNC_START, b_pack_post_finish ? 2 : 1);
 
   // Wand sync sound effect if not in demo light mode.
@@ -1221,6 +1241,7 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
     // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
     if(i_command != A_SYNC_WAND && i_command != A_HANDSHAKE && i_command != A_SYNCHRONIZED) {
       // This applies for any action other than those responsible for sync operations.
+      sendDebug(F("Wand Disconnected!"));
       return;
     }
   }
