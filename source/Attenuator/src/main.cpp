@@ -228,6 +228,11 @@ void PreferencesTask(void *parameter) {
     b_enable_buzzer = preferences.getBool("use_buzzer", true);
     b_enable_vibration = preferences.getBool("use_vibration", true);
     b_enable_bargraph = preferences.getBool("use_bargraph", true);
+    uint8_t storedSegments = preferences.getUChar("bargraph_segments", 28);
+    BARGRAPH_TYPE = (storedSegments == 30) ? SEGMENTS_30 : SEGMENTS_28;
+    i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
+    i_bargraph_steps = i_bargraph_elements / 2;
+    b_bargraph_inverted = preferences.getBool("bargraph_inverted", false);
     b_enable_device_leds = preferences.getBool("use_leds", true);
     b_overheat_feedback = preferences.getBool("use_overheat", true);
     b_firing_feedback = preferences.getBool("fire_feedback", false);

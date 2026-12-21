@@ -140,6 +140,8 @@ String getDeviceConfig() {
   jsonBody["buzzer"] = b_enable_buzzer;
   jsonBody["vibration"] = b_enable_vibration;
   jsonBody["bargraph"] = b_enable_bargraph;
+  jsonBody["numBargraphSegments"] = i_bargraph_elements;
+  jsonBody["bargraphInverted"] = b_bargraph_inverted;
   jsonBody["deviceLEDs"] = b_enable_device_leds;
   jsonBody["overheat"] = b_overheat_feedback;
   jsonBody["firing"] = b_firing_feedback;
@@ -1647,6 +1649,17 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       // Enable/disable bargraph display.
       b_enable_bargraph = jsonBody["bargraph"].as<bool>();
     }
+    if(jsonBody["numBargraphSegments"].is<uint8_t>()) {
+      // Set number of bargraph segments (28 or 30).
+      uint8_t newSegments = jsonBody["numBargraphSegments"].as<uint8_t>();
+      BARGRAPH_TYPE = (newSegments == 30) ? SEGMENTS_30 : SEGMENTS_28;
+      i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
+      i_bargraph_steps = i_bargraph_elements / 2;
+    }
+    if(jsonBody["bargraphInverted"].is<bool>()) {
+      // Set bargraph inversion.
+      b_bargraph_inverted = jsonBody["bargraphInverted"].as<bool>();
+    }
 
     if(jsonBody["deviceLEDs"].is<bool>()) {
       // Enable/disable device LEDs display.
@@ -1726,6 +1739,8 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       preferences.putBool("use_buzzer", b_enable_buzzer);
       preferences.putBool("use_vibration", b_enable_vibration);
       preferences.putBool("use_bargraph", b_enable_bargraph);
+      preferences.putUChar("bargraph_segments", i_bargraph_elements);
+      preferences.putBool("bargraph_inverted", b_bargraph_inverted);
       preferences.putBool("use_leds", b_enable_device_leds);
       preferences.putBool("use_overheat", b_overheat_feedback);
       preferences.putBool("fire_feedback", b_firing_feedback);

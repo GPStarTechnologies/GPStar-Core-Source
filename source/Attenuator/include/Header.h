@@ -103,7 +103,7 @@ bool b_blink_blank = false; // Denotes when upper/lower LEDs are mid-blink.
  */
 HT16K33 ht_bargraph;
 const uint8_t i_bargraph_delay = 12; // Base delay (ms) for bargraph refresh (this should be a value evenly divisible by 2, 3, or 4).
-const uint8_t i_bargraph_elements = 28; // Maximum elements for bargraph device; not likely to change but adjustable just in case.
+uint8_t i_bargraph_elements = 28; // Maximum elements for bargraph device; dynamically set based on BARGRAPH_TYPE.
 const uint8_t i_bargraph_levels = 5; // Reflects the count of POWER_LEVELS elements (the only dependency on other device behavior).
 uint8_t i_bargraph_sim_max = i_bargraph_elements; // Simulated maximum for patterns which may be dependent on other factors.
 uint8_t i_bargraph_steps = i_bargraph_elements / 2; // Steps for patterns (1/2 max) which are bilateral/mirrored.
@@ -119,16 +119,64 @@ uint8_t i_cyclotron_multiplier = 1;
 bool b_cyclotron_lid_on = true;
 
 /*
- * Barmeter 28 segment bargraph mapping: allows accessing elements sequentially (0-27)
- * If the pattern appears inverted from what is expected, flip by using the following:
- * TODO: Make this toggleable from the web UI rather than requiring a buildtime constant
+ * Bargraph segment type configuration.
+ * SEGMENTS_28 => Barmeter BL28Z-3005SA04Y
+ * SEGMENTS_30 => GPStar GPS-B-Y-30
  */
-//#define GPSTAR_INVERT_BARGRAPH
-#ifdef GPSTAR_INVERT_BARGRAPH
-  const uint8_t i_bargraph[28] PROGMEM = {54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
-#else
-  const uint8_t i_bargraph[28] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54};
-#endif
+enum BARGRAPH_TYPES : uint8_t {
+  SEGMENTS_28 = 0,
+  SEGMENTS_30 = 1
+};
+enum BARGRAPH_TYPES BARGRAPH_TYPE = SEGMENTS_28;
+
+// Bargraph inversion/orientation setting
+bool b_bargraph_inverted = false;  // false = normal, true = inverted
+
+/*
+ * Bargraph segment arrays - both normal and inverted orientations for each size.
+ *
+ * 28-segment: Barmeter BL28Z-3005SA04Y
+ *  5: full: 23 - 27  (5 segments)
+ *  4: 3/4: 17 - 22   (6 segments)
+ *  3: 1/2: 12 - 16   (5 segments)
+ *  2: 1/4: 5 - 11    (7 segments)
+ *  1: none: 0 - 4    (5 segments)
+ *
+ * 30-segment: GPStar GPS-B-Y-30
+ *  5: full: 24 - 29  (6 segments)
+ *  4: 3/4: 18 - 23   (6 segments)
+ *  3: 1/2: 12 - 17   (6 segments)
+ *  2: 1/4: 6 - 11    (6 segments)
+ *  1: none: 0 - 5    (6 segments)
+ */
+const uint8_t i_bargraph_28_normal[28] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54};
+const uint8_t i_bargraph_28_invert[28] PROGMEM = {54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
+const uint8_t i_bargraph_30_normal[30] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54, 7, 23};
+const uint8_t i_bargraph_30_invert[30] PROGMEM = {23, 7, 54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
+
+/*
+ * Helper function to access bargraph values based on segment type and inversion.
+ */
+inline uint8_t getBarGraphValue(uint8_t index) {
+  if (BARGRAPH_TYPE == SEGMENTS_30) {
+    if (index < 30) {
+      if (b_bargraph_inverted) {
+        return pgm_read_byte(&i_bargraph_30_invert[index]);
+      } else {
+        return pgm_read_byte(&i_bargraph_30_normal[index]);
+      }
+    }
+  } else {  // SEGMENTS_28
+    if (index < 28) {
+      if (b_bargraph_inverted) {
+        return pgm_read_byte(&i_bargraph_28_invert[index]);
+      } else {
+        return pgm_read_byte(&i_bargraph_28_normal[index]);
+      }
+    }
+  }
+  return 0;
+}
 
 /*
  * Wand Firing Settings

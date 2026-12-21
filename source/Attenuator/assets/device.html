@@ -104,6 +104,22 @@
           <span class="label">Illuminate Bargraph:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="numBargraphSegments">Bargraph Segments:</label>
+        <select id="numBargraphSegments" name="numBargraphSegments">
+          <option value="28">28 Segments</option>
+          <option value="30">30 Segments</option>
+        </select>
+      </div>
+      <div class="setting">
+        <label class="toggle-switchy" data-label="left">
+          <input id="bargraphInverted" name="bargraphInverted" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">Invert Bargraph:</span>
+        </label>
+      </div>
     </div>
 
     <h1>Haptics Options</h1>
@@ -255,6 +271,8 @@
               setToggle("buzzer", settings.buzzer);
               setToggle("vibration", settings.vibration);
               setToggle("bargraph", settings.bargraph);
+              setValue("numBargraphSegments", settings.numBargraphSegments || 28);
+              setToggle("bargraphInverted", settings.bargraphInverted);
               setToggle("deviceLEDs", settings.deviceLEDs);
               setToggle("overheat", settings.overheat);
               setToggle("firing", settings.firing);
@@ -313,6 +331,8 @@
           buzzer: getToggle("buzzer"),
           vibration: getToggle("vibration"),
           bargraph: getToggle("bargraph"),
+          numBargraphSegments: getInt("numBargraphSegments") || 28,
+          bargraphInverted: getToggle("bargraphInverted"),
           deviceLEDs: getToggle("deviceLEDs"),
           overheat: getToggle("overheat"),
           firing: getToggle("firing"),
