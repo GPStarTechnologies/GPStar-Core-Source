@@ -164,7 +164,7 @@ void AnimationTask(void *parameter) {
       bargraphUpdate(i_cyclotron_multiplier);
 
       // Update VU meter state machine and LED rendering
-      if(vuMeter && vuMeter->updateState()) {
+      if(vuMeter->updateState()) {
         vuMeter->draw();
       }
     } else {

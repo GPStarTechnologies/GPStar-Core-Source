@@ -23,9 +23,6 @@
 // Include the custom VUMeter class and its structs.
 #include "VUMeter.h"
 
-// Forward Declarations
-void bargraphClear();
-
 /*
  * Music Volume Unit (VU) Meter - Settings and State
  *
@@ -45,7 +42,6 @@ void bargraphClear();
  */
 constexpr uint8_t i_music_vu_attack_ms = 50;                // Attack time for LED envelope (rapid response)
 constexpr uint8_t i_music_vu_release_ms = 150;              // Release time for LED envelope (smooth fade)
-constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0 before returning to idle
 
 /*
  * Class that owns all VU Meter state and display for the Attenuator.
@@ -54,9 +50,9 @@ constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0
  */
 class AttenuatorVUMeter : public VUMeter {
   public:
-    // Returns true if VU display is currently active
-    bool isActive() const {
-      return b_music_vu_active;
+    // Music is playing, not paused, and the pack and wand are off.
+    bool isVUActive() const override {
+      return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && !b_wand_on;
     }
 
     // Returns the current raw VU level (0-255)
@@ -80,13 +76,12 @@ class AttenuatorVUMeter : public VUMeter {
     // d[2] = normalized position (0-255)
     void update(uint8_t i_vu, uint8_t i_zone = 0, uint8_t i_pos = 0);
 
-    // Updates VU meter state machine (decay detection, timeout, pack/wand power detection)
-    // Returns true if VU mode is currently active, false otherwise
+    // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
 
     // Updates the upper/lower LED colors based on current VU level with named colors
     void draw() {
-      if(!b_music_vu_active) {
+      if(!isVUActive()) {
         return; // Only update when VU display is active
       }
 
@@ -161,11 +156,8 @@ class AttenuatorVUMeter : public VUMeter {
   private:
     // VU State Variables
     uint8_t i_music_vu_level_smoothed = 0;                  // Envelope-smoothed VU level (0-255) for LED brightness
-    bool b_music_vu_active = false;                         // Currently displaying music VU
     bool b_music_vu_envelope_rising = false;                // true = attack phase, false = release phase
-    millisDelay ms_music_vu_timeout;                        // Timeout to exit VU mode if no new updates
     millisDelay ms_music_vu_envelope;                       // Timing for LED envelope attack/release
-    millisDelay ms_music_vu_decay;                          // Timer to detect when music has fully stopped
 };
 
 // Define the AttenuatorVUMeter pointer globally (initialized to nullptr).
@@ -174,85 +166,22 @@ AttenuatorVUMeter* vuMeter = nullptr;
 /*
  * AttenuatorVUMeter::update() - Updates VU meter with new data from the pack
  *
- * Receives raw VU level and starts/resets the inactivity timeout.
+ * Receives VU data while the display is active.
  */
 void AttenuatorVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
-  // On first activation, initialize the envelope timer
-  if(!b_music_vu_active) {
-    ms_music_vu_envelope.start(8); // Initialize envelope timer (8ms ~125Hz update rate)
+  if(!isVUActive()) {
+    return;
   }
-  
+
   setData(i_vu, i_zone, i_pos);
-  b_music_vu_active = true;
 }
 
 /*
  * AttenuatorVUMeter::updateState() - Updates VU meter state machine
  *
- * Handles VU mode activation/deactivation, decay detection, and timeout.
- * Call this every loop iteration to manage VU display lifecycle.
+ * Checks the current playback and device state.
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool AttenuatorVUMeter::updateState() {
-  if(!b_music_vu_active) {
-    return false; // VU not active
-  }
-
-  // If pack or wand powered on while VU was active, exit VU mode and return to idle pattern
-  if(b_pack_on || b_wand_on) {
-    b_music_vu_active = false;
-    vuData.vu = 0;
-    i_music_vu_level_smoothed = 0;
-    BARGRAPH_PATTERN = BG_POWER_RAMP;
-    bargraphClear();
-    
-    // Turn off VU LEDs
-    auto& mgr = LightingManager::getInstance();
-    mgr.setPixelColor(mgr.getMappedIndex(UPPER_LED), C_BLACK);
-    mgr.setPixelColor(mgr.getMappedIndex(LOWER_LED), C_BLACK);
-    
-    return false;
-  }
-
-  // Check if music has stopped (smoothed level decayed to zero)
-  if(i_music_vu_level_smoothed == 0) {
-    // VU level has decayed to 0 (music stopped or ended)
-    if(ms_music_vu_decay.remaining() == 0) {
-      // Start decay timer once smoothed level reaches 0
-      ms_music_vu_decay.start(i_music_vu_decay_timeout);
-    }
-    
-    if(ms_music_vu_decay.remaining() == 0 && vuData.vu == 0) {
-      // Decay timeout expired and no new VU data received, return to idle
-      b_music_vu_active = false;
-      BARGRAPH_PATTERN = BG_POWER_RAMP;
-      bargraphClear();
-      
-      // Turn off VU LEDs
-      auto& mgr = LightingManager::getInstance();
-      mgr.setPixelColor(mgr.getMappedIndex(UPPER_LED), C_BLACK);
-      mgr.setPixelColor(mgr.getMappedIndex(LOWER_LED), C_BLACK);
-      
-      return false;
-    }
-  } else if(ms_music_vu_timeout.remaining() == 0) {
-    // No VU update for timeout period, return to idle pattern
-    b_music_vu_active = false;
-    vuData.vu = 0;
-    i_music_vu_level_smoothed = 0;
-    BARGRAPH_PATTERN = BG_POWER_RAMP;
-    bargraphClear();
-    
-    // Turn off VU LEDs
-    auto& mgr = LightingManager::getInstance();
-    mgr.setPixelColor(mgr.getMappedIndex(UPPER_LED), C_BLACK);
-    mgr.setPixelColor(mgr.getMappedIndex(LOWER_LED), C_BLACK);
-    
-    return false;
-  } else {
-    // VU is active and level is non-zero, reset decay timer
-    ms_music_vu_decay.stop();
-  }
-
-  return true; // VU mode is active
+  return isVUActive();
 }

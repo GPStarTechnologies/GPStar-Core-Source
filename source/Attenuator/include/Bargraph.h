@@ -106,7 +106,7 @@ void bargraphMusicVU() {
   // (i_music_vu_level_smoothed) will drive brightness/color changes in sync with
   // bargraph motion.
   //
-  if(!b_bargraph_present) {
+  if(!b_bargraph_present || !vuMeter->isVUActive()) {
     return;
   }
 

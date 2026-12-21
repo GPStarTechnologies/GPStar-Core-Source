@@ -710,7 +710,7 @@ void mainLoop() {
 
       // Music VU bar meter display: Show bargraph as a bar meter
       // Update VU meter state machine and LED rendering
-      if(vuMeter && vuMeter->updateState()) {
+      if(vuMeter->updateState()) {
         vuMeter->draw();
       }
       else {

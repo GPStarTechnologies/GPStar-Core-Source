@@ -707,7 +707,7 @@ void handlePacket(uint8_t i_packet_type) {
              */
             
             // Check power state: Wand must be off AND action must NOT be firing/activating
-            if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS != ACTION_ACTIVATE && WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_OVERHEATING && vuMeter) {
+            if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS != ACTION_ACTIVATE && WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
               // Update VU meter with new data (also initializes envelope timer on first call)
               // d[0] = raw VU, d[1] = zone, d[2] = position
               vuMeter->update(recvData.d[0], recvData.d[1], recvData.d[2]);

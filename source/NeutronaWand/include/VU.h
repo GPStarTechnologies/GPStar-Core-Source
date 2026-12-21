@@ -43,7 +43,6 @@ void bargraphMusicVU();
  */
 constexpr uint8_t i_music_vu_attack_ms = 50;                // Attack time for LED envelope (rapid response)
 constexpr uint8_t i_music_vu_release_ms = 150;              // Release time for LED envelope (smooth fade)
-constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0 before returning to idle
 
 /*
  * Class that owns all VU Meter state and display for the Neutrona Wand.
@@ -52,9 +51,10 @@ constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0
  */
 class WandVUMeter : public VUMeter {
   public:
-    // Returns true if VU display is currently active
-    bool isActive() const {
-      return b_music_vu_active;
+    // Music is playing, not paused, and the pack and wand are off.
+    bool isVUActive() const override {
+      return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
+        && WAND_ACTION_STATUS != ACTION_ACTIVATE && WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_OVERHEATING;
     }
 
     // Returns the current raw VU level (0-255)
@@ -78,13 +78,12 @@ class WandVUMeter : public VUMeter {
     // d[2] = normalized position (0-255)
     void update(uint8_t i_vu, uint8_t i_zone = 0, uint8_t i_pos = 0);
 
-    // Updates VU meter state machine (decay detection, timeout, pack/wand power detection)
-    // Returns true if VU mode is currently active, false otherwise
+    // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
 
     // Updates the bargraph and barrel LEDs based on current VU level
     void draw() {
-      if(!b_music_vu_active) {
+      if(!isVUActive()) {
         return; // Only update when VU display is active
       }
 
@@ -116,11 +115,8 @@ class WandVUMeter : public VUMeter {
   private:
     // VU State Variables
     uint8_t i_music_vu_level_smoothed = 0;                  // Envelope-smoothed VU level (0-255) for LED brightness
-    bool b_music_vu_active = false;                         // Currently displaying music VU
     bool b_music_vu_envelope_rising = false;                // true = attack phase, false = release phase
-    millisDelay ms_music_vu_timeout;                        // Timeout to exit VU mode if no new updates
     millisDelay ms_music_vu_envelope;                       // Timing for LED envelope attack/release
-    millisDelay ms_music_vu_decay;                          // Timer to detect when music has fully stopped
 };
 
 // Define the WandVUMeter pointer globally (initialized to nullptr).
@@ -135,91 +131,19 @@ WandVUMeter* vuMeter = nullptr;
  * d[2] = normalized position (0-255)
  */
 void WandVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
-  // On first activation, initialize the envelope timer
-  if(!b_music_vu_active) {
-    ms_music_vu_envelope.start(8); // Initialize envelope timer (8ms ~125Hz update rate)
+  if(!isVUActive()) {
+    return;
   }
-  
+
   setData(i_vu, i_zone, i_pos);
-  b_music_vu_active = true;
 }
 
 /*
  * WandVUMeter::updateState() - Updates VU meter state machine
  *
- * Handles VU mode activation/deactivation, decay detection, and timeout.
- * Call this every loop iteration to manage VU display lifecycle.
+ * Checks the current playback and device state.
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool WandVUMeter::updateState() {
-  if(!b_music_vu_active) {
-    return false; // VU not active
-  }
-
-  // If pack powered on OR wand activated while VU was active, exit VU mode
-  if(b_pack_on || (WAND_ACTION_STATUS == ACTION_FIRING || WAND_ACTION_STATUS == ACTION_OVERHEATING)) {
-    b_music_vu_active = false;
-    vuData.vu = 0;
-    i_music_vu_level_smoothed = 0;
-    
-    // Clear bargraph for clean transition
-    if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-      ht_bargraph.clearAll();
-    }
-    else {
-      // Clear 5-LED bargraph
-      for(uint8_t i = 0; i < 5; i++) {
-        digitalWriteFast(bargraphLookupTable(i), HIGH);
-      }
-    }
-    
-    return false;
-  }
-
-  // Check if music has stopped (smoothed level decayed to zero)
-  if(i_music_vu_level_smoothed == 0 && vuData.vu == 0) {
-    // VU level has decayed to 0 (music stopped), wait a moment before exiting
-    if(ms_music_vu_decay.remaining() == 0) {
-      ms_music_vu_decay.start(i_music_vu_decay_timeout);
-    }
-    
-    if(ms_music_vu_decay.remaining() == 0 && ms_music_vu_timeout.remaining() > 0) {
-      // Decay timeout expired and VU still at 0, exit VU mode
-      b_music_vu_active = false;
-      
-      // Clear bargraph
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ht_bargraph.clearAll();
-      }
-      else {
-        for(uint8_t i = 0; i < 5; i++) {
-          digitalWriteFast(bargraphLookupTable(i), HIGH);
-        }
-      }
-      
-      return false;
-    }
-  } else if(ms_music_vu_timeout.remaining() == 0) {
-    // No VU update for timeout period, exit VU mode
-    b_music_vu_active = false;
-    vuData.vu = 0;
-    i_music_vu_level_smoothed = 0;
-    
-    // Clear bargraph
-    if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-      ht_bargraph.clearAll();
-    }
-    else {
-      for(uint8_t i = 0; i < 5; i++) {
-        digitalWriteFast(bargraphLookupTable(i), HIGH);
-      }
-    }
-    
-    return false;
-  } else {
-    // Reset decay timer since VU is non-zero
-    ms_music_vu_decay.stop();
-  }
-
-  return true; // VU mode is active
+  return isVUActive();
 }
