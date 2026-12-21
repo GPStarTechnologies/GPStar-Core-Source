@@ -697,7 +697,23 @@ void handlePacket(uint8_t i_packet_type) {
         switch(recvData.c) {
         #ifdef ESP32
           case A_MUSIC_VU:
-            // Forward VU data to web clients only.
+            /*
+             * Music VU bar meter data from ProtonPack.
+             * Only activate display when: wand OFF, action is IDLE or OFF (not ACTIVATE/FIRING).
+             * This prevents interference with firing/overheat/venting animations.
+             * d[0] = raw VU (0-255)
+             * d[1] = frequency zone (0-5) [not used currently]
+             * d[2] = normalized position (0-255)
+             */
+            
+            // Check power state: Wand must be off AND action must NOT be firing/activating
+            if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS != ACTION_ACTIVATE && WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_OVERHEATING && vuMeter) {
+              // Update VU meter with new data (also initializes envelope timer on first call)
+              // d[0] = raw VU, d[1] = zone, d[2] = position
+              vuMeter->update(recvData.d[0], recvData.d[1], recvData.d[2]);
+            }
+            
+            // Always forward VU data to web clients for UI display
             sendMusicVU(recvData.d[0], recvData.d[1], recvData.d[2]);
           break;
         #endif

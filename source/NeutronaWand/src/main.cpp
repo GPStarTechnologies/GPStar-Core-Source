@@ -129,6 +129,7 @@ extern WandSyncData wandSyncData;
 #include "MusicSounds.h"
 #include "Header.h"
 #include "Audio.h"
+#include "VU.h"
 #ifdef ESP32
   #include "Motion.h"
   #include "PreferencesESP.h"
@@ -250,6 +251,9 @@ void setup() {
 
   // Setup the audio device for this controller.
   setupAudioDevice();
+
+  // Initialize the VU Meter for music visualization
+  vuMeter = new VUMeter();
 
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.
@@ -704,9 +708,16 @@ void mainLoop() {
         ms_white_light.repeat();
       }
 
-      // This is going to cause the bargraph to ramp down.
-      if(ms_bargraph.justFinished()) {
-        bargraphRamp();
+      // Music VU bar meter display: Show bargraph as a bar meter
+      // Update VU meter state machine and LED rendering
+      if(vuMeter && vuMeter->updateState()) {
+        vuMeter->draw();
+      }
+      else {
+        // Normal bargraph animation when not in VU mode
+        if(ms_bargraph.justFinished()) {
+          bargraphRamp();
+        }
       }
 
       wandBarrelHeatUp();

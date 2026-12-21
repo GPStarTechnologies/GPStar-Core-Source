@@ -1,10 +1,11 @@
 {
-  "name": "Sounds",
+  "name": "Audio",
   "version": "1.0.0",
-  "description": "Common library for system and effect sound enums for GPStar projects.",
+  "description": "Common library for audio management and sound effect enums for GPStar projects.",
   "keywords": [
     "enumerations",
     "structs",
+    "audio",
     "sounds",
     "effects",
     "gpstar"

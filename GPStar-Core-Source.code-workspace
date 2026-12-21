@@ -13,6 +13,10 @@
 			"path": "scripts"
 		},
 		{
+			"name": "SharedLib-Audio",
+			"path": "source/SharedLib/Audio"
+		},
+		{
 			"name": "SharedLib-Communication",
 			"path": "source/SharedLib/Communication"
 		},
@@ -35,10 +39,6 @@
 		{
 			"name": "SharedLib-ShuffleMusic",
 			"path": "source/SharedLib/ShuffleMusic"
-		},
-		{
-			"name": "SharedLib-Sounds",
-			"path": "source/SharedLib/Sounds"
 		},
 		{
 			"name": "SharedLib-WebAssets",

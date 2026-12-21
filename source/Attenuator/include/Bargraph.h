@@ -32,29 +32,6 @@
  * the pattern itself (though in some cases this is unavoidable or distinctly necessary).
  */
 
-/*
- * Bargraph Patterns and States
- *
- * Patterns
- * - Ramp Up: Turns on all elements, from bottom to top
- * - Ramp Down: Starts full and turns off top to bottom
- * - Outer-Inner: Moves a pair of single elements starting from the top/bottom to middle then back outward again
- * - Inner Pulse: Pulses elements from the middle of the bargraph outward to the top/bottom and back inward again
- * - Power Ramp: Uses the power level to ramp up/down to an equivalent position on the display (as levels 1-5)
- *               The initial pattern name will trigger transition to special ramp-up or ramp-down patterns
- *
- * States
- * - Off: Denotes bargraph is not in use and should not be animated
- * - On: Denotes bargraph may be mid-pattern, but state is unknown
- * - Empty: Denotes bargraph was last seen as completely empty (dark)
- * - Mid: Denotes bargraph pattern reached the middle of the display
- * - Full: Denotes bargraph was last seen as completely full (lit)
- */
-enum BARGRAPH_PATTERNS { BG_RAMP_UP, BG_RAMP_DOWN, BG_OUTER_INNER, BG_INNER_PULSE, BG_POWER_RAMP, BG_POWER_DOWN, BG_POWER_UP };
-enum BARGRAPH_PATTERNS BARGRAPH_PATTERN;
-enum BARGRAPH_STATES { BG_OFF, BG_ON, BG_EMPTY, BG_MID, BG_FULL };
-enum BARGRAPH_STATES BARGRAPH_STATE;
-
 /***** Helper Functions *****/
 
 void bargraphSetElement(int8_t i_element, bool b_power) {
@@ -117,6 +94,48 @@ void bargraphOff() {
   bargraphClear(); // Only clears elements, marks as empty.
   bargraphReset(); // Only clears timers, resets variables.
   BARGRAPH_STATE = BG_OFF;
+}
+
+void bargraphMusicVU() {
+  // Display music VU intensity as a vertical bar meter (bottom to top).
+  // Maps normalized audio level (0-255) to bargraph segments (0-elements).
+  // 
+  // NOTE: Future enhancement - Attack/Release timing (i_music_vu_attack, i_music_vu_release)
+  // will be added to smooth envelope changes for synchronized LED animations on other
+  // device components (top LED, power cell LEDs, etc.). The smoothed VU value
+  // (i_music_vu_level_smoothed) will drive brightness/color changes in sync with
+  // bargraph motion.
+  //
+  if(!b_bargraph_present) {
+    return;
+  }
+
+  // Map VU level (0-255) to segment count (0 to i_bargraph_elements)
+  uint8_t i_target_level = (vuMeter->getLevel() * i_bargraph_elements) / 256;
+  if(i_target_level > i_bargraph_elements) {
+    i_target_level = i_bargraph_elements;
+  }
+
+  // Update only on timer expiration to avoid excessive updates
+  if(ms_bargraph.remaining() == 0) {
+    static uint8_t i_last_level = 0;
+
+    if(i_target_level != i_last_level) {
+      // Clear segments from previous level up to max
+      for(uint8_t i = i_last_level; i < i_bargraph_elements; i++) {
+        bargraphSetElement(i, false);
+      }
+
+      // Light segments from 0 to target level
+      for(uint8_t i = 0; i < i_target_level; i++) {
+        bargraphSetElement(i, true);
+      }
+
+      i_last_level = i_target_level;
+    }
+
+    ms_bargraph.start(i_bargraph_delay);
+  }
 }
 
 /***** Core Setup - Declared after helper functions *****/
@@ -186,6 +205,10 @@ void bargraphUpdate(uint8_t i_delay_divisor) {
   // Adjust the delay based on the number of total elements to be illuminated.
   // Primarily affects BG_POWER_RAMP at levels 1-4 to slow the ramp animation.
   i_current_delay = i_current_delay + (i_bargraph_elements - i_bargraph_sim_max);
+
+  // Declare variables used by multiple case statements
+  uint8_t i_element_max = i_bargraph_elements - 1;
+  uint8_t i_step_mid = i_bargraph_steps - 1;
 
   // If bargraph is not in an OFF state and timer is off/finished, perform an update of element(s).
   if(BARGRAPH_STATE != BG_OFF && ms_bargraph.remaining() == 0) {
@@ -313,9 +336,6 @@ void bargraphUpdate(uint8_t i_delay_divisor) {
           }
         }
 
-        uint8_t i_element_max = i_bargraph_elements - 1;
-        uint8_t i_step_mid = i_bargraph_steps - 1;
-
         // Set special values when at either end of the bargraph.
         if(i_bargraph_step == 0) {
           // Denote that the bargraph is now empty, meaning it likely has not yet begun or just completed.
@@ -378,6 +398,10 @@ void bargraphUpdate(uint8_t i_delay_divisor) {
 
         // Reset timer for next iteration, with slight delay as the steps increase.
         ms_bargraph.start(i_current_delay + i_bargraph_step);
+      break;
+
+      case BG_MUSIC_VU:
+        bargraphMusicVU();
       break;
     }
   }

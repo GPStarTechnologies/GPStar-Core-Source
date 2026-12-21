@@ -2704,3 +2704,98 @@ void bargraphYearModeUpdate() {
   // Set the bargraph speed.
   resetBargraphSpeed();
 }
+
+/*
+ * Music VU Bar Meter Display Functions (Phase 2)
+ * 
+ * These functions map normalized VU levels (0-255) to bargraph segments/LEDs.
+ * They respect the bargraph inversion setting and work with both Hasbro 5-LED
+ * and HT16K33 segment modes (28/30).
+ */
+
+void bargraphMusicVU5LED() {
+  /*
+   * For 5-LED (Hasbro) bargraph mode.
+   * Maps normalized VU (0-255) to 5 discrete levels (0-5 LEDs on).
+   * Level 1-5: Light up LED 1 through LED 5 sequentially.
+   */
+  
+  // Calculate which LED level to display (0-5)
+  // 0-51: 0 LEDs
+  // 52-102: 1 LED
+  // 103-153: 2 LEDs
+  // 154-204: 3 LEDs
+  // 205-255: 4-5 LEDs
+  uint8_t i_target_level = (vuMeter->getLevel() + 25) / 51; // Round to nearest 5th
+  if(i_target_level > 5) {
+    i_target_level = 5;
+  }
+
+  // Control each LED based on target level
+  for(uint8_t i = 1; i <= 5; i++) {
+    if(i <= i_target_level) {
+      // Light this LED (active low, so write LOW)
+      digitalWriteFast(bargraphLookupTable(i - 1), LOW);
+    }
+    else {
+      // Turn off this LED (active high, so write HIGH)
+      digitalWriteFast(bargraphLookupTable(i - 1), HIGH);
+    }
+  }
+}
+
+void bargraphMusicVU28_30() {
+  /*
+   * For 28 or 30 segment (HT16K33) bargraph modes.
+   * Maps normalized VU (0-255) to full segment count with proportional fill.
+   * Segments light from bottom to top, respecting inversion setting.
+   */
+  
+  uint8_t i_num_segments = (BARGRAPH_TYPE == SEGMENTS_30) ? 30 : 28;
+  
+  // Map VU level (0-255) to segment count
+  uint8_t i_target_level = (vuMeter->getLevel() * i_num_segments) / 256;
+  if(i_target_level > i_num_segments) {
+    i_target_level = i_num_segments;
+  }
+
+  // Clear all segments, then light up to target level
+  if(ms_bargraph.remaining() == 0) {
+    static uint8_t i_last_level = 0;
+
+    if(i_target_level != i_last_level) {
+      // Clear segments from i_last_level down to i_target_level (descending)
+      for(uint8_t i = i_last_level; i < i_num_segments; i++) {
+        ht_bargraph.clearLedNow(bargraphLookupTable(i));
+      }
+
+      // Light up segments from 0 to i_target_level (ascending)
+      for(uint8_t i = 0; i < i_target_level; i++) {
+        ht_bargraph.setLedNow(bargraphLookupTable(i));
+      }
+
+      i_last_level = i_target_level;
+    }
+    
+    // Reset timer for next check
+    ms_bargraph.start(50);
+  }
+}
+
+void bargraphMusicVU() {
+  /*
+   * Main Music VU display handler.
+   * Routes to appropriate function based on bargraph type.
+   * Also manages mode restoration when exiting VU display.
+   */
+  
+  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
+    // HT16K33 segment bargraph (28 or 30 LEDs)
+    bargraphMusicVU28_30();
+  }
+  else {
+    // Hasbro 5-LED bargraph (ATmega only)
+    bargraphMusicVU5LED();
+  }
+}
+

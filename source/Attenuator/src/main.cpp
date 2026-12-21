@@ -85,6 +85,7 @@ extern AttenuatorSyncData attenuatorSyncData;
 #include "LightConfig.h"
 #include "Configuration.h"
 #include "Header.h"
+#include "VU.h"
 #include "Bargraph.h"
 #include "Serial.h"
 #include "Wireless.h"
@@ -161,6 +162,11 @@ void AnimationTask(void *parameter) {
     if(b_enable_bargraph) {
       // When enabled, update the bargraph display.
       bargraphUpdate(i_cyclotron_multiplier);
+
+      // Update VU meter state machine and LED rendering
+      if(vuMeter && vuMeter->updateState()) {
+        vuMeter->draw();
+      }
     } else {
       // When disabled, ensure the bargraph is turned off.
       bargraphOff();
@@ -494,6 +500,9 @@ void setup() {
   // Setup the bargraph after a brief delay.
   delay(10);
   setupBargraph();
+
+  // Initialize the VU Meter for music visualization
+  vuMeter = new VUMeter();
 
   // Feedback devices (piezo buzzer and vibration motor)
   pinMode(BUZZER_PIN, OUTPUT);
