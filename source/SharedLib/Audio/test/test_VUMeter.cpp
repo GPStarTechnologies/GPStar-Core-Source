@@ -22,6 +22,10 @@ TEST_F(VUMeterFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }
 
+TEST_F(VUMeterFixture, IsInactiveByDefault) {
+  EXPECT_FALSE(vuMeter.isVUActive());
+}
+
 TEST_F(VUMeterFixture, InitializesRangeAndDecibels) {
   vuMeter.update(0, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().db, -48.0f);

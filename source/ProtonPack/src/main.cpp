@@ -674,6 +674,17 @@ void loop() {
   // Update the available audio device.
   updateAudio();
 
+#ifdef ESP32
+  // Obtain the latest VU data from music, if playing and available.
+  if(vuMeter->pollMusicVU()) {
+    sendMusicVU(); // Emit an event for changed VU data.
+
+    // Mirror the same change to the Attenuator and Wand.
+    attenuatorSerialSend(A_MUSIC_VU);
+    wandSerialSend(A_MUSIC_VU);
+  }
+#endif
+
   // Check for any new serial commands were received from the Neutrona Wand.
   checkWand();
 

@@ -49,6 +49,11 @@ class VUMeter {
   public:
     VUMeter();
 
+    // Returns whether the device's VU display should be active; made virtual to allow override by-device.
+    virtual bool isVUActive() const {
+      return false;
+    }
+
     // Read-only access to the latest VU state, for the web UI and animations.
     const VUData& getData() const {
       return vuData;

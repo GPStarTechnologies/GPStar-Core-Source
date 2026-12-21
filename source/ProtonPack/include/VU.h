@@ -29,7 +29,7 @@ uint8_t cyclotronLookupTable(uint8_t index);
 /*
  * VU Meter - Settings and State
  *
- * NOTE: Relies on getMusicVU() from Audio.h to return the latest value from the GPStar Audio device.
+ * NOTE: Relies on audio.getVU() from a GPStar Audio device to return the latest value from the GPStar Audio device.
  */
 constexpr uint8_t i_vu_brightness_floor = 50; // Brightness percentage of the lit LEDs at the softest level. Rises to 100% at the loudest.
 constexpr uint16_t i_vu_attack_ms = 10; // Time in milliseconds for the VU level to step up by one LED. Lower is faster.
@@ -42,6 +42,18 @@ constexpr bool b_vu_cyc_reverse = true; // Outer Cyclotron lid bars fill from th
  */
 class PackVUMeter : public VUMeter {
   public:
+    // Override with pack-specific variables and state checks.
+    bool isVUActive() const override {
+      // Music is playing (and not paused), and pack is powered off (and not ramping down).
+      return (b_playing_music && !b_music_paused) && (PACK_STATE == MODE_OFF && !b_ramp_down);
+    }
+
+    // Obtains the latest VU data from the audio library's serial buffer and updates properties accordingly.
+    uint8_t getMusicVU();
+
+    // Checks if new VU data should result in a change or propagation of data.
+    bool pollMusicVU();
+
     // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
     void update(uint8_t i_vu);
 
@@ -87,6 +99,38 @@ PackVUMeter* vuMeter = nullptr;
  * Define all PackVUMeter class methods below, using the definition above as merely an interface.
  */
 
+// Obtain the latest VU data from the audio buffer (currently only supported on ESP32).
+uint8_t PackVUMeter::getMusicVU() {
+  if(!isVUActive()) {
+    return 0;
+  }
+
+  if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
+  #ifdef ESP32
+    return audio.getVu(); // Get the latest music VU level.
+  #else
+    return 0; // Always returns 0 for ATMega.
+  #endif
+  }
+  else {
+    return 0; // Reset when track stops or VU is not available.
+  }
+}
+
+bool PackVUMeter::pollMusicVU() {
+  if(!isVUActive()) {
+    return false;
+  }
+
+  uint8_t i_vu = getMusicVU();
+  if(i_vu == vuData.vu) {
+    return false;
+  }
+
+  update(i_vu);
+  return true;
+}
+
 // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
 void PackVUMeter::update(uint8_t i_vu) {
   VUMeter::update(i_vu, millis());
@@ -95,6 +139,8 @@ void PackVUMeter::update(uint8_t i_vu) {
   auto litLeds = [this](uint8_t i_total) -> uint8_t {
     return (i_total > 0) ? 1 + (uint8_t)roundf(vuData.position * (i_total - 1)) : 0;
   };
+
+  // VU state has a non-zero LED count, get the correct count by configured device total.
   vuData.pcell = litLeds(i_powercell_num_leds);
   vuData.cycLid = litLeds(i_cyclotron_num_leds);
   vuData.cycCake = litLeds(i_inner_cyclotron_cake_num_leds);
@@ -144,12 +190,10 @@ void PackVUMeter::drawPowercell() {
   return; // VU is only supported on ESP32.
 #endif
 
-  // Returns without touching the LEDs when not OFF or while ramping down, so powercellLoop() keeps control.
-  if(PACK_STATE != MODE_OFF || b_ramp_down) {
+  if(!isVUActive()) {
     return;
   }
 
-  bool b_vu_active = (PACK_STATE == MODE_OFF && b_playing_music && !b_music_paused);
   auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   uint8_t i_brightness = getBrightness(i_powercell_brightness);
   uint32_t ms_now = millis();
@@ -158,11 +202,7 @@ void PackVUMeter::drawPowercell() {
 
   // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
   // A time of 0 means no easing, so the level jumps straight to the target.
-  if(!b_vu_active) {
-    f_vu_display_leds = 0.0f; // Blank right away when not playing.
-    vuData.ms_last_update = 0; // The next reading starts a fresh running range.
-  }
-  else if(f_vu_display_leds < vuData.pcell) {
+  if(f_vu_display_leds < vuData.pcell) {
     f_vu_display_leds = (i_vu_attack_ms == 0) ? (float)vuData.pcell : min((float)vuData.pcell, f_vu_display_leds + f_elapsed / i_vu_attack_ms);
   }
   else {
@@ -213,27 +253,17 @@ void PackVUMeter::drawCyclotron() {
   return; // VU is only supported on ESP32.
 #endif
 
-  // Returns without touching the LEDs when not OFF or while ramping down, so cyclotronControl() keeps control.
-  if(PACK_STATE != MODE_OFF || b_ramp_down || i_cyclotron_num_leds == 0) {
+  if(!isVUActive() || i_cyclotron_num_leds == 0) {
     return;
   }
 
-  bool b_vu_active = (b_playing_music && !b_music_paused);
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cyc_last_draw);
   ms_vu_cyc_last_draw = ms_now;
 
-  // Nothing to clear when the lid is already blank and not playing, so the lid is left alone for its own fade-out.
-  if(!b_vu_active && f_vu_display_cyc == 0.0f) {
-    return;
-  }
-
   // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
   // A time of 0 means no easing, so the level jumps straight to the target.
-  if(!b_vu_active) {
-    f_vu_display_cyc = 0.0f; // Blank right away when not playing.
-  }
-  else if(f_vu_display_cyc < vuData.cycLid) {
+  if(f_vu_display_cyc < vuData.cycLid) {
     f_vu_display_cyc = (i_vu_attack_ms == 0) ? (float)vuData.cycLid : min((float)vuData.cycLid, f_vu_display_cyc + f_elapsed / i_vu_attack_ms);
   }
   else {
@@ -315,27 +345,17 @@ void PackVUMeter::drawInnerCake() {
   return; // VU is only supported on ESP32.
 #endif
 
-  // Returns without touching the LEDs when not OFF or while ramping down, so cyclotronControl() keeps control.
-  if(PACK_STATE != MODE_OFF || b_ramp_down || i_inner_cyclotron_cake_num_leds == 0) {
+  if(!isVUActive() || i_inner_cyclotron_cake_num_leds == 0) {
     return;
   }
 
-  bool b_vu_active = (b_playing_music && !b_music_paused);
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cake_last_draw);
   ms_vu_cake_last_draw = ms_now;
 
-  // Nothing to clear when the cake is already blank and not playing, so the cake is left alone for its own fade-out.
-  if(!b_vu_active && f_vu_display_cake == 0.0f) {
-    return;
-  }
-
   // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
   // A time of 0 means no easing, so the level jumps straight to the target.
-  if(!b_vu_active) {
-    f_vu_display_cake = 0.0f; // Blank right away when not playing.
-  }
-  else if(f_vu_display_cake < vuData.cycCake) {
+  if(f_vu_display_cake < vuData.cycCake) {
     f_vu_display_cake = (i_vu_attack_ms == 0) ? (float)vuData.cycCake : min((float)vuData.cycCake, f_vu_display_cake + f_elapsed / i_vu_attack_ms);
   }
   else {

@@ -1554,21 +1554,6 @@ bool setupAudioDevice() {
   }
 }
 
-// Obtain the latest VU data from the audio buffer (currently only supported on ESP32).
-uint8_t getMusicVU() {
-  if(b_playing_music && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
-  #ifdef ESP32
-    // Get the latest music VU level when music is playing.
-    return audio.getVu();
-  #else
-    return 0; // Always returns 0 for ATMega.
-  #endif
-  }
-  else {
-    return 0; // Reset when track stops or VU is not available.
-  }
-}
-
 bool checkTrackTitle() {
   // Only look for a title while music is playing on firmware v112+ and a request is awaiting its reply.
   if(!b_playing_music || i_audio_version < 112) {
@@ -1607,8 +1592,6 @@ void updateAudio() {
 
     case AUDIO_GPSTAR_ADV:
       audio.update();
-
-      getMusicVU(); // Check for latest VU level from music (if playing).
     break;
 
     case AUDIO_NONE:

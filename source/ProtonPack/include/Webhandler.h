@@ -671,37 +671,26 @@ void startWebServer() {
 
 // Send a debug event to connected clients via Server-Sent Events (SSE).
 void sendDebugEvent(const char* message) {
-  events.send(message, "debug", millis());
+  if(b_httpd_started) {
+    events.send(message, "debug", millis());
+  }
 }
 
 // Send a VU level event to connected clients via Server-Sent Events (SSE).
-// Occurs on every web loop to ensure the latest VU data is sent on change.
 void sendMusicVU() {
-  uint8_t i_vu = getMusicVU();
-
-  // Only send when the raw VU level changes while music is playing.
-  if(i_vu == vuMeter->getData().vu) {
-    return; // Skip update when VU data has not actually changed.
+  if(b_httpd_started) {
+    const VUData& vuData = vuMeter->getData();
+    JsonDocument jsonVU;
+    jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
+    jsonVU["pos"] = roundf(vuData.position * 1000.0f) / 1000.0f; // Position within the running peak/floor range, including kick (0.0-1.0).
+    jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-5).
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
   }
-
-  // Update the single VU state with raw and calculated values.
-  vuMeter->update(i_vu);
-
-  // Build a JSON payload to hold the data for easy parsing later.
-  const VUData& vuData = vuMeter->getData();
-  JsonDocument jsonVU;
-  jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
-  jsonVU["pos"] = roundf(vuData.position * 1000.0f) / 1000.0f; // Position within the running peak/floor range, including kick (0.0-1.0).
-  jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-5).
-  String vuPayload;
-  serializeJson(jsonVU, vuPayload);
-  events.send(vuPayload.c_str(), "vu", millis());
-
-  // Mirror the same change to the Attenuator and Wand.
-  attenuatorSerialSend(A_MUSIC_VU);
-  wandSerialSend(A_MUSIC_VU);
 }
 
+// Send a motion event to connected clients via Server-Sent Events (SSE).
 void sendWandTelemetry() {
   if(b_httpd_started) {
     JsonDocument jsonTelemetry;
@@ -762,8 +751,6 @@ void webLoops() {
       // Restart timer for next check.
       ms_otacheck.start(i_otaCheck);
     }
-
-    sendMusicVU();
   }
 }
 
