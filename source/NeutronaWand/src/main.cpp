@@ -135,6 +135,7 @@ extern WandSyncData wandSyncData;
 #else
   #include "PreferencesATMega.h"
 #endif
+#include "Bargraph.h"
 #include "System.h"
 #include "Actions.h"
 #include "Command.h"
