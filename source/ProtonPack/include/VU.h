@@ -19,6 +19,9 @@
 
 #pragma once
 
+// Include the custom VUMeter class and its structs.
+#include "VUMeter.h"
+
 // Defined in System.h, which is included after this file.
 inline uint8_t getBrightness(uint8_t i_percent);
 uint8_t cyclotronLookupTable(uint8_t index);
@@ -28,46 +31,17 @@ uint8_t cyclotronLookupTable(uint8_t index);
  *
  * NOTE: Relies on getMusicVU() from Audio.h to return the latest value from the GPStar Audio device.
  */
-constexpr float f_vu_full_scale = 100.0f; // Full-scale raw VU value reported by the audio board. This value maps to 0 dB (top of the bar).
-constexpr float f_db_floor = -48.0f; // Lowest dB level shown on the bar. Anything quieter than this sits at the bottom.
-constexpr float f_peak_decay_per_sec = 1.5f; // Raw counts per second the running peak falls back toward the current level.
-constexpr float f_floor_recover_per_sec = 0.5f; // Raw counts per second the running floor rises back toward the current level.
-constexpr float f_min_span = 10.0f; // Minimum raw counts between the running peak and floor, so quiet passages don't stretch to the full bar.
-constexpr float f_kick_threshold = 8.0f; // Raw count rise from one reading to the next that triggers a kick.
-constexpr float f_kick_boost = 0.3f; // Position boost added when a kick triggers, from 0.0 to 1.0.
-constexpr float f_kick_decay_per_sec = 2.0f; // Position boost lost per second after a kick.
 constexpr uint8_t i_vu_brightness_floor = 50; // Brightness percentage of the lit LEDs at the softest level. Rises to 100% at the loudest.
 constexpr uint16_t i_vu_attack_ms = 10; // Time in milliseconds for the VU level to step up by one LED. Lower is faster.
 constexpr uint16_t i_vu_release_ms = 20; // Time in milliseconds for the VU level to step down by one LED. Lower is faster.
 constexpr bool b_vu_cyc_reverse = true; // Outer Cyclotron lid bars fill from the bottom up when true, and from the top down when false.
 
-// Defines the common struct for VU data, which can be used by other includes throughout the code.
-struct VUData {
-  uint8_t vu = 0;              // Current raw VU value from the sound card.
-  uint8_t prev_vu = 0;         // Previous raw VU value, used to send only on change.
-  float db = 0.0f;             // Approximate dB level relative to full scale.
-  uint8_t zone = 0;            // Colour zone from 0 (softest) to 5 (loudest).
-  uint8_t pcell = 0;           // Count of Power Cell LEDs to illuminate.
-  uint8_t cycLid = 0;          // Count of outer Cyclotron LEDs to illuminate.
-  uint8_t cycCake = 0;         // Count of inner Cyclotron LEDs to illuminate.
-  float peak = 0.0f;           // Running peak raw VU value. Jumps up at once and decays slowly.
-  float floor = 0.0f;          // Running floor raw VU value. Drops at once and recovers slowly.
-  float kick = 0.0f;           // Temporary position boost after a sudden rise. Decays over time.
-  float position = 0.0f;       // Normalized level from 0.0 to 1.0 within the running range, including any kick.
-  uint32_t ms_last_update = 0; // Time of the last reading, used to scale decay and recovery. 0 means no reading since playback started.
-};
-
 /*
  * Class that owns all VU Meter state and drawing for the Power Cell and Cyclotron.
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
-class VUMeter {
+class PackVUMeter : public VUMeter {
   public:
-    // Read-only access to the latest VU state, for the web UI and animations.
-    const VUData& getData() const {
-      return vuData;
-    }
-
     // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
     void update(uint8_t i_vu);
 
@@ -85,7 +59,6 @@ class VUMeter {
     void drawInnerCake();
 
   private:
-    VUData vuData; // Single VU State.
     float f_vu_led_level[MAX_POWERCELL_LED_COUNT] = { 0 }; // Current brightness of each Power Cell LED while fading, from 0.0 to 1.0.
     uint32_t ms_vu_last_draw = 0; // Timestamp of the last Power Cell VU draw, used to step the displayed level.
     float f_vu_display_leds = 0.0f; // Displayed Power Cell VU level in LEDs, rising and falling toward vuData.pcell.
@@ -107,58 +80,16 @@ class VUMeter {
     static uint8_t vuBrightness(uint8_t i_base, uint8_t i_zone);
 };
 
-// Define the VUMeter pointer globally (initialized to nullptr).
-VUMeter* vuMeter = nullptr;
+// Define the PackVUMeter pointer globally (initialized to nullptr).
+PackVUMeter* vuMeter = nullptr;
 
 /**
- * Define all VUMeter class methods below, using the definition above as merely an interface.
+ * Define all PackVUMeter class methods below, using the definition above as merely an interface.
  */
 
 // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
-void VUMeter::update(uint8_t i_vu) {
-  uint32_t ms_now = millis();
-  bool b_first = (vuData.ms_last_update == 0); // First reading since playback started, so the range starts at this value.
-  float f_elapsed_sec = b_first ? 0.0f : (ms_now - vuData.ms_last_update) / 1000.0f;
-  vuData.ms_last_update = ms_now;
-
-  vuData.prev_vu = vuData.vu; // Keep the previous value before storing the new one.
-  vuData.vu = i_vu;
-
-  // Level in dB relative to full scale. Not clamped here; the bar position below is clamped to the floor.
-  // A VU of 0 has no defined dB value, so it is stored as the floor.
-  vuData.db = (i_vu > 0) ? 20.0f * log10f(i_vu / f_vu_full_scale) : f_db_floor;
-
-  // Running peak: jumps up to any higher reading, otherwise decays toward the current reading.
-  if(b_first || i_vu > vuData.peak) {
-    vuData.peak = i_vu;
-  }
-  else {
-    vuData.peak = max((float)i_vu, vuData.peak - f_peak_decay_per_sec * f_elapsed_sec);
-  }
-
-  // Running floor: drops to any lower reading, otherwise recovers toward the current reading.
-  if(b_first || i_vu < vuData.floor) {
-    vuData.floor = i_vu;
-  }
-  else {
-    vuData.floor = min((float)i_vu, vuData.floor + f_floor_recover_per_sec * f_elapsed_sec);
-  }
-
-  // Keep a minimum span so quiet passages don't stretch to the full bar.
-  vuData.peak = max(vuData.peak, vuData.floor + f_min_span);
-
-  // Position of this reading within the running range, from 0.0 to 1.0.
-  float f_pos = constrain((i_vu - vuData.floor) / (vuData.peak - vuData.floor), 0.0f, 1.0f);
-
-  // Kick: a sudden rise above the previous reading sets a boost that decays back to zero.
-  if(!b_first && (float)i_vu - vuData.prev_vu > f_kick_threshold) {
-    vuData.kick = f_kick_boost;
-  }
-  else {
-    vuData.kick = max(0.0f, vuData.kick - f_kick_decay_per_sec * f_elapsed_sec);
-  }
-
-  vuData.position = constrain(f_pos + vuData.kick, 0.0f, 1.0f);
+void PackVUMeter::update(uint8_t i_vu) {
+  VUMeter::update(i_vu, millis());
 
   // Lit LEDs, from 1 (always at least one) up to the device LED count. A device with no LEDs gets 0.
   auto litLeds = [this](uint8_t i_total) -> uint8_t {
@@ -167,15 +98,11 @@ void VUMeter::update(uint8_t i_vu) {
   vuData.pcell = litLeds(i_powercell_num_leds);
   vuData.cycLid = litLeds(i_cyclotron_num_leds);
   vuData.cycCake = litLeds(i_inner_cyclotron_cake_num_leds);
-
-  // Colour zone 0 to 5: each zone covers one sixth of the window (0 = softest, 5 = loudest).
-  // The zones are indices only; the animation code decides the usage (colours, brightness, etc.).
-  vuData.zone = (uint8_t)min(vuData.position * 6.0f, 5.0f);
 }
 
 // Loudness zone 0 to 5 for a displayed level of f_leds lit LEDs out of i_total.
 // Uses the eased display level, not the raw packet value, so zones only change as LEDs actually light or go dark.
-uint8_t VUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
+uint8_t PackVUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
   if(i_total < 2) {
     return 0;
   }
@@ -187,7 +114,7 @@ uint8_t VUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
 // Colour for LED i of i_total LEDs, set by its fixed position on the bar so colours don't shift as the level changes.
 // The palette runs purple, blue, green, yellow, orange, red from bottom to top, but never goes above the loudness zone.
 // The top LED (highest index) is always red.
-ColorID VUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
+ColorID PackVUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
   const ColorID c_vu_palette[] = { C_PURPLE, C_BLUE, C_GREEN, C_YELLOW, C_ORANGE, C_RED };
 
   if(i_total > 0 && i == i_total - 1) {
@@ -204,7 +131,7 @@ ColorID VUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
 }
 
 // Scales a base brightness by loudness: i_vu_brightness_floor% at zone 0, rising to 100% at zone 5.
-uint8_t VUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
+uint8_t PackVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
   uint8_t i_top = min(i_zone, (uint8_t)5);
   uint8_t i_percent = i_vu_brightness_floor + ((100 - i_vu_brightness_floor) * i_top) / 5;
   return (uint8_t)((uint16_t)i_base * i_percent / 100);
@@ -212,7 +139,7 @@ uint8_t VUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
 
 // Lights the Power Cell LEDs up to the displayed VU level, which rises and falls one LED at a time toward vuData.pcell.
 // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
-void VUMeter::drawPowercell() {
+void PackVUMeter::drawPowercell() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif
@@ -281,7 +208,7 @@ void VUMeter::drawPowercell() {
 // Lights the Cyclotron lid using the same attack/release timing and colour ramp as the Power Cell.
 // Lids of 20 or more LEDs show two bars: the right bar runs from top right down to bottom right, and the left bar runs from top left down to bottom left.
 // Smaller lids (4 or 12 LEDs) pulse together instead, with every LED lit at the same level.
-void VUMeter::drawCyclotron() {
+void PackVUMeter::drawCyclotron() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif
@@ -383,7 +310,7 @@ void VUMeter::drawCyclotron() {
 
 // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
 // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
-void VUMeter::drawInnerCake() {
+void PackVUMeter::drawInnerCake() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif

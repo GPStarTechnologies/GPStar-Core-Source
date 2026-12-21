@@ -20,6 +20,9 @@
 
 #pragma once
 
+// Include the custom VUMeter class and its structs.
+#include "VUMeter.h"
+
 // Forward Declarations
 void bargraphClear();
 
@@ -42,7 +45,6 @@ void bargraphClear();
  */
 constexpr uint8_t i_music_vu_attack_ms = 50;                // Attack time for LED envelope (rapid response)
 constexpr uint8_t i_music_vu_release_ms = 150;              // Release time for LED envelope (smooth fade)
-constexpr uint16_t i_music_vu_timeout = 2000;               // Exit VU mode after 2 seconds of inactivity
 constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0 before returning to idle
 
 /*
@@ -50,7 +52,7 @@ constexpr uint16_t i_music_vu_decay_timeout = 500;          // Time to wait at 0
  * Manages bargraph VU display and upper/lower LED color gradients.
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
-class VUMeter {
+class AttenuatorVUMeter : public VUMeter {
   public:
     // Returns true if VU display is currently active
     bool isActive() const {
@@ -59,17 +61,17 @@ class VUMeter {
 
     // Returns the current raw VU level (0-255)
     uint8_t getLevel() const {
-      return i_music_vu_level;
+      return vuData.vu;
     }
 
     // Returns the frequency zone (0-5)
     uint8_t getFrequencyZone() const {
-      return i_music_vu_frequency_zone;
+      return vuData.zone;
     }
 
     // Returns the normalized VU position (0-255)
     uint8_t getPosition() const {
-      return i_music_vu_position;
+      return (uint8_t)(vuData.position * 255.0f + 0.5f);
     }
 
     // Updates VU meter with new VU data from the pack
@@ -93,7 +95,7 @@ class VUMeter {
       uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
 
       // Envelope smoothing: Attack (50ms) rises quickly to peaks, Release (150ms) fades smoothly
-      uint8_t i_target_level = i_music_vu_level;
+      uint8_t i_target_level = vuData.vu;
       if(i_target_level > i_music_vu_level_smoothed) {
         // Attack phase: rise toward target quickly (50ms per step)
         b_music_vu_envelope_rising = true;
@@ -158,9 +160,6 @@ class VUMeter {
 
   private:
     // VU State Variables
-    uint8_t i_music_vu_level = 0;                           // Current raw VU level (0-255)
-    uint8_t i_music_vu_frequency_zone = 0;                  // Frequency zone (0-5)
-    uint8_t i_music_vu_position = 0;                        // Normalized VU position (0-255)
     uint8_t i_music_vu_level_smoothed = 0;                  // Envelope-smoothed VU level (0-255) for LED brightness
     bool b_music_vu_active = false;                         // Currently displaying music VU
     bool b_music_vu_envelope_rising = false;                // true = attack phase, false = release phase
@@ -169,37 +168,32 @@ class VUMeter {
     millisDelay ms_music_vu_decay;                          // Timer to detect when music has fully stopped
 };
 
-// Define the VUMeter pointer globally (initialized to nullptr).
-VUMeter* vuMeter = nullptr;
+// Define the AttenuatorVUMeter pointer globally (initialized to nullptr).
+AttenuatorVUMeter* vuMeter = nullptr;
 
 /*
- * VUMeter::update() - Updates VU meter with new data from the pack
+ * AttenuatorVUMeter::update() - Updates VU meter with new data from the pack
  *
  * Receives raw VU level and starts/resets the inactivity timeout.
  */
-void VUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
+void AttenuatorVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
   // On first activation, initialize the envelope timer
   if(!b_music_vu_active) {
     ms_music_vu_envelope.start(8); // Initialize envelope timer (8ms ~125Hz update rate)
   }
   
-  i_music_vu_level = i_vu;
-  i_music_vu_frequency_zone = i_zone;
-  i_music_vu_position = i_pos;
+  setData(i_vu, i_zone, i_pos);
   b_music_vu_active = true;
-  
-  // Reset the inactivity timeout whenever new VU data arrives
-  ms_music_vu_timeout.start(i_music_vu_timeout);
 }
 
 /*
- * VUMeter::updateState() - Updates VU meter state machine
+ * AttenuatorVUMeter::updateState() - Updates VU meter state machine
  *
  * Handles VU mode activation/deactivation, decay detection, and timeout.
  * Call this every loop iteration to manage VU display lifecycle.
  * Returns true if VU mode is currently active, false otherwise.
  */
-bool VUMeter::updateState() {
+bool AttenuatorVUMeter::updateState() {
   if(!b_music_vu_active) {
     return false; // VU not active
   }
@@ -207,7 +201,7 @@ bool VUMeter::updateState() {
   // If pack or wand powered on while VU was active, exit VU mode and return to idle pattern
   if(b_pack_on || b_wand_on) {
     b_music_vu_active = false;
-    i_music_vu_level = 0;
+    vuData.vu = 0;
     i_music_vu_level_smoothed = 0;
     BARGRAPH_PATTERN = BG_POWER_RAMP;
     bargraphClear();
@@ -228,7 +222,7 @@ bool VUMeter::updateState() {
       ms_music_vu_decay.start(i_music_vu_decay_timeout);
     }
     
-    if(ms_music_vu_decay.remaining() == 0 && i_music_vu_level == 0) {
+    if(ms_music_vu_decay.remaining() == 0 && vuData.vu == 0) {
       // Decay timeout expired and no new VU data received, return to idle
       b_music_vu_active = false;
       BARGRAPH_PATTERN = BG_POWER_RAMP;
@@ -244,7 +238,7 @@ bool VUMeter::updateState() {
   } else if(ms_music_vu_timeout.remaining() == 0) {
     // No VU update for timeout period, return to idle pattern
     b_music_vu_active = false;
-    i_music_vu_level = 0;
+    vuData.vu = 0;
     i_music_vu_level_smoothed = 0;
     BARGRAPH_PATTERN = BG_POWER_RAMP;
     bargraphClear();

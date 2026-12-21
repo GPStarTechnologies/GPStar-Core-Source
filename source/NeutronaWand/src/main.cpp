@@ -253,7 +253,7 @@ void setup() {
   setupAudioDevice();
 
   // Initialize the VU Meter for music visualization
-  vuMeter = new VUMeter();
+  vuMeter = new WandVUMeter();
 
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.

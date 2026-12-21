@@ -21,3 +21,50 @@ protected:
 TEST_F(VUMeterFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }
+
+TEST_F(VUMeterFixture, InitializesRangeAndDecibels) {
+  vuMeter.update(0, 100);
+  EXPECT_FLOAT_EQ(vuMeter.getData().db, -48.0f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().peak, 10.0f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().floor, 0.0f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().position, 0.0f);
+  EXPECT_EQ(vuMeter.getData().zone, 0);
+}
+
+TEST_F(VUMeterFixture, TracksRangeAndDecaysKick) {
+  vuMeter.update(10, 100);
+  vuMeter.update(30, 200);
+  EXPECT_EQ(vuMeter.getData().prev_vu, 10);
+  EXPECT_FLOAT_EQ(vuMeter.getData().kick, 0.3f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().position, 1.0f);
+  EXPECT_EQ(vuMeter.getData().zone, 5);
+
+  vuMeter.update(11, 1200);
+  EXPECT_FLOAT_EQ(vuMeter.getData().peak, 28.5f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().floor, 10.55f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().kick, 0.0f);
+  EXPECT_EQ(vuMeter.getData().zone, 0);
+}
+
+TEST_F(VUMeterFixture, CalculatesFullScaleDecibels) {
+  vuMeter.update(100, 100);
+  EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
+}
+
+TEST_F(VUMeterFixture, StoresReceivedValuesWithoutRecalculating) {
+  vuMeter.setData(25, 4, 128);
+  EXPECT_EQ(vuMeter.getData().vu, 25);
+  EXPECT_EQ(vuMeter.getData().zone, 4);
+  EXPECT_FLOAT_EQ(vuMeter.getData().position, 128.0f / 255.0f);
+  EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
+
+  vuMeter.setData(100, 5, 255);
+  EXPECT_EQ(vuMeter.getData().prev_vu, 25);
+  EXPECT_EQ(vuMeter.getData().vu, 100);
+  EXPECT_EQ(vuMeter.getData().zone, 5);
+  EXPECT_FLOAT_EQ(vuMeter.getData().position, 1.0f);
+
+  vuMeter.setData(0, 0, 0);
+  EXPECT_EQ(vuMeter.getData().prev_vu, 100);
+  EXPECT_FLOAT_EQ(vuMeter.getData().position, 0.0f);
+}

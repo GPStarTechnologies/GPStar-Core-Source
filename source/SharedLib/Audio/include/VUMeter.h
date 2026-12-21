@@ -54,9 +54,13 @@ class VUMeter {
       return vuData;
     }
 
-    // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
-    void update(uint8_t i_vu);
+    // Converts the raw VU value into dB, normalized position, and colour zone.
+    // The timestamp is in milliseconds.
+    void update(uint8_t i_vu, uint32_t ms_now);
 
-  private:
+    // Stores received VU data without recalculating it. Position is scaled from 0-255 to 0.0-1.0.
+    void setData(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos);
+
+  protected:
     VUData vuData; // Single VU State.
 };

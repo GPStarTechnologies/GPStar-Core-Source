@@ -149,7 +149,7 @@ Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 void setup() {
 #ifdef ESP32
   // Create the VU Meter once, before any task or loop uses it.
-  vuMeter = new VUMeter();
+  vuMeter = new PackVUMeter();
 #endif
 
   // Initialize LED driver for each hardware chain
