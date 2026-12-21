@@ -72,3 +72,44 @@ TEST_F(VUMeterFixture, StoresReceivedValuesWithoutRecalculating) {
   EXPECT_EQ(vuMeter.getData().prev_vu, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().position, 0.0f);
 }
+
+TEST_F(VUMeterFixture, SmoothsDisplayAcrossFullRange) {
+  vuMeter.setData(100, 5, 255);
+  vuMeter.updateDisplayPosition(0, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 0.0f);
+  vuMeter.updateDisplayPosition(25, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 0.5f);
+  vuMeter.updateDisplayPosition(50, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 1.0f);
+
+  vuMeter.setData(0, 0, 0);
+  vuMeter.updateDisplayPosition(125, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 0.5f);
+  vuMeter.updateDisplayPosition(200, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 0.0f);
+}
+
+TEST_F(VUMeterFixture, MapsDisplayEndpointsToSegments) {
+  EXPECT_EQ(vuMeter.getDisplaySegments(0), 0);
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 1);
+  EXPECT_EQ(vuMeter.getDisplaySegments(28), 1);
+  EXPECT_EQ(vuMeter.getDisplaySegments(30), 1);
+
+  vuMeter.setData(100, 5, 255);
+  vuMeter.updateDisplayPosition(100, 50, 150);
+  vuMeter.updateDisplayPosition(150, 50, 150);
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 5);
+  EXPECT_EQ(vuMeter.getDisplaySegments(28), 28);
+  EXPECT_EQ(vuMeter.getDisplaySegments(30), 30);
+}
+
+TEST_F(VUMeterFixture, DisplaySmoothingStopsAtIntermediateTarget) {
+  vuMeter.setData(50, 2, 128);
+  vuMeter.updateDisplayPosition(100, 50, 150);
+  vuMeter.updateDisplayPosition(200, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 128.0f / 255.0f);
+
+  vuMeter.setData(0, 0, 0);
+  vuMeter.updateDisplayPosition(300, 50, 150);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 0.0f);
+}

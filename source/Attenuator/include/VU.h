@@ -89,25 +89,7 @@ class AttenuatorVUMeter : public VUMeter {
       uint8_t led_upper = mgr.getMappedIndex(UPPER_LED);
       uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
 
-      // Envelope smoothing: Attack (50ms) rises quickly to peaks, Release (150ms) fades smoothly
-      uint8_t i_target_level = vuData.vu;
-      if(i_target_level > i_music_vu_level_smoothed) {
-        // Attack phase: rise toward target quickly (50ms per step)
-        b_music_vu_envelope_rising = true;
-        if(ms_music_vu_envelope.remaining() == 0) {
-          i_music_vu_level_smoothed = min(255, i_music_vu_level_smoothed + 1);
-          ms_music_vu_envelope.start(i_music_vu_attack_ms);
-        }
-      } else if(i_target_level < i_music_vu_level_smoothed) {
-        // Release phase: fall toward target slowly (150ms per step)
-        b_music_vu_envelope_rising = false;
-        if(ms_music_vu_envelope.remaining() == 0) {
-          i_music_vu_level_smoothed = max(0, i_music_vu_level_smoothed - 1);
-          ms_music_vu_envelope.start(i_music_vu_release_ms);
-        }
-      }
-
-      uint8_t i_zone_level = i_music_vu_level_smoothed;
+      uint8_t i_zone_level = (uint8_t)(getDisplayPosition() * 255.0f + 0.5f);
 
       // Upper LED: Warm colors for high VU levels (128-255)
       // Shows Yellow → Orange → Red as VU increases
@@ -125,7 +107,7 @@ class AttenuatorVUMeter : public VUMeter {
           // Yellow region: 128-169
           upper_color = C_YELLOW;
         }
-        mgr.setPixelColor(led_upper, upper_color, i_music_vu_level_smoothed);
+        mgr.setPixelColor(led_upper, upper_color, i_zone_level);
       } else {
         // Below 128: Turn off upper LED
         mgr.setPixelColor(led_upper, C_BLACK, 0);
@@ -146,18 +128,13 @@ class AttenuatorVUMeter : public VUMeter {
           // Purple region: 0-42
           lower_color = C_PURPLE;
         }
-        mgr.setPixelColor(led_lower, lower_color, i_music_vu_level_smoothed);
+        mgr.setPixelColor(led_lower, lower_color, i_zone_level);
       } else {
         // Above 127: Turn off lower LED
         mgr.setPixelColor(led_lower, C_BLACK, 0);
       }
     }
 
-  private:
-    // VU State Variables
-    uint8_t i_music_vu_level_smoothed = 0;                  // Envelope-smoothed VU level (0-255) for LED brightness
-    bool b_music_vu_envelope_rising = false;                // true = attack phase, false = release phase
-    millisDelay ms_music_vu_envelope;                       // Timing for LED envelope attack/release
 };
 
 // Define the AttenuatorVUMeter pointer globally (initialized to nullptr).
@@ -183,5 +160,10 @@ void AttenuatorVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool AttenuatorVUMeter::updateState() {
-  return isVUActive();
+  if(!isVUActive()) {
+    return false;
+  }
+
+  updateDisplayPosition(millis(), i_music_vu_attack_ms, i_music_vu_release_ms);
+  return true;
 }

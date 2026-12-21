@@ -689,7 +689,7 @@ void checkUserInputs() {
     }
   }
   else {
-    if(!b_left_toggle_on) {
+    if(!b_left_toggle_on && !(b_enable_bargraph && vuMeter->isVUActive())) {
       if(BARGRAPH_STATE != BG_OFF) {
         bargraphOff(); // Clear all bargraph elements and turn off the device.
       }

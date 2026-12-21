@@ -97,44 +97,18 @@ void bargraphOff() {
 }
 
 void bargraphMusicVU() {
-  // Display music VU intensity as a vertical bar meter (bottom to top).
-  // Maps normalized audio level (0-255) to bargraph segments (0-elements).
-  // 
-  // NOTE: Future enhancement - Attack/Release timing (i_music_vu_attack, i_music_vu_release)
-  // will be added to smooth envelope changes for synchronized LED animations on other
-  // device components (top LED, power cell LEDs, etc.). The smoothed VU value
-  // (i_music_vu_level_smoothed) will drive brightness/color changes in sync with
-  // bargraph motion.
-  //
   if(!b_bargraph_present || !vuMeter->isVUActive()) {
     return;
   }
 
-  // Map VU level (0-255) to segment count (0 to i_bargraph_elements)
-  uint8_t i_target_level = (vuMeter->getLevel() * i_bargraph_elements) / 256;
-  if(i_target_level > i_bargraph_elements) {
-    i_target_level = i_bargraph_elements;
-  }
-
-  // Update only on timer expiration to avoid excessive updates
-  if(ms_bargraph.remaining() == 0) {
-    static uint8_t i_last_level = 0;
-
-    if(i_target_level != i_last_level) {
-      // Clear segments from previous level up to max
-      for(uint8_t i = i_last_level; i < i_bargraph_elements; i++) {
-        bargraphSetElement(i, false);
-      }
-
-      // Light segments from 0 to target level
-      for(uint8_t i = 0; i < i_target_level; i++) {
-        bargraphSetElement(i, true);
-      }
-
-      i_last_level = i_target_level;
+  static millisDelay ms_vu_bargraph;
+  if(ms_vu_bargraph.remaining() == 0) {
+    uint8_t i_target_level = vuMeter->getDisplaySegments(i_bargraph_elements);
+    for(uint8_t i = 0; i < i_bargraph_elements; i++) {
+      bargraphSetElement(i, i < i_target_level);
     }
-
-    ms_bargraph.start(i_bargraph_delay);
+    bargraphCommitChanges();
+    ms_vu_bargraph.start(i_bargraph_delay);
   }
 }
 

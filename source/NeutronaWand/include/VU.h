@@ -23,7 +23,6 @@
 #include "VUMeter.h"
 
 // Forward Declarations
-uint8_t bargraphLookupTable(uint8_t index);
 void bargraphMusicVU();
 
 /*
@@ -54,7 +53,7 @@ class WandVUMeter : public VUMeter {
     // Music is playing, not paused, and the pack and wand are off.
     bool isVUActive() const override {
       return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
-        && WAND_ACTION_STATUS != ACTION_ACTIVATE && WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_OVERHEATING;
+        && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF);
     }
 
     // Returns the current raw VU level (0-255)
@@ -87,36 +86,16 @@ class WandVUMeter : public VUMeter {
         return; // Only update when VU display is active
       }
 
-      // Envelope smoothing: Attack (50ms) rises quickly to peaks, Release (150ms) fades smoothly
-      uint8_t i_target_level = vuData.vu;
-      if(i_target_level > i_music_vu_level_smoothed) {
-        // Attack phase: rise toward target quickly (50ms per step)
-        b_music_vu_envelope_rising = true;
-        if(ms_music_vu_envelope.remaining() == 0) {
-          i_music_vu_level_smoothed = min(255, i_music_vu_level_smoothed + 1);
-          ms_music_vu_envelope.start(i_music_vu_attack_ms);
-        }
-      } else if(i_target_level < i_music_vu_level_smoothed) {
-        // Release phase: fall toward target slowly (150ms per step)
-        b_music_vu_envelope_rising = false;
-        if(ms_music_vu_envelope.remaining() == 0) {
-          i_music_vu_level_smoothed = max(0, i_music_vu_level_smoothed - 1);
-          ms_music_vu_envelope.start(i_music_vu_release_ms);
-        }
+      if(ms_music_vu_draw.remaining() == 0) {
+        bargraphMusicVU();
+        drawBarrel();
+        ms_music_vu_draw.start(DEVICE_REFRESH_MS);
       }
-
-      // Update bargraph VU display
-      bargraphMusicVU();
-      
-      // Update barrel with VU intensity
-      //updateBarrelMusicVULEDs();
     }
 
   private:
-    // VU State Variables
-    uint8_t i_music_vu_level_smoothed = 0;                  // Envelope-smoothed VU level (0-255) for LED brightness
-    bool b_music_vu_envelope_rising = false;                // true = attack phase, false = release phase
-    millisDelay ms_music_vu_envelope;                       // Timing for LED envelope attack/release
+    void drawBarrel();
+    millisDelay ms_music_vu_draw;
 };
 
 // Define the WandVUMeter pointer globally (initialized to nullptr).
@@ -145,5 +124,60 @@ void WandVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool WandVUMeter::updateState() {
-  return isVUActive();
+  if(!isVUActive()) {
+    return false;
+  }
+
+  updateDisplayPosition(millis(), i_music_vu_attack_ms, i_music_vu_release_ms);
+  return true;
+}
+
+void WandVUMeter::drawBarrel() {
+  const uint8_t* p_barrel = nullptr;
+  uint8_t i_rows = 12;
+  uint8_t i_leds_per_row = 4;
+
+  switch(WAND_BARREL_LED) {
+    case FRUTTO_BARREL:
+      p_barrel = frutto_barrel;
+    break;
+
+    case GPSTAR_BARREL:
+      p_barrel = gpstar_barrel;
+    break;
+
+    case GPSTAR_BARREL_II:
+      p_barrel = gpstar_barrel_ii;
+    break;
+
+    case HASBRO_BARREL:
+      i_rows = 4;
+      i_leds_per_row = 1;
+    break;
+
+    case GPSTAR_BARREL_MINI:
+      return; // Both LEDs are part of the tip.
+
+    default:
+      return;
+  }
+
+  const ColorID c_palette[] = { C_PURPLE, C_BLUE, C_GREEN, C_YELLOW, C_ORANGE, C_RED };
+  uint8_t i_zone = min((uint8_t)(getDisplayPosition() * 6.0f), (uint8_t)5);
+  uint8_t i_lit_rows = getDisplaySegments(i_rows);
+  uint8_t i_brightness = (uint8_t)((uint16_t)(50 + i_zone * 10) * 255 / 100);
+  ColorOrder i_color_order = WAND_BARREL_LED == HASBRO_BARREL ? ORDER_GRB : ORDER_RGB;
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
+  for(uint8_t i_row = 0; i_row < i_rows; i_row++) {
+    uint8_t i_color = ((uint16_t)i_row * 10 + i_rows - 1) / (2 * (i_rows - 1));
+    LED_RGB c_color = i_row < i_lit_rows
+      ? barrelMgr.getColorRaw(c_palette[min(i_color, i_zone)], i_brightness, i_color_order)
+      : LED_RGB_BLACK;
+
+    for(uint8_t i_led = 0; i_led < i_leds_per_row; i_led++) {
+      uint8_t i_index = i_row * i_leds_per_row + i_led;
+      barrelMgr.setPixelColor(p_barrel ? PROGMEM_READU8(p_barrel[i_index]) : i_index, c_color);
+    }
+  }
 }

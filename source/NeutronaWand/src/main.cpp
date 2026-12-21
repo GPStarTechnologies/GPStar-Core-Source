@@ -637,6 +637,10 @@ void mainLoop() {
         }
       }
 
+      if(vuMeter->updateState()) {
+        vuMeter->draw();
+      }
+
       // Check to see if we should be blinking the power-on reminder LED.
       checkPowerOnReminder();
     break;
@@ -708,16 +712,8 @@ void mainLoop() {
         ms_white_light.repeat();
       }
 
-      // Music VU bar meter display: Show bargraph as a bar meter
-      // Update VU meter state machine and LED rendering
-      if(vuMeter->updateState()) {
-        vuMeter->draw();
-      }
-      else {
-        // Normal bargraph animation when not in VU mode
-        if(ms_bargraph.justFinished()) {
-          bargraphRamp();
-        }
+      if(ms_bargraph.justFinished()) {
+        bargraphRamp();
       }
 
       wandBarrelHeatUp();

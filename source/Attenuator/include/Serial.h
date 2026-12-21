@@ -932,7 +932,6 @@ bool handleData(uint16_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t 
       // Only activate the VU display when playback and device states permit it.
       if(vuMeter->isVUActive()) {
         vuMeter->update(i_value1, i_value2, i_value3);  // d[0] = raw VU, d[1] = zone, d[2] = position
-        BARGRAPH_PATTERN = BG_MUSIC_VU;   // Switch to VU display mode
       }
 
       // Always forward to web clients for display (regardless of power state)

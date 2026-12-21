@@ -66,6 +66,21 @@ class VUMeter {
     // Stores received VU data without recalculating it. Position is scaled from 0-255 to 0.0-1.0.
     void setData(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos);
 
+    // Smooths the received position using full-range attack and release times.
+    void updateDisplayPosition(uint32_t ms_now, uint16_t ms_attack, uint16_t ms_release);
+
+    float getDisplayPosition() const {
+      return f_display_position;
+    }
+
+    // Maps the smoothed position to a bar with one segment lit at minimum.
+    uint8_t getDisplaySegments(uint8_t i_total) const;
+
   protected:
     VUData vuData; // Single VU State.
+
+  private:
+    float f_display_position = 0.0f;
+    uint32_t ms_display_update = 0;
+    bool b_display_initialized = false;
 };

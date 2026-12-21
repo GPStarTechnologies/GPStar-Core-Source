@@ -44,6 +44,25 @@ void VUMeter::setData(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
   vuData.position = i_pos / 255.0f;
 }
 
+void VUMeter::updateDisplayPosition(uint32_t ms_now, uint16_t ms_attack, uint16_t ms_release) {
+  uint32_t ms_elapsed = b_display_initialized ? ms_now - ms_display_update : 0;
+  ms_display_update = ms_now;
+  b_display_initialized = true;
+
+  if(f_display_position < vuData.position) {
+    float f_step = ms_attack == 0 ? 1.0f : (float)ms_elapsed / ms_attack;
+    f_display_position = fminf(vuData.position, f_display_position + f_step);
+  }
+  else if(f_display_position > vuData.position) {
+    float f_step = ms_release == 0 ? 1.0f : (float)ms_elapsed / ms_release;
+    f_display_position = fmaxf(vuData.position, f_display_position - f_step);
+  }
+}
+
+uint8_t VUMeter::getDisplaySegments(uint8_t i_total) const {
+  return i_total == 0 ? 0 : 1 + (uint8_t)(f_display_position * (i_total - 1) + 0.5f);
+}
+
 void VUMeter::update(uint8_t i_vu, uint32_t ms_now) {
   bool b_first = (vuData.ms_last_update == 0);
   float f_elapsed_sec = b_first ? 0.0f : (ms_now - vuData.ms_last_update) / 1000.0f;

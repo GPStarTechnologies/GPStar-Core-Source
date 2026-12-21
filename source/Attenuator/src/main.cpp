@@ -147,8 +147,12 @@ void AnimationTask(void *parameter) {
     // state differs from last call, avoiding redundant modifications.
     LightingManager::getInstance().updateLEDMapping(b_invert_leds);
 
+    bool b_vu_active = vuMeter->updateState();
+
     // Update LEDs using appropriate colour scheme and environment vars.
-    if(b_enable_device_leds && b_pack_on) {
+    if(b_enable_device_leds && b_vu_active) {
+      vuMeter->draw();
+    } else if(b_enable_device_leds && b_pack_on) {
       // When device LEDs are enabled and pack is on, update them as necessary.
       updateBodyLEDs();
     } else {
@@ -160,12 +164,13 @@ void AnimationTask(void *parameter) {
     // Update bargraph elements, leveraging cyclotron speed modifier.
     // In reality this multiplier is a divisor to the standard delay.
     if(b_enable_bargraph) {
-      // When enabled, update the bargraph display.
-      bargraphUpdate(i_cyclotron_multiplier);
-
-      // Update VU meter state machine and LED rendering
-      if(vuMeter->updateState()) {
-        vuMeter->draw();
+      if(b_vu_active) {
+        if(BARGRAPH_STATE == BG_OFF) {
+          bargraphReset();
+        }
+        bargraphMusicVU();
+      } else {
+        bargraphUpdate(i_cyclotron_multiplier);
       }
     } else {
       // When disabled, ensure the bargraph is turned off.
