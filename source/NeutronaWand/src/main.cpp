@@ -92,6 +92,7 @@ Scheduler schedule;
 // Shared Libraries
 #include <DeviceState.h>
 #include <Communication.h>
+#include <Sounds/PackWandUnified.h>
 #ifdef ESP32
   #include <MagCalibration.h>
   MagCalibration magCal;
@@ -126,7 +127,6 @@ extern WandSyncData wandSyncData;
 // Local Files
 #include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
 #include "Audio.h"
 #include "VU.h"
@@ -253,7 +253,7 @@ void setup() {
   setupAudioDevice();
 
   // Initialize the VU Meter for music visualization
-  vuMeter = new WandVUMeter();
+  vuMeter = new LocalVUMeter();
 
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.

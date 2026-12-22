@@ -42,7 +42,7 @@ uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
  * Class that owns all VU Meter state and drawing for the Power Cell and Cyclotron.
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
-class PackVUMeter : public VUMeter {
+class LocalVUMeter : public VUMeter {
   public:
     // Override with pack-specific variables and state checks.
     bool isVUActive() const override {
@@ -132,8 +132,8 @@ class PackVUMeter : public VUMeter {
     static uint8_t vuBrightness(uint8_t i_base, uint8_t i_zone);
 };
 
-// Define the PackVUMeter pointer globally (initialized to nullptr).
-PackVUMeter* vuMeter = nullptr;
+// Define the LocalVUMeter pointer globally (initialized to nullptr).
+LocalVUMeter* vuMeter = nullptr;
 
 void setVUColorTheme(uint8_t i_theme) {
   if(vuMeter) {
@@ -157,11 +157,11 @@ void clearMusicVU() {
 }
 
 /**
- * Define all PackVUMeter class methods below, using the definition above as merely an interface.
+ * Define all LocalVUMeter class methods below, using the definition above as merely an interface.
  */
 
 // Obtain the latest VU data from the audio buffer (currently only supported on ESP32).
-uint8_t PackVUMeter::getMusicVU() {
+uint8_t LocalVUMeter::getMusicVU() {
   if(!isVUActive()) {
     return 0;
   }
@@ -178,7 +178,7 @@ uint8_t PackVUMeter::getMusicVU() {
   }
 }
 
-bool PackVUMeter::pollMusicVU() {
+bool LocalVUMeter::pollMusicVU() {
   if(!isVUActive()) {
     return false;
   }
@@ -193,7 +193,7 @@ bool PackVUMeter::pollMusicVU() {
 }
 
 // Converts the latest raw VU value into dB, colour zone, and the LED counts to illuminate for each device.
-void PackVUMeter::update(uint8_t i_vu) {
+void LocalVUMeter::update(uint8_t i_vu) {
   VUMeter::update(i_vu, millis());
 
   // Lit LEDs, from 1 (always at least one) up to the device LED count. A device with no LEDs gets 0.
@@ -208,7 +208,7 @@ void PackVUMeter::update(uint8_t i_vu) {
 }
 
 // Clear only the LED ranges used by the VU display; other lights share these chains.
-void PackVUMeter::clear() {
+void LocalVUMeter::clear() {
   auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
     powercellMgr.setPixelColor(i, C_BLACK);
@@ -229,7 +229,7 @@ void PackVUMeter::clear() {
 
 // Loudness zone 0 to 7 for a displayed level of f_leds lit LEDs out of i_total.
 // Uses the eased display level, not the raw packet value, so zones only change as LEDs actually light or go dark.
-uint8_t PackVUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
+uint8_t LocalVUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
   if(i_total < 2) {
     return 0;
   }
@@ -240,7 +240,7 @@ uint8_t PackVUMeter::vuZoneFromLeds(float f_leds, uint8_t i_total) {
 
 // Colour for LED i of i_total LEDs, set by its fixed position on the bar so colours don't shift as the level changes.
 // Its palette colour is capped at the current loudness zone; the top LED uses the palette's final colour.
-ColorID PackVUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
+ColorID LocalVUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
   if(i_total > 0 && i == i_total - 1) {
     return c_vu_palette.colors[VU_ZONE_MAX];
   }
@@ -256,7 +256,7 @@ ColorID PackVUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
 }
 
 // Apply attack/release time to the full 1-to-i_total LED range, so duration does not depend on bar size.
-float PackVUMeter::easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms) {
+float LocalVUMeter::easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms) {
   if(i_total == 0 || i_target == 0) {
     return 0.0f;
   }
@@ -292,7 +292,7 @@ float PackVUMeter::easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i
 }
 
 // Scales a base brightness by loudness: i_vu_brightness_floor% at zone 0, rising to 100% at zone 7.
-uint8_t PackVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
+uint8_t LocalVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
   uint8_t i_top = min(i_zone, VU_ZONE_MAX);
   uint8_t i_percent = i_vu_brightness_floor + ((100 - i_vu_brightness_floor) * i_top) / VU_ZONE_MAX;
   return (uint8_t)((uint16_t)i_base * i_percent / 100);
@@ -300,7 +300,7 @@ uint8_t PackVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
 
 // Lights the Power Cell LEDs up to the displayed VU level, which rises and falls one LED at a time toward i_vu_pcell_target.
 // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
-void PackVUMeter::drawPowercell() {
+void LocalVUMeter::drawPowercell() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif
@@ -358,7 +358,7 @@ void PackVUMeter::drawPowercell() {
 // Lights the Cyclotron lid using the same attack/release timing and colour ramp as the Power Cell.
 // Lids of 20 or more LEDs show two bars: the right bar runs from top right down to bottom right, and the left bar runs from top left down to bottom left.
 // Smaller lids (4 or 12 LEDs) pulse together instead, with every LED lit at the same level.
-void PackVUMeter::drawCyclotron() {
+void LocalVUMeter::drawCyclotron() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif
@@ -444,7 +444,7 @@ void PackVUMeter::drawCyclotron() {
 
 // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
 // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
-void PackVUMeter::drawInnerCake() {
+void LocalVUMeter::drawInnerCake() {
 #ifndef ESP32
   return; // VU is only supported on ESP32.
 #endif

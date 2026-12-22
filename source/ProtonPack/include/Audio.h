@@ -19,7 +19,9 @@
 
 #pragma once
 
+// Shared Libraries
 #include <ShuffleMusic.h>
+#include <AudioCore.h>
 
 // Audio.h precedes VU.h, so stopMusic() uses this bridge to clear the VU display.
 void clearMusicVU();

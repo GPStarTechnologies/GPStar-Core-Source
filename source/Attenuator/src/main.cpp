@@ -514,7 +514,7 @@ void setup() {
   setupBargraph();
 
   // Initialize the VU Meter for music visualization
-  vuMeter = new AttenuatorVUMeter();
+  vuMeter = new LocalVUMeter();
 
   // Feedback devices (piezo buzzer and vibration motor)
   pinMode(BUZZER_PIN, OUTPUT);

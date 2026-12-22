@@ -1,5 +1,5 @@
 // This file forces the linker to include the class implementation
-#include "../src/Audio.cpp"
+#include "../src/AudioCore.cpp"
 #include "../src/VUMeter.cpp"
 
 // Include the Google Test framework

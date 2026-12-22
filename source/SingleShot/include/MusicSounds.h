@@ -25,7 +25,7 @@
  * File naming 000_ is important. For music, it is 500_ and higher.
  */
 
-enum sound_fx {
+enum SOUND_EFFECTS {
   S_EMPTY,
   S_BOOTUP,
   S_SHUTDOWN,

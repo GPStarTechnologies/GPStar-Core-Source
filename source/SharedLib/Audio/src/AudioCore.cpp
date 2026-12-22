@@ -1,5 +1,5 @@
 /**
- *   Audio - Sound card abstractions for GPStar devices.
+ *   AudioCore - Sound card abstractions for GPStar devices.
  *   Provides LED-library-independent color types and conversions.
  *   Copyright (C) 2023-2026 Michael Rajotte, Dustin Grau, Nomake Wan
  *
@@ -18,14 +18,9 @@
  *
  */
 
-#pragma once
+// Standard library headers
+#include <stdint.h>  // uint8_t, uint16_t, int16_t (portable across Arduino and desktop platforms)
+#include <string.h>  // memset
 
-// Library Structs/ENUMs
-#include <Sounds.h>
-
-class Audio {
-  private:
-
-  public:
-
-};
+// Library Header
+#include <AudioCore.h>

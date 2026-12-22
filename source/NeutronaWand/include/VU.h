@@ -55,7 +55,7 @@ uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
  * Manages bargraph VU display and barrel LED rendering.
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
-class WandVUMeter : public VUMeter {
+class LocalVUMeter : public VUMeter {
   public:
     // Music is playing, not paused, and the pack and wand are off.
     bool isVUActive() const override {
@@ -144,8 +144,8 @@ class WandVUMeter : public VUMeter {
     millisDelay ms_music_vu_draw;
 };
 
-// Define the WandVUMeter pointer globally (initialized to nullptr).
-WandVUMeter* vuMeter = nullptr;
+// Define the LocalVUMeter pointer globally (initialized to nullptr).
+LocalVUMeter* vuMeter = nullptr;
 
 void setVUColorTheme(uint8_t i_theme) {
   if(!vuMeter->setColorTheme(i_theme)) {
@@ -165,14 +165,14 @@ void clearMusicVU() {
 }
 
 /*
- * WandVUMeter::update() - Updates VU meter with new data from the pack
+ * LocalVUMeter::update() - Updates VU meter with new data from the pack
  *
  * Receives raw VU level, frequency zone, and position values.
  * d[0] = raw VU (0-255)
  * d[1] = frequency zone (0-7)
  * d[2] = normalized position (0-255)
  */
-void WandVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
+void LocalVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
   if(!isVUActive()) {
     return;
   }
@@ -181,12 +181,12 @@ void WandVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
 }
 
 /*
- * WandVUMeter::updateState() - Updates VU meter state machine
+ * LocalVUMeter::updateState() - Updates VU meter state machine
  *
  * Checks the current playback and device state.
  * Returns true if VU mode is currently active, false otherwise.
  */
-bool WandVUMeter::updateState() {
+bool LocalVUMeter::updateState() {
   if(!isVUActive()) {
     return false;
   }
@@ -195,7 +195,7 @@ bool WandVUMeter::updateState() {
   return true;
 }
 
-void WandVUMeter::drawBarrel() {
+void LocalVUMeter::drawBarrel() {
   const uint8_t* p_barrel = nullptr;
   uint8_t i_rows = 12;
   uint8_t i_leds_per_row = 4;

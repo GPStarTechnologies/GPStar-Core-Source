@@ -82,6 +82,7 @@ Scheduler schedule;
 // Shared Libraries
 #include <DeviceState.h>
 #include <Communication.h>
+#include <Sounds/PackWandUnified.h>
 #ifdef ESP32
   #include <WirelessManager.h>
   #include <WebRouter.h>
@@ -105,7 +106,6 @@ extern AttenuatorSyncData attenuatorSyncData;
 // Local Files
 #include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
 #include "Audio.h"
 #include "VU.h"
@@ -149,7 +149,7 @@ Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 void setup() {
 #ifdef ESP32
   // Create the VU Meter once, before any task or loop uses it.
-  vuMeter = new PackVUMeter();
+  vuMeter = new LocalVUMeter();
 #endif
 
   // Initialize LED driver for each hardware chain

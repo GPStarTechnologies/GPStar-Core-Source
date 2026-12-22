@@ -53,7 +53,7 @@ constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope 
  * Manages bargraph VU display and upper/lower LED color gradients.
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
-class AttenuatorVUMeter : public VUMeter {
+class LocalVUMeter : public VUMeter {
   public:
     // Music is playing, not paused, and the pack and wand are off.
     bool isVUActive() const override {
@@ -156,15 +156,15 @@ class AttenuatorVUMeter : public VUMeter {
     uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
 };
 
-// Define the AttenuatorVUMeter pointer globally (initialized to nullptr).
-AttenuatorVUMeter* vuMeter = nullptr;
+// Define the LocalVUMeter pointer globally (initialized to nullptr).
+LocalVUMeter* vuMeter = nullptr;
 
 /*
- * AttenuatorVUMeter::update() - Updates VU meter with new data from the pack
+ * LocalVUMeter::update() - Updates VU meter with new data from the pack
  *
  * Receives VU data while the display is active.
  */
-void AttenuatorVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
+void LocalVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
   if(!isVUActive()) {
     return;
   }
@@ -173,12 +173,12 @@ void AttenuatorVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
 }
 
 /*
- * AttenuatorVUMeter::updateState() - Updates VU meter state machine
+ * LocalVUMeter::updateState() - Updates VU meter state machine
  *
  * Checks the current playback and device state.
  * Returns true if VU mode is currently active, false otherwise.
  */
-bool AttenuatorVUMeter::updateState() {
+bool LocalVUMeter::updateState() {
   if(!isVUActive()) {
     return false;
   }
