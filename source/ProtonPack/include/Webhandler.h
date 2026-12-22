@@ -221,6 +221,7 @@ String getPackConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Pack"] = packConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = packConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = packConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_audio_version > 1);
@@ -295,6 +296,7 @@ String getWandConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Wand"] = wandConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = wandConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = wandConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_wand_audio_version > 1);
@@ -1137,6 +1139,18 @@ void handlePackOff(AsyncWebServerRequest *request) {
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
+void handleEnablePackWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Enabling Pack WiFi"));
+  executeCommand(A_ENABLE_PACK_WIFI);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
+void handleEnableWandWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Requesting Wand WiFi enable"));
+  executeCommand(A_ENABLE_WAND_WIFI);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
 void handleAttenuatePack(AsyncWebServerRequest *request) {
   if(i_cyclotron_multiplier > 2) {
     // Only send command to pack if cyclotron is not "normal".
@@ -1784,6 +1798,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       }
 
       // GPStar II WiFi Toggles
+      packConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", packConfig.enableWiFiDefault);
       packConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", packConfig.isWiFiEnabled);
       packConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", packConfig.resetWifiPassword);
 
@@ -1906,6 +1921,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.bargraphOverheatBlink = extractBoolFromJson(jsonBody, "bargraphOverheatBlink", wandConfig.bargraphOverheatBlink);
 
       // GPStar II WiFi Toggles
+      wandConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", wandConfig.enableWiFiDefault);
       wandConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", wandConfig.isWiFiEnabled);
       wandConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", wandConfig.resetWifiPassword);
 

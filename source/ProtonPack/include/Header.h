@@ -426,6 +426,7 @@ void powercellDraw(uint8_t i_start = 0);
 #ifdef ESP32
   enum WIFI_USER_MODES { WIFI_DEFAULT, WIFI_ENABLED, WIFI_DISABLED };
   enum WIFI_USER_MODES WIFI_USER_MODE = WIFI_DEFAULT;
+  enum WIFI_USER_MODES WIFI_BOOT_MODE = WIFI_DISABLED;
   bool b_initial_wifi_setup_finished = false; // Used to offset demo light mode startup by 1 loop.
 #endif
 

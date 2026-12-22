@@ -119,6 +119,18 @@ void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
       attenuatorSerialSend(A_ION_ARM_SWITCH_OFF);
     break;
 
+    case A_ENABLE_PACK_WIFI:
+    #ifdef ESP32
+      if(WIFI_USER_MODE != WIFI_ENABLED) {
+        WIFI_USER_MODE = WIFI_ENABLED;
+      }
+    #endif
+    break;
+
+    case A_ENABLE_WAND_WIFI:
+      wandSerialSend(A_ENABLE_WAND_WIFI);
+    break;
+
     case A_WARNING_CANCELLED:
       // Tell wand to reset overheat warning.
       wandSerialSend(A_WARNING_CANCELLED);

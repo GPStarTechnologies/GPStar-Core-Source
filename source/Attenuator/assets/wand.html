@@ -390,6 +390,15 @@
         </p>
         <div class="setting">
           <label class="toggle-switchy" data-text="yesno" data-label="left">
+            <input id="enableWiFiDefault" name="enableWiFiDefault" type="checkbox" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+            <span class="label">Enable WiFi by Default:</span>
+          </label>
+        </div>
+        <div class="setting">
+          <label class="toggle-switchy" data-text="yesno" data-label="left">
             <input id="isWiFiEnabled" name="isWiFiEnabled" type="checkbox" />
             <span class="toggle">
               <span class="switch"></span>
@@ -485,6 +494,7 @@
         setToggle("bargraphOverheatBlink", settings.bargraphOverheatBlink);
         setValue("bargraphIdleAnimation", settings.bargraphIdleAnimation ?? 1);
         setValue("bargraphFireAnimation", settings.bargraphFireAnimation ?? 1);
+        setToggle("enableWiFiDefault", settings.enableWiFiDefault);
         setToggle("isWiFiEnabled", settings.isWiFiEnabled);
         setToggle("resetWifiPassword", settings.resetWifiPassword);
 
@@ -573,11 +583,14 @@
                 // Enable all WiFi controls.
                 showEl("gpstar2");
                 setToggle("isWiFiEnabled", settings.isWiFiEnabled);
+                enableEl("enableWiFiDefault");
                 enableEl("isWiFiEnabled");
                 enableEl("resetWifiPassword");
               } else {
                 // Hide any GPStar II options when not available.
                 hideEl("gpstar2");
+                disableEl("enableWiFiDefault");
+                disableEl("isWiFiEnabled");
                 disableEl("resetWifiPassword");
               }
 
@@ -654,6 +667,7 @@
           bargraphOverheatBlink: getToggle("bargraphOverheatBlink"),
           bargraphIdleAnimation: getInt("bargraphIdleAnimation") ?? 1,
           bargraphFireAnimation: getInt("bargraphFireAnimation") ?? 1,
+          enableWiFiDefault: getToggle("enableWiFiDefault"),
           isWiFiEnabled: getToggle("isWiFiEnabled"),
           resetWifiPassword: getToggle("resetWifiPassword"),
         };

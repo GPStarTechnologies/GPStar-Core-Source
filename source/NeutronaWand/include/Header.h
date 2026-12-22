@@ -556,6 +556,7 @@ const uint16_t i_ms_power_indicator_blink = 500;
 #ifdef ESP32
   enum WIFI_USER_MODES { WIFI_DEFAULT, WIFI_ENABLED, WIFI_DISABLED };
   enum WIFI_USER_MODES WIFI_USER_MODE = WIFI_DEFAULT;
+  enum WIFI_USER_MODES WIFI_BOOT_MODE = WIFI_DISABLED;
 #endif
 
 /*

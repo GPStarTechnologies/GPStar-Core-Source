@@ -79,10 +79,12 @@ void getWandPrefsObject() {
   // Return an indication of whether the device is an ESP32 or not.
 #ifdef ESP32
   wandConfig.isESP32 = true;
+  wandConfig.enableWiFiDefault = WIFI_BOOT_MODE == WIFI_ENABLED;
   wandConfig.isWiFiEnabled = wirelessMgr->isWifiActive(); // Set true if Wifi is physically enabled.
   wandConfig.resetWifiPassword = false; // Always set to false to prevent repeated resets.
 #else
   wandConfig.isESP32 = false;
+  wandConfig.enableWiFiDefault = false;
   wandConfig.isWiFiEnabled = false;
   wandConfig.resetWifiPassword = false;
 #endif
@@ -592,7 +594,12 @@ void handleWandPrefsUpdate() {
     wandConfig.resetWifiPassword = false;
   }
 
-  if(wandConfig.isWiFiEnabled) {
+  WIFI_BOOT_MODE = wandConfig.enableWiFiDefault ? WIFI_ENABLED : WIFI_DISABLED;
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
+    WIFI_USER_MODE = WIFI_ENABLED;
+    restartWireless();
+  }
+  else if(wandConfig.isWiFiEnabled) {
     // Flag indicates WiFi should be enabled, whether by default or user choice.
     if(WIFI_USER_MODE != WIFI_ENABLED && !wirelessMgr->isWifiActive()) {
       // If the WiFi user-mode is default or disabled, and WiFi is not already active,

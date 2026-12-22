@@ -89,6 +89,7 @@ struct objConfigEEPROM {
   uint8_t overheatLevel1;
   uint8_t barrelSwitchPolarity;
   uint8_t wandVibration;
+  uint8_t wifi_on_boot;
 } gObjConfigEEPROM;
 
 // Save LED settings to Preferences using the global instance
@@ -292,6 +293,7 @@ void saveConfigEEPROM() {
   gObjConfigEEPROM.overheatLevel1 = b_overheat_level_1 ? 2 : 1;
   gObjConfigEEPROM.barrelSwitchPolarity = i_barrel_switch_polarity;
   gObjConfigEEPROM.wandVibration = i_wand_vibration;
+  gObjConfigEEPROM.wifi_on_boot = WIFI_BOOT_MODE == WIFI_ENABLED;
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;
@@ -328,6 +330,7 @@ void clearConfigEEPROM() {
   }
 
   gObjConfigEEPROM = {};
+  WIFI_BOOT_MODE = WIFI_DISABLED;
 
   updateCRCEEPROM(eepromCRC());
 }
@@ -372,6 +375,8 @@ void readEEPROM() {
   uint32_t storedCrc = getCRCEEPROM();
   uint32_t calcCrc = eepromCRC();
   if(storedCrc == calcCrc) {
+    WIFI_BOOT_MODE = gObjConfigEEPROM.wifi_on_boot ? WIFI_ENABLED : WIFI_DISABLED;
+
     // Map loaded values to runtime variables as needed
     if(gObjConfigEEPROM.crossTheStreams == 2) {
       gpstarWand.setFiringModeCTS(); // At least the CTS mode is enabled.

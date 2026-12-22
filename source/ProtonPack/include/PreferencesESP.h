@@ -100,6 +100,7 @@ struct objConfigEEPROM {
   uint8_t disable_lid_detection;
   uint8_t fadeout_idle_sounds;
   uint8_t fadeout_idle_delay;
+  uint8_t wifi_on_boot;
 } gObjConfigEEPROM;
 
 // Save LED settings to Preferences
@@ -252,6 +253,7 @@ void saveConfigEEPROM() {
   gObjConfigEEPROM.disable_lid_detection = b_disable_lid_detection ? 2 : 1;
   gObjConfigEEPROM.fadeout_idle_sounds = b_fadeout_idle_sounds ? 2 : 1;
   gObjConfigEEPROM.fadeout_idle_delay = i_idle_fadeout_delay / 1000;
+  gObjConfigEEPROM.wifi_on_boot = WIFI_BOOT_MODE == WIFI_ENABLED;
 
   if(preferences.begin("config", false)) {
     preferences.putBytes("config", &gObjConfigEEPROM, sizeof(gObjConfigEEPROM));
@@ -280,6 +282,7 @@ void clearConfigEEPROM() {
   }
 
   gObjConfigEEPROM = {};
+  WIFI_BOOT_MODE = WIFI_DISABLED;
 
   updateCRCEEPROM(eepromCRC());
 }
@@ -289,6 +292,8 @@ void readEEPROM() {
   uint32_t storedCrc = getCRCEEPROM();
   uint32_t calcCrc = eepromCRC();
   if(storedCrc == calcCrc) {
+    WIFI_BOOT_MODE = gObjConfigEEPROM.wifi_on_boot ? WIFI_ENABLED : WIFI_DISABLED;
+
     if(gObjLEDEEPROM.powercell_count == HASLAB_POWERCELL_LED_COUNT || gObjLEDEEPROM.powercell_count == MAX_POWERCELL_LED_COUNT) {
       i_powercell_num_leds = gObjLEDEEPROM.powercell_count;
 

@@ -721,32 +721,41 @@ void loop() {
   // Get the current temperature from the HDC1080 sensor.
   readTemperature();
 
-  // Take action with Wifi based on user preference and presence of the Attenuator.
-  switch(WIFI_USER_MODE) {
-    case WIFI_DISABLED:
-      shutdownWireless(); // Keep the WiFi off (function will only take action if WiFi is still on).
-    break;
+  // Keep WiFi enabled when requested, regardless of the Attenuator connection.
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
+    WIFI_USER_MODE = WIFI_ENABLED;
+    if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+      restartWireless();
+    }
+  }
+  else {
+    // Take action with Wifi based on user preference and presence of the Attenuator.
+    switch(WIFI_USER_MODE) {
+      case WIFI_DISABLED:
+        shutdownWireless(); // Keep the WiFi off (function will only take action if WiFi is still on).
+      break;
 
-    case WIFI_ENABLED:
-      // Force the WiFi to remain on, disregarding any Attenuator connection.
-      if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
-        // Begin by setting up WiFi as a prerequisite to all else.
-        restartWireless();
-      }
-    break;
+      case WIFI_ENABLED:
+        // Force the WiFi to remain on, disregarding any Attenuator connection.
+        if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+          // Begin by setting up WiFi as a prerequisite to all else.
+          restartWireless();
+        }
+      break;
 
-    case WIFI_DEFAULT:
-    default:
-      // Take action based solely on the presence of the Attenuator (Connected = WiFi Off, Disconnected = WiFi On).
-      if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
-        // Turn off WiFi and the web server if the Attenuator is connected.
-        shutdownWireless();
-      }
-      else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !wirelessMgr->isWifiActive() && b_pack_post_finish) {
-        // Begin by setting up WiFi as a prerequisite to all else when either disconnected or there was a known a protocol mismatch.
-        restartWireless();
-      }
-    break;
+      case WIFI_DEFAULT:
+      default:
+        // Take action based solely on the presence of the Attenuator (Connected = WiFi Off, Disconnected = WiFi On).
+        if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
+          // Turn off WiFi and the web server if the Attenuator is connected.
+          shutdownWireless();
+        }
+        else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !wirelessMgr->isWifiActive() && b_pack_post_finish) {
+          // Begin by setting up WiFi as a prerequisite to all else when either disconnected or there was a known a protocol mismatch.
+          restartWireless();
+        }
+      break;
+    }
   }
 
   if(!b_initial_wifi_setup_finished) {

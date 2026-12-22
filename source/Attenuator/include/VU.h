@@ -113,26 +113,22 @@ class AttenuatorVUMeter : public VUMeter {
         mgr.setPixelColor(led_upper, C_BLACK, 0);
       }
 
-      // Lower LED: Cool colors for low VU levels (0-127)
+      // Lower LED: Cool colors for low VU levels, held at Aqua above 127
       // Shows Purple → Blue → Aqua as VU increases
-      if(i_zone_level <= 127) {
-        ColorID lower_color;
+      ColorID lower_color;
+      uint8_t i_lower_level = i_zone_level > 127 ? 127 : i_zone_level;
 
-        if(i_zone_level >= 85) {
-          // Aqua region: 85-127
-          lower_color = C_AQUA;
-        } else if(i_zone_level >= 43) {
-          // Blue region: 43-84
-          lower_color = C_BLUE;
-        } else {
-          // Purple region: 0-42
-          lower_color = C_PURPLE;
-        }
-        mgr.setPixelColor(led_lower, lower_color, i_zone_level);
+      if(i_lower_level >= 85) {
+        // Aqua region: 85-127
+        lower_color = C_AQUA;
+      } else if(i_lower_level >= 43) {
+        // Blue region: 43-84
+        lower_color = C_BLUE;
       } else {
-        // Above 127: Turn off lower LED
-        mgr.setPixelColor(led_lower, C_BLACK, 0);
+        // Purple region: 0-42
+        lower_color = C_PURPLE;
       }
+      mgr.setPixelColor(led_lower, lower_color, i_lower_level);
     }
 
 };

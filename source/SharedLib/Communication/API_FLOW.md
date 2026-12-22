@@ -60,6 +60,8 @@ The following is an alphabetical listing of all `API_COMMAND` enums found in `Co
 | A_DIMMING_DECREASE                             |         |         |         | X       |
 | A_DIMMING_INCREASE                             |         |         |         | X       |
 | A_DIMMING_TOGGLE                               |         |         |         | X       |
+| A_ENABLE_PACK_WIFI                             |         | X       |         |         |
+| A_ENABLE_WAND_WIFI                             |         | X       | X       |         |
 | A_EXTRA_WAND_SOUNDS_STOP                       |         |         |         | X       |
 | A_FIRING                                       | X       |         |         | X       |
 | A_FIRING_ALT_MIX                               |         |         |         | X       |

@@ -137,6 +137,8 @@ void registerWebRoutes() {
   addSimpleRoute("/pack/smoke/off", HTTP_PUT, handleToggleSmoke, "Smoke off", "Disables smoke effects", TAG_DEVICE_CONTROL);
   addSimpleRoute("/pack/vibration/on", HTTP_PUT, handleToggleVibration, "Vibration on", "Enables vibration feedback", TAG_DEVICE_CONTROL);
   addSimpleRoute("/pack/vibration/off", HTTP_PUT, handleToggleVibration, "Vibration off", "Disables vibration feedback", TAG_DEVICE_CONTROL);
+  addSimpleRoute("/pack/wifi/enable", HTTP_PUT, handleEnablePackWifi, "Enable pack WiFi", "Enables WiFi on the Proton Pack", TAG_DEVICE_CONTROL);
+  addSimpleRoute("/wand/wifi/enable", HTTP_PUT, handleEnableWandWifi, "Enable wand WiFi", "Requests the Neutrona Wand to enable WiFi", TAG_DEVICE_CONTROL);
 
   // Stream Mode Control
   addSimpleRoute("/pack/stream/proton", HTTP_PUT, handleStreamModeChange, "Proton stream", "Changes stream mode to standard Proton [default]", TAG_STREAM_MODES);

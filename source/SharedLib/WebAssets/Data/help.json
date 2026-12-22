@@ -117,6 +117,7 @@
     "ledPowercellLum": "Sets the brightness level (20-100%) for the power cell LEDs.",
     "ledInvertPowercell": "When enabled, reverses the direction of the power cell LED animation (bottom-to-top becomes top-to-bottom, or vice versa).",
     "ledVGPowercell": "When enabled, uses the currently selected stream colour scheme for the power cell LEDs instead of staying blue.",
+    "enableWiFiDefault": "When enabled, forces Proton Pack WiFi on and overrides automatic WiFi shutdown based on Attenuator presence.",
     "isWiFiEnabled": "Enables or disables the WiFi radio on GPStar II Proton Pack. Recommended to keep disabled to conserve battery unless performing updates or configuration.",
     "resetWifiPassword": "When enabled during settings save, resets the WiFi password back to the factory default. Useful if you've forgotten your custom password."
   },
@@ -156,6 +157,7 @@
     "ledWandCount": "Specifies the barrel LED configuration: Hasbro (5 LEDs), Frutto (49 LEDs), GPStar Neutrona Barrel (50 LEDs), GPStar Neutrona Barrel II (49 LEDs + IR), or GPStar Neutrona Barrel Mini (2 LEDs).",
     "ledWandHue": "Sets the custom colour hue (2-360 degrees) for the barrel LEDs in Spectral Custom stream mode.",
     "ledWandSat": "Sets the colour saturation percentage (2-100%) for the barrel LEDs in Spectral Custom stream mode.",
+    "enableWiFiDefault": "When enabled, forces Neutrona Wand WiFi on and overrides automatic WiFi shutdown based on Proton Pack presence.",
     "isWiFiEnabled": "Enables or disables the WiFi radio on GPStar II Neutrona Wand. Recommended to keep disabled to conserve battery unless performing updates or sensor calibration.",
     "resetWifiPassword": "When enabled during settings save, resets the WiFi password back to the factory default. Useful if you've forgotten your custom password."
   },

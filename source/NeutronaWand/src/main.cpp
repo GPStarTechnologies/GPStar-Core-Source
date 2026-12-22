@@ -809,36 +809,42 @@ void loop() {
   // Run checks on web-related tasks.
   webLoops();
 
-  // Check if the emergency WiFi toggle has been tripped.
-  if(WIFI_USER_MODE != WIFI_ENABLED && !switch_activate.on() && !switch_vent.on() && !switch_wand.on() && switch_intensify.on() && switch_mode.longPress()) {
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
     WIFI_USER_MODE = WIFI_ENABLED;
-    playEffect(S_VOICE_WAND_WIFI_ENABLED);
+    restartWireless();
   }
+  else {
+    // Check if the emergency WiFi toggle has been tripped.
+    if(WIFI_USER_MODE != WIFI_ENABLED && !switch_activate.on() && !switch_vent.on() && !switch_wand.on() && switch_intensify.on() && switch_mode.longPress()) {
+      WIFI_USER_MODE = WIFI_ENABLED;
+      playEffect(S_VOICE_WAND_WIFI_ENABLED);
+    }
 
-  // Take action with Wifi based on user preference.
-  switch(WIFI_USER_MODE) {
-    case WIFI_ENABLED:
-      // Begin by setting up WiFi as a prerequisite to all else.
-      restartWireless();
-    break;
-
-    case WIFI_DISABLED:
-      // Do not start WiFi or the web server.
-      shutdownWireless();
-    break;
-
-    case WIFI_DEFAULT:
-    default:
-      // Take action based solely on the presence of the Pack (Connected = WiFi Off, Disconnected = WiFi On).
-      if(WAND_CONN_STATE == PACK_CONNECTED || (WAND_CONN_STATE == PACK_DISCONNECTED && i_boot_connection_count < 10)) {
-        // Turn off WiFi and the web server if the Pack is connected.
-        shutdownWireless();
-      }
-      else if(!wirelessMgr->isWifiActive()) {
+    // Take action with Wifi based on user preference.
+    switch(WIFI_USER_MODE) {
+      case WIFI_ENABLED:
         // Begin by setting up WiFi as a prerequisite to all else.
         restartWireless();
-      }
-    break;
+      break;
+
+      case WIFI_DISABLED:
+        // Do not start WiFi or the web server.
+        shutdownWireless();
+      break;
+
+      case WIFI_DEFAULT:
+      default:
+        // Take action based solely on the presence of the Pack (Connected = WiFi Off, Disconnected = WiFi On).
+        if(WAND_CONN_STATE == PACK_CONNECTED || (WAND_CONN_STATE == PACK_DISCONNECTED && i_boot_connection_count < 10)) {
+          // Turn off WiFi and the web server if the Pack is connected.
+          shutdownWireless();
+        }
+        else if(!wirelessMgr->isWifiActive()) {
+          // Begin by setting up WiFi as a prerequisite to all else.
+          restartWireless();
+        }
+      break;
+    }
   }
 #endif
 

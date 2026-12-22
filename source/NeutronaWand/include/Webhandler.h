@@ -352,6 +352,7 @@ String getWandConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Wand"] = wandConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = wandConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = wandConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_audio_version > 1);
@@ -2060,6 +2061,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.bargraphOverheatBlink = extractBoolFromJson(jsonBody, "bargraphOverheatBlink", wandConfig.bargraphOverheatBlink);
 
       // GPStar II WiFi Toggles
+      wandConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", wandConfig.enableWiFiDefault);
       wandConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", wandConfig.isWiFiEnabled);
       wandConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", wandConfig.resetWifiPassword);
 

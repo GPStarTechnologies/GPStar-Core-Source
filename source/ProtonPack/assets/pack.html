@@ -447,6 +447,15 @@
       <div class="block left">
         <div class="setting">
           <label class="toggle-switchy" data-text="yesno" data-label="left">
+            <input id="enableWiFiDefault" name="enableWiFiDefault" type="checkbox" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+            <span class="label">Enable WiFi by Default:</span>
+          </label>
+        </div>
+        <div class="setting">
+          <label class="toggle-switchy" data-text="yesno" data-label="left">
             <input id="resetWifiPassword" name="resetWifiPassword" type="checkbox" />
             <span class="toggle">
               <span class="switch"></span>
@@ -566,6 +575,7 @@
         setHtml("pcLumOut", getValue("ledPowercellLum"));
         setToggle("ledVGPowercell", settings.ledVGPowercell);
 
+        setToggle("enableWiFiDefault", settings.enableWiFiDefault);
         setToggle("isWiFiEnabled", settings.isWiFiEnabled);
         setToggle("resetWifiPassword", settings.resetWifiPassword);
 
@@ -691,6 +701,7 @@
           ledPowercellLum: getInt("ledPowercellLum") || 100,
           ledVGPowercell: getToggle("ledVGPowercell"),
 
+          enableWiFiDefault: getToggle("enableWiFiDefault"),
           isWiFiEnabled: true,
           resetWifiPassword: getToggle("resetWifiPassword"),
         };

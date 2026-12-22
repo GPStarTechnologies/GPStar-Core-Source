@@ -71,6 +71,7 @@ struct __attribute__((packed)) PackPrefs {
   bool ledVGPowercell : 1;
   bool audioVolumeBoosted : 1; // Whether audio is boosted by +10dB or not
   bool gpstarAudioLed : 1;
+  bool enableWiFiDefault : 1; // Always enable Wifi on boot (true)
   bool isWiFiEnabled : 1; // WiFi Enabled (true) or Disabled (false)
   bool resetWifiPassword : 1;
 };
@@ -111,6 +112,7 @@ struct __attribute__((packed)) WandPrefs {
   bool bargraphOverheatBlink : 1;
   bool audioVolumeBoosted : 1; // Whether audio is boosted by +10dB or not
   bool gpstarAudioLed : 1;
+  bool enableWiFiDefault : 1; // Always enable Wifi on boot (true)
   bool isWiFiEnabled : 1; // WiFi Enabled (true) or Disabled (false)
   bool resetWifiPassword : 1;
 };
