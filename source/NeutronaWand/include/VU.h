@@ -43,8 +43,8 @@ void wandBarrelLightsOff();
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
  */
-constexpr uint8_t i_music_vu_attack_ms = 50;                // Attack time for LED envelope (rapid response)
-constexpr uint8_t i_music_vu_release_ms = 150;              // Release time for LED envelope (smooth fade)
+constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
+constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
 
 /*
  * Class that owns all VU Meter state and display for the Neutrona Wand.
@@ -64,7 +64,7 @@ class WandVUMeter : public VUMeter {
       return vuData.vu;
     }
 
-    // Returns the frequency zone (0-5)
+    // Returns the frequency zone (0-7)
     uint8_t getFrequencyZone() const {
       return vuData.zone;
     }
@@ -76,9 +76,14 @@ class WandVUMeter : public VUMeter {
 
     // Updates VU meter with new VU data from the pack
     // d[0] = raw VU (0-255)
-    // d[1] = frequency zone (0-5)
+    // d[1] = frequency zone (0-7)
     // d[2] = normalized position (0-255)
     void update(uint8_t i_vu, uint8_t i_zone = 0, uint8_t i_pos = 0);
+
+    // Changes the eight colors used by the Wand VU display.
+    void setPalette(const LED_Palette8& palette) {
+      c_vu_palette = palette;
+    }
 
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
@@ -111,6 +116,7 @@ class WandVUMeter : public VUMeter {
 
   private:
     void drawBarrel();
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
     millisDelay ms_music_vu_draw;
 };
 
@@ -130,7 +136,7 @@ void clearMusicVU() {
  *
  * Receives raw VU level, frequency zone, and position values.
  * d[0] = raw VU (0-255)
- * d[1] = frequency zone (0-5)
+ * d[1] = frequency zone (0-7)
  * d[2] = normalized position (0-255)
  */
 void WandVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
@@ -186,17 +192,17 @@ void WandVUMeter::drawBarrel() {
       return;
   }
 
-  const ColorID c_palette[] = { C_PURPLE, C_BLUE, C_GREEN, C_YELLOW, C_ORANGE, C_RED };
-  uint8_t i_zone = min((uint8_t)(getDisplayPosition() * 6.0f), (uint8_t)5);
+  uint8_t i_zone = min((uint8_t)(getDisplayPosition() * VU_ZONE_COUNT), VU_ZONE_MAX);
   uint8_t i_lit_rows = getDisplaySegments(i_rows);
-  uint8_t i_brightness = (uint8_t)((uint16_t)(50 + i_zone * 10) * 255 / 100);
+  uint8_t i_brightness_percent = 50 + (uint16_t)i_zone * 50 / VU_ZONE_MAX;
+  uint8_t i_brightness = (uint8_t)((uint16_t)i_brightness_percent * 255 / 100);
   ColorOrder i_color_order = WAND_BARREL_LED == HASBRO_BARREL ? ORDER_GRB : ORDER_RGB;
   auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
 
   for(uint8_t i_row = 0; i_row < i_rows; i_row++) {
-    uint8_t i_color = ((uint16_t)i_row * 10 + i_rows - 1) / (2 * (i_rows - 1));
+    uint8_t i_color = ((uint16_t)i_row * VU_ZONE_MAX * 2 + i_rows - 1) / (2 * (i_rows - 1));
     LED_RGB c_color = i_row < i_lit_rows
-      ? barrelMgr.getColorRaw(c_palette[min(i_color, i_zone)], i_brightness, i_color_order)
+      ? barrelMgr.getColorRaw(c_vu_palette.colors[min(i_color, i_zone)], i_brightness, i_color_order)
       : LED_RGB_BLACK;
 
     for(uint8_t i_led = 0; i_led < i_leds_per_row; i_led++) {

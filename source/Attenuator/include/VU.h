@@ -27,7 +27,7 @@
  * Music Volume Unit (VU) Meter - Settings and State
  *
  * Displays music intensity on the bargraph (HT16K33 segment display)
- * and upper/lower indicator LEDs with named RGB colors.
+ * and upper/lower indicator LEDs using the selected VU palette.
  * 
  * Triggered by A_MUSIC_VU API command from the Proton Pack.
  * Only active when: pack is OFF and music is playing.
@@ -43,8 +43,8 @@ void deviceBodyLightsOff();
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
  */
-constexpr uint8_t i_music_vu_attack_ms = 50;                // Attack time for LED envelope (rapid response)
-constexpr uint8_t i_music_vu_release_ms = 150;              // Release time for LED envelope (smooth fade)
+constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
+constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
 
 /*
  * Class that owns all VU Meter state and display for the Attenuator.
@@ -63,7 +63,7 @@ class AttenuatorVUMeter : public VUMeter {
       return vuData.vu;
     }
 
-    // Returns the frequency zone (0-5)
+    // Returns the frequency zone (0-7)
     uint8_t getFrequencyZone() const {
       return vuData.zone;
     }
@@ -75,9 +75,14 @@ class AttenuatorVUMeter : public VUMeter {
 
     // Updates VU meter with new VU data from the pack
     // d[0] = raw VU (0-255)
-    // d[1] = frequency zone (0-5)
+    // d[1] = frequency zone (0-7)
     // d[2] = normalized position (0-255)
     void update(uint8_t i_vu, uint8_t i_zone = 0, uint8_t i_pos = 0);
+
+    // Changes the eight colors used by the Attenuator VU display.
+    void setPalette(const LED_Palette8& palette) {
+      c_vu_palette = palette;
+    }
 
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
@@ -90,7 +95,7 @@ class AttenuatorVUMeter : public VUMeter {
       }
     }
 
-    // Updates the upper/lower LED colors based on current VU level with named colors
+    // Updates the upper/lower LED colors based on current VU level and selected palette.
     void draw() {
       if(!isVUActive()) {
         return; // Only update when VU display is active
@@ -100,48 +105,23 @@ class AttenuatorVUMeter : public VUMeter {
       uint8_t led_upper = mgr.getMappedIndex(UPPER_LED);
       uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
 
+      uint8_t i_zone = min((uint8_t)(getDisplayPosition() * VU_ZONE_COUNT), VU_ZONE_MAX);
       uint8_t i_zone_level = (uint8_t)(getDisplayPosition() * 255.0f + 0.5f);
 
-      // Upper LED: Warm colors for high VU levels (128-255)
-      // Shows Yellow → Orange → Red as VU increases
-      if(i_zone_level >= 128) {
-        ColorID upper_color;
-        uint8_t i_local_level = i_zone_level - 128; // Normalize to 0-127
-
-        if(i_local_level >= 85) {
-          // Red region: 213-255
-          upper_color = C_RED;
-        } else if(i_local_level >= 42) {
-          // Orange region: 170-212
-          upper_color = C_ORANGE;
-        } else {
-          // Yellow region: 128-169
-          upper_color = C_YELLOW;
-        }
-        mgr.setPixelColor(led_upper, upper_color, i_zone_level);
+      // Upper LED uses the brighter half of the VU palette.
+      if(i_zone >= VU_ZONE_COUNT / 2) {
+        mgr.setPixelColor(led_upper, c_vu_palette.colors[i_zone], i_zone_level);
       } else {
-        // Below 128: Turn off upper LED
         mgr.setPixelColor(led_upper, C_BLACK, 0);
       }
 
-      // Lower LED: Cool colors for low VU levels, held at Aqua above 127
-      // Shows Purple → Blue → Aqua as VU increases
-      ColorID lower_color;
       uint8_t i_lower_level = i_zone_level > 127 ? 127 : i_zone_level;
-
-      if(i_lower_level >= 85) {
-        // Aqua region: 85-127
-        lower_color = C_AQUA;
-      } else if(i_lower_level >= 43) {
-        // Blue region: 43-84
-        lower_color = C_BLUE;
-      } else {
-        // Purple region: 0-42
-        lower_color = C_PURPLE;
-      }
-      mgr.setPixelColor(led_lower, lower_color, i_lower_level);
+      uint8_t i_lower_zone = min(i_zone, (uint8_t)(VU_ZONE_COUNT / 2 - 1));
+      mgr.setPixelColor(led_lower, c_vu_palette.colors[i_lower_zone], i_lower_level);
     }
 
+  private:
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
 };
 
 // Define the AttenuatorVUMeter pointer globally (initialized to nullptr).

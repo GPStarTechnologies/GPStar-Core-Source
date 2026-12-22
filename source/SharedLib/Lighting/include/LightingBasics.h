@@ -110,6 +110,16 @@ enum ColorID : uint8_t {
 };
 
 /**
+ * LED_Palette8: A platform-independent 8-color palette.
+ * 
+ * This provides a simple, driver-agnostic container using the LED_RGB type.
+ * Palettes distribute colors across pixels for transitions and lighting effects.
+ */
+struct LED_Palette8 {
+  ColorID colors[8];
+};
+
+/**
  * LED_Palette16: A platform-independent 16-color palette.
  * 
  * This provides a simple, driver-agnostic container using the LED_RGB type.

@@ -24,15 +24,15 @@
 
 // Library Structs/ENUMs
 
-// Defines the common struct for VU data, which can be used by other includes throughout the code.
+constexpr uint8_t VU_ZONE_COUNT = 8;
+constexpr uint8_t VU_ZONE_MAX = VU_ZONE_COUNT - 1;
+
+// Shared raw/calculated VU state; device-specific LED targets belong in the derived meter class.
 struct VUData {
   uint8_t vu = 0;              // Current raw VU value from the sound card.
   uint8_t prev_vu = 0;         // Previous raw VU value, used to send only on change.
   float db = 0.0f;             // Approximate dB level relative to full scale.
-  uint8_t zone = 0;            // Colour zone from 0 (softest) to 5 (loudest).
-  uint8_t pcell = 0;           // Count of Power Cell LEDs to illuminate.
-  uint8_t cycLid = 0;          // Count of outer Cyclotron LEDs to illuminate.
-  uint8_t cycCake = 0;         // Count of inner Cyclotron LEDs to illuminate.
+  uint8_t zone = 0;            // Colour zone from 0 (softest) to VU_ZONE_MAX (loudest).
   float peak = 0.0f;           // Running peak raw VU value. Jumps up at once and decays slowly.
   float floor = 0.0f;          // Running floor raw VU value. Drops at once and recovers slowly.
   float kick = 0.0f;           // Temporary position boost after a sudden rise. Decays over time.
@@ -41,46 +41,100 @@ struct VUData {
 };
 
 /*
- * VUMeter: Standard VU management class which performs calculations for intensity, color, fading, etc.
+ * VUMeter: Standard VU management class for calculating intensity, approximate dB, colour
+ * zones, and display position. It is the common base for device-specific meters such as the
+ * Pack, Wand, and Attenuator, and is intended to be created once per device project.
  *
- * Intended to be created as a single instance for a device project (eg. Pack, Wand, Attenuator)
+ * Device-specific code supplies readings; this class does not poll the audio card or set a
+ * fixed sampling interval. Data enters through either of these methods:
+ * - update() accepts a raw reading and timestamp, then calculates dB, peak/floor tracking,
+ *   kick boost, normalized position, and zone.
+ * - setData() stores a raw reading, zone, and normalized position calculated elsewhere,
+ *   without recalculating dB or peak/floor tracking.
+ *
+ * update() tracks a peak that rises immediately and decays gradually, and a floor that drops
+ * immediately and recovers upward gradually. A large sudden rise adds a temporary boost to
+ * the normalized position. These are peak/floor envelopes, not running averages.
+ * Display helpers smooth the position using attack/release times and map it to segments.
+ * Device-specific subclasses provide activation and device-specific display integration.
  */
 class VUMeter {
   public:
+    // Creates the meter with its standard tuning settings.
     VUMeter();
 
-    // Returns whether the device's VU display should be active; made virtual to allow override by-device.
+    // Raw reading treated as 0 dB. Default: 100; one raw-reading unit is one increment in i_vu.
+    // Expected range: greater than 0. Raising it lowers the calculated dB for the same raw reading.
+    float f_vu_full_scale;
+
+    // dB assigned when the raw reading is zero. Default: -48 dB; expected range: 0 dB or lower.
+    // More negative values lower the reported dB for a zero reading.
+    float f_db_floor;
+
+    // Peak fall rate. Default: 1.5 raw-reading units/second; expected range: 0 or greater.
+    // Higher values make the tracked peak fall faster.
+    float f_peak_decay_per_sec;
+
+    // Floor rise rate. Default: 0.5 raw-reading units/second; expected range: 0 or greater.
+    // Higher values make the tracked floor rise faster.
+    float f_floor_recover_per_sec;
+
+    // Minimum peak-to-floor distance. Default: 10 raw-reading units; expected range: greater than 0.
+    // When this minimum sets the peak, higher values widen the range and lower position for the same reading.
+    float f_min_span;
+
+    // Increase needed to trigger a kick. Default: 8 raw-reading units; expected range: 0 or greater.
+    // Higher values require a larger jump, so kicks occur less often.
+    float f_kick_vu_delta_threshold;
+
+    // Amount added to meter position on a kick, where 0.0 is empty and 1.0 is full.
+    // Default: 0.3 adds 30% of the full meter range; higher values make each kick jump larger.
+    float f_kick_boost;
+
+    // Fade rate for the temporary boost. At the default 2.0, a full-scale boost (1.0) fades to zero in 0.5 seconds.
+    // The default boost (0.3) fades in about 0.15 seconds; actual updates occur when update() is called.
+    // Expected range: 0 or greater. Higher values make the kick fade faster.
+    float f_kick_decay_per_sec;
+
+    // Base default is inactive. Device-specific subclasses override this to report whether their meter is active.
     virtual bool isVUActive() const {
       return false;
     }
 
-    // Read-only access to the latest VU state, for the web UI and animations.
+    // Returns read-only access to the latest raw and calculated state.
     const VUData& getData() const {
       return vuData;
     }
 
-    // Converts the raw VU value into dB, normalized position, and colour zone.
-    // The timestamp is in milliseconds.
+    // Processes a new raw VU reading, updating dB, peak/floor tracking, kick boost,
+    // normalized position, and colour zone.
+    // i_vu is the raw reading; ms_now is the current timestamp in milliseconds for rate calculations.
+    // The caller supplies time instead of this class calling millis(), keeping clock access platform-specific
+    // and allowing tests to use controlled timestamps.
     void update(uint8_t i_vu, uint32_t ms_now);
 
-    // Stores received VU data without recalculating it. Position is scaled from 0-255 to 0.0-1.0.
+    // Stores a raw reading and externally-calculated zone/position without recalculating dB or peak/floor state.
+    // i_vu is the raw reading, i_zone is the supplied zone, and i_pos (0-255) is scaled to 0.0-1.0.
     void setData(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos);
 
-    // Smooths the received position using full-range attack and release times.
+    // Smooths the displayed position toward the latest position using attack/release durations in milliseconds.
+    // ms_now is the current timestamp; ms_attack controls rising motion and ms_release controls falling motion.
     void updateDisplayPosition(uint32_t ms_now, uint16_t ms_attack, uint16_t ms_release);
 
+    // Returns the smoothed display position in the normalized 0.0-1.0 range.
     float getDisplayPosition() const {
       return f_display_position;
     }
 
-    // Maps the smoothed position to a bar with one segment lit at minimum.
+    // Maps the smoothed position to i_total bar segments; returns zero if there are no segments.
+    // For a non-empty bar, at least one segment is selected.
     uint8_t getDisplaySegments(uint8_t i_total) const;
 
   protected:
-    VUData vuData; // Single VU State.
+    VUData vuData; // Latest raw and calculated state, available to device-specific subclasses.
 
   private:
-    float f_display_position = 0.0f;
-    uint32_t ms_display_update = 0;
-    bool b_display_initialized = false;
+    float f_display_position = 0.0f; // Smoothed position currently shown by the display (0.0-1.0).
+    uint32_t ms_display_update = 0; // Timestamp of the previous display-smoothing update.
+    bool b_display_initialized = false; // Whether display smoothing has received its first update.
 };

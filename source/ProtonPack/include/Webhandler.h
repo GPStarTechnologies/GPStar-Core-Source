@@ -685,7 +685,7 @@ void sendMusicVU() {
     JsonDocument jsonVU;
     jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
     jsonVU["pos"] = roundf(vuData.position * 1000.0f) / 1000.0f; // Position within the running peak/floor range, including kick (0.0-1.0).
-    jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-5).
+    jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-7).
     String vuPayload;
     serializeJson(jsonVU, vuPayload);
     events.send(vuPayload.c_str(), "vu", millis());

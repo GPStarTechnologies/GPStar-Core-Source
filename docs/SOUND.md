@@ -31,7 +31,7 @@ The compatibility matrix below notes whether a device is compatible with major v
 
 <sup>6</sup> The GPStar Audio v111 firmware resolves issues relating to channel allocation during heavy utilization, and adds new rapid-fire sound effect functionality. This update was released as part of the 6.2.0 firmware.
 
-<sup>7</sup> The GPStar Audio v112 firmware introduces real-time VU data and a track name retrieval ability, along with minor performance improvements.
+<sup>7</sup> The GPStar Audio v112 firmware introduces real-time VU data and a track tag name retrieval ability, along with minor performance improvements.
 
 > As of version 6.1.0 of the software all devices with a web UI will accurately report the firmware version of the GPStar Audio device it controls. For the Attenuator and Proton Pack both will reflect the Proton Pack's audio device. Compare the reported version number to the latest firmware version to know if an update is necessary.
 

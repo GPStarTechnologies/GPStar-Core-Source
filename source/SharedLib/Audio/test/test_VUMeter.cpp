@@ -41,7 +41,7 @@ TEST_F(VUMeterFixture, TracksRangeAndDecaysKick) {
   EXPECT_EQ(vuMeter.getData().prev_vu, 10);
   EXPECT_FLOAT_EQ(vuMeter.getData().kick, 0.3f);
   EXPECT_FLOAT_EQ(vuMeter.getData().position, 1.0f);
-  EXPECT_EQ(vuMeter.getData().zone, 5);
+  EXPECT_EQ(vuMeter.getData().zone, 7);
 
   vuMeter.update(11, 1200);
   EXPECT_FLOAT_EQ(vuMeter.getData().peak, 28.5f);
@@ -50,9 +50,50 @@ TEST_F(VUMeterFixture, TracksRangeAndDecaysKick) {
   EXPECT_EQ(vuMeter.getData().zone, 0);
 }
 
+TEST_F(VUMeterFixture, MapsNormalizedReadingToEightZones) {
+  vuMeter.f_peak_decay_per_sec = 0.0f;
+  vuMeter.f_floor_recover_per_sec = 0.0f;
+  vuMeter.f_min_span = 100.0f;
+  vuMeter.f_kick_vu_delta_threshold = 256.0f;
+
+  const uint8_t i_readings[VU_ZONE_COUNT] = {0, 13, 25, 38, 50, 63, 75, 88};
+  for(uint8_t i_zone = 0; i_zone < VU_ZONE_COUNT; i_zone++) {
+    vuMeter.update(i_readings[i_zone], 100 + i_zone * 100);
+    EXPECT_EQ(vuMeter.getData().zone, i_zone);
+  }
+}
+
 TEST_F(VUMeterFixture, CalculatesFullScaleDecibels) {
   vuMeter.update(100, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
+}
+
+TEST(VUMeterConfigurationTest, UsesRuntimeTuningValues) {
+  VUMeter meter;
+  meter.f_vu_full_scale = 200.0f;
+  meter.f_db_floor = -60.0f;
+  meter.f_peak_decay_per_sec = 4.0f;
+  meter.f_floor_recover_per_sec = 2.0f;
+  meter.f_min_span = 20.0f;
+  meter.f_kick_vu_delta_threshold = 12.0f;
+  meter.f_kick_boost = 0.2f;
+  meter.f_kick_decay_per_sec = 1.0f;
+
+  meter.update(0, 100);
+  EXPECT_FLOAT_EQ(meter.getData().db, -60.0f);
+
+  meter.update(10, 200);
+  EXPECT_NEAR(meter.getData().db, -26.0206f, 0.0001f);
+  EXPECT_FLOAT_EQ(meter.getData().floor, 0.2f);
+  EXPECT_FLOAT_EQ(meter.getData().peak, 20.2f);
+  EXPECT_FLOAT_EQ(meter.getData().kick, 0.0f);
+
+  meter.f_kick_vu_delta_threshold = 4.0f;
+  meter.update(20, 300);
+  EXPECT_FLOAT_EQ(meter.getData().kick, 0.2f);
+
+  meter.update(20, 400);
+  EXPECT_FLOAT_EQ(meter.getData().kick, 0.1f);
 }
 
 TEST_F(VUMeterFixture, StoresReceivedValuesWithoutRecalculating) {
@@ -62,10 +103,10 @@ TEST_F(VUMeterFixture, StoresReceivedValuesWithoutRecalculating) {
   EXPECT_FLOAT_EQ(vuMeter.getData().position, 128.0f / 255.0f);
   EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
 
-  vuMeter.setData(100, 5, 255);
+  vuMeter.setData(100, 7, 255);
   EXPECT_EQ(vuMeter.getData().prev_vu, 25);
   EXPECT_EQ(vuMeter.getData().vu, 100);
-  EXPECT_EQ(vuMeter.getData().zone, 5);
+  EXPECT_EQ(vuMeter.getData().zone, 7);
   EXPECT_FLOAT_EQ(vuMeter.getData().position, 1.0f);
 
   vuMeter.setData(0, 0, 0);

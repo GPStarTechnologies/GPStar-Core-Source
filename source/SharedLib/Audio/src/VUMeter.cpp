@@ -24,18 +24,17 @@
 // Library Header
 #include <VUMeter.h>
 
-namespace {
-constexpr float VU_FULL_SCALE = 100.0f;
-constexpr float DB_FLOOR = -48.0f;
-constexpr float PEAK_DECAY_PER_SEC = 1.5f;
-constexpr float FLOOR_RECOVER_PER_SEC = 0.5f;
-constexpr float MIN_SPAN = 10.0f;
-constexpr float KICK_THRESHOLD = 8.0f;
-constexpr float KICK_BOOST = 0.3f;
-constexpr float KICK_DECAY_PER_SEC = 2.0f;
+// Start with the standard settings; callers can adjust these public fields afterward.
+VUMeter::VUMeter()
+  : f_vu_full_scale(100.0f),
+    f_db_floor(-48.0f),
+    f_peak_decay_per_sec(1.5f),
+    f_floor_recover_per_sec(0.5f),
+    f_min_span(10.0f),
+    f_kick_vu_delta_threshold(8.0f),
+    f_kick_boost(0.3f),
+    f_kick_decay_per_sec(2.0f) {
 }
-
-VUMeter::VUMeter() = default;
 
 void VUMeter::setData(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
   vuData.prev_vu = vuData.vu;
@@ -70,32 +69,32 @@ void VUMeter::update(uint8_t i_vu, uint32_t ms_now) {
 
   vuData.prev_vu = vuData.vu;
   vuData.vu = i_vu;
-  vuData.db = (i_vu > 0) ? 20.0f * log10f(i_vu / VU_FULL_SCALE) : DB_FLOOR;
+  vuData.db = (i_vu > 0) ? 20.0f * log10f(i_vu / f_vu_full_scale) : f_db_floor;
 
   if(b_first || i_vu > vuData.peak) {
     vuData.peak = i_vu;
   }
   else {
-    vuData.peak = fmaxf((float)i_vu, vuData.peak - PEAK_DECAY_PER_SEC * f_elapsed_sec);
+    vuData.peak = fmaxf((float)i_vu, vuData.peak - f_peak_decay_per_sec * f_elapsed_sec);
   }
 
   if(b_first || i_vu < vuData.floor) {
     vuData.floor = i_vu;
   }
   else {
-    vuData.floor = fminf((float)i_vu, vuData.floor + FLOOR_RECOVER_PER_SEC * f_elapsed_sec);
+    vuData.floor = fminf((float)i_vu, vuData.floor + f_floor_recover_per_sec * f_elapsed_sec);
   }
 
-  vuData.peak = fmaxf(vuData.peak, vuData.floor + MIN_SPAN);
+  vuData.peak = fmaxf(vuData.peak, vuData.floor + f_min_span);
   float f_pos = fmaxf(0.0f, fminf((i_vu - vuData.floor) / (vuData.peak - vuData.floor), 1.0f));
 
-  if(!b_first && (float)i_vu - vuData.prev_vu > KICK_THRESHOLD) {
-    vuData.kick = KICK_BOOST;
+  if(!b_first && (float)i_vu - vuData.prev_vu > f_kick_vu_delta_threshold) {
+    vuData.kick = f_kick_boost;
   }
   else {
-    vuData.kick = fmaxf(0.0f, vuData.kick - KICK_DECAY_PER_SEC * f_elapsed_sec);
+    vuData.kick = fmaxf(0.0f, vuData.kick - f_kick_decay_per_sec * f_elapsed_sec);
   }
 
   vuData.position = fmaxf(0.0f, fminf(f_pos + vuData.kick, 1.0f));
-  vuData.zone = (uint8_t)fminf(vuData.position * 6.0f, 5.0f);
+  vuData.zone = (uint8_t)fminf(vuData.position * VU_ZONE_COUNT, VU_ZONE_MAX);
 }

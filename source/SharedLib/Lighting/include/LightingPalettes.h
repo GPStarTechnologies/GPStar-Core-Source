@@ -32,6 +32,18 @@
  * across the application. ColorIDs will be mapped to HSV triplets.
  */
 
+ inline LED_Palette8 getPaletteVUDefault() {
+  return {{
+    C_PURPLE, C_BLUE, C_AQUA, C_DARK_GREEN, C_CHARTREUSE, C_YELLOW, C_ORANGE, C_RED
+  }};
+}
+
+ inline LED_Palette8 getPaletteVUFlames() {
+  return {{
+    C_LIGHT_BLUE, C_YELLOW, C_ORANGE, C_RED5, C_RED4, C_RED3, C_RED2, C_RED
+  }};
+}
+
 inline LED_Palette16 getPaletteProton() {
   return {{
     C_RED2, C_RED2, C_RED2, C_NAVY_BLUE, C_RED5, C_RED5, C_RED5, C_BLACK,
