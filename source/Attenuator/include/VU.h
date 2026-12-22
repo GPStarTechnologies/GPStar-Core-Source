@@ -42,6 +42,8 @@ void deviceBodyLightsOff();
 /*
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
+ *
+ * NOTE: Relies on audio.getVU() from a GPStar Audio device to return the latest value from the GPStar Audio device.
  */
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.

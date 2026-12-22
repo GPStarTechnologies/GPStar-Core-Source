@@ -42,7 +42,10 @@ void wandBarrelLightsOff();
 /*
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
+ *
+ * NOTE: Relies on audio.getVU() from a GPStar Audio device to return the latest value from the GPStar Audio device.
  */
+constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage at the softest level. Rises to 100% at the loudest.
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
 
@@ -194,7 +197,7 @@ void WandVUMeter::drawBarrel() {
 
   uint8_t i_zone = min((uint8_t)(getDisplayPosition() * VU_ZONE_COUNT), VU_ZONE_MAX);
   uint8_t i_lit_rows = getDisplaySegments(i_rows);
-  uint8_t i_brightness_percent = 50 + (uint16_t)i_zone * 50 / VU_ZONE_MAX;
+  uint8_t i_brightness_percent = i_vu_brightness_floor + (uint16_t)i_zone * (100 - i_vu_brightness_floor) / VU_ZONE_MAX;
   uint8_t i_brightness = (uint8_t)((uint16_t)i_brightness_percent * 255 / 100);
   ColorOrder i_color_order = WAND_BARREL_LED == HASBRO_BARREL ? ORDER_GRB : ORDER_RGB;
   auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);

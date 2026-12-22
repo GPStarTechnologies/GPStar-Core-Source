@@ -27,14 +27,15 @@ inline uint8_t getBrightness(uint8_t i_percent);
 uint8_t cyclotronLookupTable(uint8_t index);
 
 /*
- * VU Meter - Settings and State
+ * VU Meter Constants
+ * Attack/Release Timing: Smooth LED response to music dynamics
  *
  * NOTE: Relies on audio.getVU() from a GPStar Audio device to return the latest value from the GPStar Audio device.
  */
-constexpr uint8_t i_vu_brightness_floor = 50; // Brightness percentage of the lit LEDs at the softest level. Rises to 100% at the loudest.
-constexpr uint16_t i_vu_attack_ms = 10; // Time in milliseconds for the VU level to step up by one LED. Lower is faster.
-constexpr uint16_t i_vu_release_ms = 20; // Time in milliseconds for the VU level to step down by one LED. Lower is faster.
-constexpr bool b_vu_cyc_reverse = true; // Outer Cyclotron lid bars fill from the bottom up when true, and from the top down when false.
+constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage of the lit LEDs at the softest level. Rises to 100% at the loudest.
+constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
+constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
+constexpr bool b_vu_cyc_reverse = true;        // Outer Cyclotron lid bars fill from the bottom up when true, and from the top down when false.
 
 /*
  * Class that owns all VU Meter state and drawing for the Power Cell and Cyclotron.
@@ -62,7 +63,7 @@ class PackVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
-    // Lights the Power Cell LEDs up to the displayed VU level, which rises and falls one LED at a time toward i_vu_pcell_target.
+    // Lights the Power Cell LEDs up to the displayed VU level, easing across the full LED range toward i_vu_pcell_target.
     // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
     void drawPowercell();
 
@@ -87,6 +88,9 @@ class PackVUMeter : public VUMeter {
     uint32_t ms_vu_cake_last_draw = 0; // Timestamp of the last Inner Cyclotron cake VU draw.
     float f_vu_display_cake = 0.0f; // Displayed Inner Cyclotron cake VU level in LEDs, rising and falling toward i_vu_cyc_cake_target.
     LED_Palette8 c_vu_palette = getPaletteVUDefault();
+
+    // Moves a displayed LED count toward its target in normalized full-range attack/release time.
+    static float easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms);
 
     // Loudness zone 0 to 7 for a displayed level of f_leds lit LEDs out of i_total.
     // Uses the eased display level, not the raw packet value, so zones only change as LEDs actually light or go dark.
@@ -183,6 +187,42 @@ ColorID PackVUMeter::vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone) {
   return c_vu_palette.colors[min(i_position, i_zone_limit)];
 }
 
+// Apply attack/release time to the full 1-to-i_total LED range, so duration does not depend on bar size.
+float PackVUMeter::easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms) {
+  if(i_total == 0 || i_target == 0) {
+    return 0.0f;
+  }
+
+  if(i_total == 1) {
+    return (float)i_target;
+  }
+
+  // Match the other VU displays, which show at least one segment at normalized position 0.
+  if(f_display < 1.0f) {
+    f_display = 1.0f;
+  }
+
+  if(f_display < i_target) {
+    if(i_music_vu_attack_ms == 0) {
+      return (float)i_target;
+    }
+
+    float f_step = (float)(i_total - 1) * f_elapsed_ms / i_music_vu_attack_ms;
+    return min((float)i_target, f_display + f_step);
+  }
+
+  if(f_display > i_target) {
+    if(i_music_vu_release_ms == 0) {
+      return (float)i_target;
+    }
+
+    float f_step = (float)(i_total - 1) * f_elapsed_ms / i_music_vu_release_ms;
+    return max((float)i_target, f_display - f_step);
+  }
+
+  return f_display;
+}
+
 // Scales a base brightness by loudness: i_vu_brightness_floor% at zone 0, rising to 100% at zone 7.
 uint8_t PackVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
   uint8_t i_top = min(i_zone, VU_ZONE_MAX);
@@ -207,14 +247,7 @@ void PackVUMeter::drawPowercell() {
   float f_elapsed = (float)(ms_now - ms_vu_last_draw);
   ms_vu_last_draw = ms_now;
 
-  // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
-  // A time of 0 means no easing, so the level jumps straight to the target.
-  if(f_vu_display_leds < i_vu_pcell_target) {
-    f_vu_display_leds = (i_vu_attack_ms == 0) ? (float)i_vu_pcell_target : min((float)i_vu_pcell_target, f_vu_display_leds + f_elapsed / i_vu_attack_ms);
-  }
-  else {
-    f_vu_display_leds = (i_vu_release_ms == 0) ? (float)i_vu_pcell_target : max((float)i_vu_pcell_target, f_vu_display_leds - f_elapsed / i_vu_release_ms);
-  }
+  f_vu_display_leds = easeDisplayLevel(f_vu_display_leds, i_vu_pcell_target, i_powercell_num_leds, f_elapsed);
 
   uint8_t i_zone = vuZoneFromLeds(f_vu_display_leds, i_powercell_num_leds);
 
@@ -268,14 +301,7 @@ void PackVUMeter::drawCyclotron() {
   float f_elapsed = (float)(ms_now - ms_vu_cyc_last_draw);
   ms_vu_cyc_last_draw = ms_now;
 
-  // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
-  // A time of 0 means no easing, so the level jumps straight to the target.
-  if(f_vu_display_cyc < i_vu_cyc_lid_target) {
-    f_vu_display_cyc = (i_vu_attack_ms == 0) ? (float)i_vu_cyc_lid_target : min((float)i_vu_cyc_lid_target, f_vu_display_cyc + f_elapsed / i_vu_attack_ms);
-  }
-  else {
-    f_vu_display_cyc = (i_vu_release_ms == 0) ? (float)i_vu_cyc_lid_target : max((float)i_vu_cyc_lid_target, f_vu_display_cyc - f_elapsed / i_vu_release_ms);
-  }
+  f_vu_display_cyc = easeDisplayLevel(f_vu_display_cyc, i_vu_cyc_lid_target, i_cyclotron_num_leds, f_elapsed);
 
   // Build the physical LED order from the lookup table, clockwise from top right. Empty slots (0) are skipped.
   uint8_t i_ring[OUTER_CYCLOTRON_LED_MAX] = { 0 };
@@ -359,14 +385,7 @@ void PackVUMeter::drawInnerCake() {
   float f_elapsed = (float)(ms_now - ms_vu_cake_last_draw);
   ms_vu_cake_last_draw = ms_now;
 
-  // Move the displayed level toward the target: one LED per i_vu_attack_ms going up, one per i_vu_release_ms going down.
-  // A time of 0 means no easing, so the level jumps straight to the target.
-  if(f_vu_display_cake < i_vu_cyc_cake_target) {
-    f_vu_display_cake = (i_vu_attack_ms == 0) ? (float)i_vu_cyc_cake_target : min((float)i_vu_cyc_cake_target, f_vu_display_cake + f_elapsed / i_vu_attack_ms);
-  }
-  else {
-    f_vu_display_cake = (i_vu_release_ms == 0) ? (float)i_vu_cyc_cake_target : max((float)i_vu_cyc_cake_target, f_vu_display_cake - f_elapsed / i_vu_release_ms);
-  }
+  f_vu_display_cake = easeDisplayLevel(f_vu_display_cake, i_vu_cyc_cake_target, i_inner_cyclotron_cake_num_leds, f_elapsed);
 
   uint8_t i_brightness = getBrightness(i_cyclotron_inner_brightness);
   auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
