@@ -1176,6 +1176,12 @@ void playVentSounds() {
 }
 
 void packStartup(bool fullStartup) {
+#ifdef ESP32
+  if(PACK_STATE == MODE_OFF && vuMeter->hasDisplayed()) {
+    // Only perform clearing if just turning on from a previously-off state.
+    vuMeter->clear();
+  }
+#endif
   PACK_STATE = MODE_ON;
   PACK_ACTION_STATE = ACTION_IDLE;
 

@@ -33,8 +33,6 @@ var musicTrackStart = 0,
     musicTrackCurrent = 0,
     musicTrackList = [];
 
-
-
 // Initialize connection wrappers
 const wsClient = new WebSocketClient({
   onMessage: onWSMessage
@@ -61,7 +59,7 @@ const esManager = new EventSourceManager({
     },
     'vu': (data) => {
       try {
-        updateMusicViz(JSON.parse(data));
+        updateMusicViz(JSON.parse(data), "#22c55e");
       } catch (e) {}
     }
   }
@@ -850,19 +848,25 @@ function updateEquipment(jObj) {
     // Music Playback Status
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
-      setHtml("playbackStatus", "Music Playing");
-      setHtml("playbackTrack", jObj.musicTitle);
+      if (jObj.musicTitle != "") {
+        setHtml("playbackStatus", "Playing: " + jObj.musicTitle);
+      } else {
+        setHtml("playbackStatus", "Music Playing");
+      }
     } else if (jObj.musicPaused) {
       // If music is playing AND paused, show that status.
       setHtml("playbackStatus", "Music Paused");
     } else {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
-      setHtml("playbackTrack", "");
     }
+
+    // Clear the meter when music is not playing.
     if (!(jObj.musicPlaying && !jObj.musicPaused)) {
-      clearMusicViz(); // Clear the meter when music is not playing.
+      clearMusicViz();
     }
+
+    // Update the toggle states for looping/shuffling.
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
 

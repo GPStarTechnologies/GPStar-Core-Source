@@ -121,9 +121,9 @@ function getStreamColor(cMode, iTheme) {
 
 /** Music VU Meter - Shared by the Proton Pack, Attenuator, and Neutrona Wand index pages **/
 
-// Viz Color Scheme: Zones 1-3 green, 4-5 yellow, 6 red (zero-based indices 0-5).
-const viz_zone_colors = ["#32cd32", "#32cd32", "#32cd32", "#ffd700", "#ffd700", "#ff0000"];
-let i_viz_steps = 15; // Number of steps across the bar, matching the Power Cell LED count.
+// Viz Color Scheme: Zones 1-3 green, 4-6 yellow, 7-8 red (zero-based indices 0-7).
+const viz_zone_colors = ["#32cd32", "#32cd32", "#32cd32", "#ffd700", "#ffd700", "#ffd700", "#ff0000", "#ff0000"];
+let i_viz_steps = 16; // Number of steps across the bar, set to 2x the zone count.
 let i_viz_rise_ms = 20; // Time in milliseconds to rise one step. Lower is faster.
 let i_viz_fall_ms = 30; // Time in milliseconds to fall one step. Lower is faster.
 let f_viz_display = 0; // Displayed fill, from 0 to 100 percent.
@@ -132,7 +132,7 @@ let i_viz_timer = null; // Animation timer ID, started once per page.
 
 // Moves the displayed fill toward the target one step at a time.
 function stepMusicViz() {
-  const fill = getEl("musicVizFill");
+  const fill = getEl("musicVizBar");
   if (!fill) return;
 
   const f_step = 100 / i_viz_steps;
@@ -154,22 +154,22 @@ function startMusicViz() {
   }
 }
 
-// Sets the meter target from "vu" event data (pos and zone).
-function updateMusicViz(jObj) {
-  const fill = getEl("musicVizFill");
+// Sets the meter target from "vu" event data (pos and zone), optionally using a fixed color.
+function updateMusicViz(jObj, color = null) {
+  const fill = getEl("musicVizBar");
   if (!fill) return;
 
   const f_pos = Math.max(0, Math.min(1, jObj.pos ?? 0));
   const zone = Math.max(0, Math.min(viz_zone_colors.length - 1, jObj.zone ?? 0));
   f_viz_target = Math.round(f_pos * i_viz_steps) / i_viz_steps * 100;
-  fill.style.background = viz_zone_colors[zone];
+  fill.style.background = color ?? viz_zone_colors[zone];
 }
 
 // Resets the meter to zero. Called from the status update whenever music is not playing.
 function clearMusicViz() {
   if (f_viz_display === 0 && f_viz_target === 0) return;
 
-  const fill = getEl("musicVizFill");
+  const fill = getEl("musicVizBar");
   if (!fill) return;
 
   f_viz_display = 0;

@@ -35,6 +35,11 @@ void notifyWSClients(); // From Webhandler.h
 void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
   switch(i_command) {
     case A_PACK_ON:
+      if(!b_pack_on && WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+        // Clear the VU display before marking the Pack as on.
+        vuMeter->clear();
+      }
+
       // Pack is on.
       b_pack_on = true;
       b_pack_shutting_down = false;
@@ -206,10 +211,8 @@ void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
         case 1:
         default:
           // Music stopped.
-          if(b_playing_music) {
-            b_playing_music = false;
-            vuMeter->clear();
-          }
+          b_playing_music = false;
+          clearMusicVU();
           b_music_paused = false;
         break;
         case 2:

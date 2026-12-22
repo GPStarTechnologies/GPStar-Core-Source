@@ -197,6 +197,7 @@ void getPackPrefsObject() {
   packConfig.wandQuickBootup = !b_wand_long_startup;
   packConfig.audioVolumeBoosted = b_audio_boost;
   packConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
+  packConfig.vuColorTheme = i_vu_color_theme;
 
   if(VIBRATION_MODE_EEPROM > 0) {
     packConfig.packVibration = VIBRATION_MODE_EEPROM;
@@ -778,6 +779,7 @@ void handlePackPrefsUpdate() {
 
   // GPStar Audio LED Status
   b_gpstar_audio_led_enabled = packConfig.gpstarAudioLed;
+  setVUColorTheme(packConfig.vuColorTheme);
 
   // Update system values and reset as needed.
   sendDebug(F("Running update functions..."));

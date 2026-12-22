@@ -162,6 +162,13 @@
           <span class="label">GPStar Audio Status LED:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="vuColorTheme">VU Color Theme:</label>
+        <select id="vuColorTheme" name="vuColorTheme">
+          <option value="0">Default</option>
+          <option value="1">Flames</option>
+        </select>
+      </div>
     </div>
 
     <h1>Cyclotron Lid</h1>
@@ -539,6 +546,7 @@
         setToggle("demoLightMode", settings.demoLightMode);
         setToggle("audioVolumeBoosted", settings.audioVolumeBoosted);
         setToggle("gpstarAudioLed", settings.gpstarAudioLed);
+        setValue("vuColorTheme", settings.vuColorTheme || 0);
 
         setValue("ledCycLidCount", settings.ledCycLidCount || 36);
         setValue("ledCycLidHue", convertRange(settings.ledCycLidHue || 254, [1, 254], [0, 360]));
@@ -617,9 +625,10 @@
               }
 
               if (!settings.gpstarAudio) {
-                // Hide the GPStar Audio LED Status toggle if pack is not using GPStar Audio.
+                // Hide the GPStar Audio toggles if pack is not using GPStar Audio.
                 hideEl("gpstarAudioLedToggle");
                 disableEl("gpstarAudioLed");
+                disableEl("vuColorTheme");
               }
 
               // Valid settings were received and both the pack and wand are off, so allow updating settings.
@@ -670,6 +679,7 @@
           demoLightMode: getToggle("demoLightMode"),
           audioVolumeBoosted: getToggle("audioVolumeBoosted"),
           gpstarAudioLed: getToggle("gpstarAudioLed"),
+          vuColorTheme: getInt("vuColorTheme") || 0,
 
           ledCycLidCount: getInt("ledCycLidCount") || 12,
           ledCycLidHue: convertRange(getInt("ledCycLidHue"), [0, 360], [1, 254]) || 254,

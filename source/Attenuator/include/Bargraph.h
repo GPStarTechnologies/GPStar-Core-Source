@@ -108,6 +108,7 @@ void bargraphMusicVU() {
       bargraphSetElement(i, i < i_target_level);
     }
     bargraphCommitChanges();
+    vuMeter->markDisplayed();
     ms_vu_bargraph.start(i_bargraph_delay);
   }
 }

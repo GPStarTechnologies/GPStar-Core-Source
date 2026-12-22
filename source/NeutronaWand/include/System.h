@@ -2739,6 +2739,10 @@ void modeError() {
 }
 
 void modeActivate() {
+  if(WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+    vuMeter->clear();
+  }
+
   // Clear counter until user begins firing.
   i_bmash_count = 0;
   b_wand_mash_lockout = false;
@@ -8035,6 +8039,9 @@ void wandExitEEPROMMenu() {
 // Toggle between Standalone and non-Standalone operational modes.
 void toggleStandaloneMode(bool on) {
   if(on) {
+    if(WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+      vuMeter->clear();
+    }
     WAND_CONN_STATE = NC_BENCHTEST;
     b_wand_standalone = true;
     b_pack_on = true; // Pretend that the pack (not really attached) has been powered on.

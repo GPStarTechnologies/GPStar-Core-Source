@@ -110,6 +110,7 @@ void getWandPrefsObject() {
   wandConfig.extraProtonSounds = b_stream_effects;
   wandConfig.audioVolumeBoosted = b_audio_boost;
   wandConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
+  wandConfig.vuColorTheme = i_vu_color_theme;
 
   switch(WAND_YEAR_MODE) {
     case YEAR_DEFAULT:
@@ -489,6 +490,7 @@ void handleWandPrefsUpdate() {
   b_wand_boot_errors = wandConfig.wandBootError;
   b_stream_effects = wandConfig.extraProtonSounds;
   b_gpstar_audio_led_enabled = wandConfig.gpstarAudioLed;
+  setVUColorTheme(wandConfig.vuColorTheme);
 
   switch(wandConfig.defaultYearModeWand) {
     case 1:
@@ -756,6 +758,11 @@ void handlePacket(uint8_t i_packet_type) {
 
       // Set whether the Proton Pack is currently on or off.
       if(wandSyncData.packOn) {
+        if(!b_pack_on && WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+          // Sync told us the pack is on but we have not yet reflected that state.
+          vuMeter->clear();
+        }
+
         // Pack is on.
         b_pack_on = true;
       }
@@ -816,10 +823,8 @@ void handlePacket(uint8_t i_packet_type) {
         case 1:
         default:
           // Music stopped.
-          if(b_playing_music) {
-            b_playing_music = false;
-            vuMeter->clear();
-          }
+          b_playing_music = false;
+          clearMusicVU();
           b_music_paused = false;
         break;
         case 2:

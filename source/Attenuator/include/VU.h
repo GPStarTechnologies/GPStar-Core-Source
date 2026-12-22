@@ -86,21 +86,47 @@ class AttenuatorVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
+    bool setColorTheme(uint8_t i_theme) {
+      if(!isValidVUColorTheme(i_theme)) {
+        return false;
+      }
+      i_vu_color_theme = i_theme;
+      return true;
+    }
+
+    uint8_t getColorTheme() const {
+      return i_vu_color_theme;
+    }
+
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
 
-    // Clears the VU display when the pack and wand are off.
+    // Tracks whether the VU display has written to the LEDs or bargraph.
+    bool hasDisplayed() const {
+      return b_vu_displayed;
+    }
+
+    void markDisplayed() {
+      b_vu_displayed = true;
+    }
+
+    // Clears the LEDs and bargraph used by the VU display.
     void clear() {
-      if(!b_pack_on && !b_pack_shutting_down && !b_wand_on) {
-        deviceBodyLightsOff();
-        bargraphOff();
-      }
+      deviceBodyLightsOff();
+      bargraphOff();
+      b_vu_displayed = false;
     }
 
     // Updates the upper/lower LED colors based on current VU level and selected palette.
     void draw() {
       if(!isVUActive()) {
         return; // Only update when VU display is active
+      }
+
+      uint8_t i_theme = getColorTheme();
+      if(i_theme != i_applied_vu_theme) {
+        setPalette(getPaletteVUForTheme(i_theme));
+        i_applied_vu_theme = i_theme;
       }
 
       auto& mgr = LightingManager::getInstance();
@@ -120,10 +146,14 @@ class AttenuatorVUMeter : public VUMeter {
       uint8_t i_lower_level = i_zone_level > 127 ? 127 : i_zone_level;
       uint8_t i_lower_zone = min(i_zone, (uint8_t)(VU_ZONE_COUNT / 2 - 1));
       mgr.setPixelColor(led_lower, c_vu_palette.colors[i_lower_zone], i_lower_level);
+      markDisplayed();
     }
 
   private:
+    bool b_vu_displayed = false;
     LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
 };
 
 // Define the AttenuatorVUMeter pointer globally (initialized to nullptr).

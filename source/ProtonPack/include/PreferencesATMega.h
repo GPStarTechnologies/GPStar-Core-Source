@@ -79,6 +79,7 @@ struct objLEDEEPROM {
   uint8_t vg_powercell;
   uint8_t vg_cyclotron;
   uint8_t gpstar_audio_led;
+  uint8_t vu_color_theme;
 };
 
 /*
@@ -322,6 +323,8 @@ void readEEPROM() {
       b_gpstar_audio_led_enabled = (obj_led_eeprom.gpstar_audio_led > 1);
       setAudioLED(b_gpstar_audio_led_enabled);
     }
+
+    setVUColorTheme(obj_led_eeprom.vu_color_theme);
 
     // Update the LED counts for the Proton Pack.
     resetCyclotronLEDs();
@@ -616,7 +619,8 @@ void saveLEDEEPROM() {
     i_center_led_fade,
     i_vg_powercell,
     i_vg_cyclotron,
-    i_gpstar_audio_led
+    i_gpstar_audio_led,
+    i_vu_color_theme
   };
 
   // Save and update our object in the EEPROM.

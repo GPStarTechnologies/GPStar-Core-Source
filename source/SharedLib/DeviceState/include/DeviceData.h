@@ -50,6 +50,7 @@ struct __attribute__((packed)) PackPrefs {
   uint8_t ledPowercellHue = 2; // Spectral custom colour/hue 2-254
   uint8_t ledPowercellSat = 2; // Spectral custom saturation 2-254
   uint8_t ledPowercellLum = 50; // Brightness 20-100
+  uint8_t vuColorTheme = 0; // VU colour palette choice
   bool isESP32 : 1;
   bool fadeoutIdleSounds : 1;
   bool ribbonCableAlarm : 1; // Ignore ribbon cable switch state
@@ -96,6 +97,7 @@ struct __attribute__((packed)) WandPrefs {
   uint8_t numBargraphSegments = 28; // [28=28-segment,30=30-segment]
   uint8_t bargraphIdleAnimation = 1; // [1=System,2=SuperHero,3=ModeOriginal]
   uint8_t bargraphFireAnimation = 1; // [1=System,2=SuperHero,3=ModeOriginal]
+  uint8_t vuColorTheme = 0; // VU colour palette choice
   bool isESP32 : 1;
   bool wandSoundsToPack : 1;
   bool rgbVentEnabled : 1;

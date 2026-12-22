@@ -288,6 +288,13 @@
           <span class="label">GPStar Audio Status LED:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="vuColorTheme">VU Color Theme:</label>
+        <select id="vuColorTheme" name="vuColorTheme">
+          <option value="0">Default</option>
+          <option value="1">Flames</option>
+        </select>
+      </div>
     </div>
 
     <h1>Bargraph Options</h1>
@@ -485,6 +492,7 @@
         setToggle("extraProtonSounds", settings.extraProtonSounds);
         setToggle("audioVolumeBoosted", settings.audioVolumeBoosted);
         setToggle("gpstarAudioLed", settings.gpstarAudioLed);
+        setValue("vuColorTheme", settings.vuColorTheme || 0);
         setValue("defaultYearModeWand", settings.defaultYearModeWand ?? 1);
         setValue("defaultYearModeCTS", settings.defaultYearModeCTS ?? 1);
         setValue("defaultWandVolume", settings.defaultWandVolume || 100);
@@ -595,9 +603,10 @@
               }
 
               if (!settings.gpstarAudio) {
-                // Hide the GPStar Audio LED Status toggle if wand is not using GPStar Audio.
+                // Hide the GPStar Audio toggles if wand is not using GPStar Audio.
                 hideEl("gpstarAudioLedToggle");
                 disableEl("gpstarAudioLed");
+                disableEl("vuColorTheme");
               }
 
               // Valid settings were received and both the pack and wand are off, so allow updating settings.
@@ -659,6 +668,7 @@
           extraProtonSounds: getToggle("extraProtonSounds"),
           audioVolumeBoosted: getToggle("audioVolumeBoosted"),
           gpstarAudioLed: getToggle("gpstarAudioLed"),
+          vuColorTheme: getInt("vuColorTheme") || 0,
           defaultYearModeWand: getInt("defaultYearModeWand") ?? 1,
           defaultYearModeCTS: getInt("defaultYearModeCTS") ?? 1,
           defaultWandVolume: getInt("defaultWandVolume") || 100,

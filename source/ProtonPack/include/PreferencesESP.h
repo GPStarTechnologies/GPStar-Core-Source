@@ -69,6 +69,7 @@ struct objLEDEEPROM {
   uint8_t vg_powercell;
   uint8_t vg_cyclotron;
   uint8_t gpstar_audio_led;
+  uint8_t vu_color_theme;
 } gObjLEDEEPROM;
 
 struct objConfigEEPROM {
@@ -164,6 +165,7 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.vg_powercell = b_powercell_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.vg_cyclotron = b_cyclotron_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.gpstar_audio_led = b_gpstar_audio_led_enabled ? 2 : 1;
+  gObjLEDEEPROM.vu_color_theme = i_vu_color_theme;
 
   if(preferences.begin("led", false)) {
     preferences.putBytes("led", &gObjLEDEEPROM, sizeof(gObjLEDEEPROM));
@@ -485,6 +487,8 @@ void readEEPROM() {
       b_gpstar_audio_led_enabled = (gObjLEDEEPROM.gpstar_audio_led > 1);
       setAudioLED(b_gpstar_audio_led_enabled);
     }
+
+    setVUColorTheme(gObjLEDEEPROM.vu_color_theme);
 
     // Update the LED counts for the Proton Pack.
     resetCyclotronLEDs();

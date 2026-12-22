@@ -390,10 +390,8 @@ void stopMusic() {
   }
 
   b_music_paused = false;
-  if(b_playing_music) {
-    b_playing_music = false;
-    clearMusicVU();
-  }
+  b_playing_music = false;
+  clearMusicVU();
 }
 
 void pauseMusic() {

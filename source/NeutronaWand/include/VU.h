@@ -48,6 +48,7 @@ void wandBarrelLightsOff();
 constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage at the softest level. Rises to 100% at the loudest.
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
+uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
 
 /*
  * Class that owns all VU Meter state and display for the Neutrona Wand.
@@ -88,20 +89,31 @@ class WandVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
+    bool setColorTheme(uint8_t i_theme) {
+      if(!isValidVUColorTheme(i_theme)) {
+        return false;
+      }
+      i_vu_color_theme = i_theme;
+      return true;
+    }
+
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
 
-    // Clears the VU display when the pack and wand are off.
+    // Returns whether the VU display has written to the Wand LEDs or bargraph.
+    bool hasDisplayed() const {
+      return b_vu_displayed;
+    }
+
+    // Clears the LEDs and bargraph used by the VU display.
     void clear() {
-      if(!b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
-        && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF)) {
-        wandBarrelLightsOff();
-        if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-          bargraphClearAlt();
-        } else {
-          wandBargraphControl(0);
-        }
+      wandBarrelLightsOff();
+      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
+        bargraphClearAlt();
+      } else {
+        wandBargraphControl(0);
       }
+      b_vu_displayed = false;
     }
 
     // Updates the bargraph and barrel LEDs based on current VU level
@@ -110,28 +122,46 @@ class WandVUMeter : public VUMeter {
         return; // Only update when VU display is active
       }
 
+      uint8_t i_theme = i_vu_color_theme;
+      if(i_theme != i_applied_vu_theme) {
+        setPalette(getPaletteVUForTheme(i_theme));
+        i_applied_vu_theme = i_theme;
+      }
+
       if(ms_music_vu_draw.remaining() == 0) {
         bargraphMusicVU();
         drawBarrel();
+        b_vu_displayed = true;
         ms_music_vu_draw.start(DEVICE_REFRESH_MS);
       }
     }
 
   private:
     void drawBarrel();
+    bool b_vu_displayed = false;
     LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
     millisDelay ms_music_vu_draw;
 };
 
 // Define the WandVUMeter pointer globally (initialized to nullptr).
 WandVUMeter* vuMeter = nullptr;
 
+void setVUColorTheme(uint8_t i_theme) {
+  if(!vuMeter->setColorTheme(i_theme)) {
+    sendDebug(F("Invalid VU color theme"));
+  }
+}
+
 /*
  * Bridges stopMusic() in Audio.h to the VU meter's clear method.
  * Audio.h is included before the VU meter class is defined.
  */
 void clearMusicVU() {
-  vuMeter->clear();
+  if(vuMeter->hasDisplayed() && !b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
+    && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF)) {
+    vuMeter->clear();
+  }
 }
 
 /*

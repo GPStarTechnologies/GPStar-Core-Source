@@ -120,6 +120,13 @@
           <span class="label">Invert Bargraph:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="vuColorTheme">VU Color Theme:</label>
+        <select id="vuColorTheme" name="vuColorTheme">
+          <option value="0">Default</option>
+          <option value="1">Flames</option>
+        </select>
+      </div>
     </div>
 
     <h1>Haptics Options</h1>
@@ -273,6 +280,7 @@
               setToggle("bargraph", settings.bargraph);
               setValue("numBargraphSegments", settings.numBargraphSegments || 28);
               setToggle("bargraphInverted", settings.bargraphInverted);
+              setValue("vuColorTheme", settings.vuColorTheme || 0);
               setToggle("deviceLEDs", settings.deviceLEDs);
               setToggle("overheat", settings.overheat);
               setToggle("firing", settings.firing);
@@ -333,6 +341,7 @@
           bargraph: getToggle("bargraph"),
           numBargraphSegments: getInt("numBargraphSegments") || 28,
           bargraphInverted: getToggle("bargraphInverted"),
+          vuColorTheme: getInt("vuColorTheme") || 0,
           deviceLEDs: getToggle("deviceLEDs"),
           overheat: getToggle("overheat"),
           firing: getToggle("firing"),

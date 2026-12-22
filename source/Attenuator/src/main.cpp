@@ -149,6 +149,11 @@ void AnimationTask(void *parameter) {
 
     bool b_vu_active = vuMeter->updateState();
 
+    // Clear the VU output in the animation task before normal lighting takes over.
+    if(vuMeter->hasDisplayed() && (!b_playing_music || b_pack_on || b_wand_on)) {
+      vuMeter->clear();
+    }
+
     // Update LEDs using appropriate colour scheme and environment vars.
     if(b_enable_device_leds && b_vu_active) {
       vuMeter->draw();
@@ -244,6 +249,7 @@ void PreferencesTask(void *parameter) {
     i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
     i_bargraph_steps = i_bargraph_elements / 2;
     b_bargraph_inverted = preferences.getBool("bargraph_inverted", false);
+    vuMeter->setColorTheme(preferences.getUChar("vu_color_theme", VU_COLOR_THEME_DEFAULT));
     b_enable_device_leds = preferences.getBool("use_leds", true);
     b_overheat_feedback = preferences.getBool("use_overheat", true);
     b_firing_feedback = preferences.getBool("fire_feedback", false);
@@ -287,6 +293,7 @@ void PreferencesTask(void *parameter) {
       preferences.putBool("use_buzzer", b_enable_buzzer);
       preferences.putBool("use_vibration", b_enable_vibration);
       preferences.putBool("use_bargraph", b_enable_bargraph);
+      preferences.putUChar("vu_color_theme", vuMeter->getColorTheme());
       preferences.putBool("use_leds", b_enable_device_leds);
       preferences.putBool("use_overheat", b_overheat_feedback);
       preferences.putBool("fire_feedback", b_firing_feedback);

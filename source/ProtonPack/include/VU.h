@@ -36,6 +36,7 @@ constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage of the l
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
 constexpr bool b_vu_cyc_reverse = true;        // Outer Cyclotron lid bars fill from the bottom up when true, and from the top down when false.
+uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
 
 /*
  * Class that owns all VU Meter state and drawing for the Power Cell and Cyclotron.
@@ -63,6 +64,30 @@ class PackVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
+    bool setColorTheme(uint8_t i_theme) {
+      if(!isValidVUColorTheme(i_theme)) {
+        return false;
+      }
+      i_vu_color_theme = i_theme;
+      return true;
+    }
+
+    void applyColorTheme() {
+      uint8_t i_theme = i_vu_color_theme;
+      if(i_theme != i_applied_vu_theme) {
+        setPalette(getPaletteVUForTheme(i_theme));
+        i_applied_vu_theme = i_theme;
+      }
+    }
+
+    // Returns whether the VU display has written to the Pack LEDs.
+    bool hasDisplayed() const {
+      return b_vu_displayed;
+    }
+
+    // Clears the LEDs used by the VU display.
+    void clear();
+
     // Lights the Power Cell LEDs up to the displayed VU level, easing across the full LED range toward i_vu_pcell_target.
     // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
     void drawPowercell();
@@ -77,6 +102,7 @@ class PackVUMeter : public VUMeter {
     void drawInnerCake();
 
   private:
+    bool b_vu_displayed = false; // Whether VU rendering has written to the Pack LEDs.
     uint8_t i_vu_pcell_target = 0; // Target Power Cell LED count derived from the current VU position.
     uint8_t i_vu_cyc_lid_target = 0; // Target outer Cyclotron LED count derived from the current VU position.
     uint8_t i_vu_cyc_cake_target = 0; // Target inner Cyclotron cake LED count derived from the current VU position.
@@ -88,6 +114,7 @@ class PackVUMeter : public VUMeter {
     uint32_t ms_vu_cake_last_draw = 0; // Timestamp of the last Inner Cyclotron cake VU draw.
     float f_vu_display_cake = 0.0f; // Displayed Inner Cyclotron cake VU level in LEDs, rising and falling toward i_vu_cyc_cake_target.
     LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
 
     // Moves a displayed LED count toward its target in normalized full-range attack/release time.
     static float easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms);
@@ -107,6 +134,27 @@ class PackVUMeter : public VUMeter {
 
 // Define the PackVUMeter pointer globally (initialized to nullptr).
 PackVUMeter* vuMeter = nullptr;
+
+void setVUColorTheme(uint8_t i_theme) {
+  if(vuMeter) {
+    if(!vuMeter->setColorTheme(i_theme)) {
+      sendDebug(F("Invalid VU color theme"));
+    }
+  }
+  else if(isValidVUColorTheme(i_theme)) {
+    i_vu_color_theme = i_theme;
+  }
+  else {
+    sendDebug(F("Invalid VU color theme"));
+  }
+}
+
+// Clear the VU display on music stop only while the Pack's normal lights are off.
+void clearMusicVU() {
+  if(vuMeter->hasDisplayed() && PACK_STATE == MODE_OFF && !b_ramp_down) {
+    vuMeter->clear();
+  }
+}
 
 /**
  * Define all PackVUMeter class methods below, using the definition above as merely an interface.
@@ -157,6 +205,26 @@ void PackVUMeter::update(uint8_t i_vu) {
   i_vu_pcell_target = litLeds(i_powercell_num_leds);
   i_vu_cyc_lid_target = litLeds(i_cyclotron_num_leds);
   i_vu_cyc_cake_target = litLeds(i_inner_cyclotron_cake_num_leds);
+}
+
+// Clear only the LED ranges used by the VU display; other lights share these chains.
+void PackVUMeter::clear() {
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
+  for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
+    powercellMgr.setPixelColor(i, C_BLACK);
+  }
+
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
+    cyclotronLidMgr.setPixelColor(i_cyclotron_led_start + i, C_BLACK);
+  }
+
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
+  for(uint8_t i = 0; i < i_inner_cyclotron_cake_num_leds; i++) {
+    innerCakeMgr.setPixelColor(i_ic_cake_start + i, C_BLACK);
+  }
+
+  b_vu_displayed = false;
 }
 
 // Loudness zone 0 to 7 for a displayed level of f_leds lit LEDs out of i_total.
@@ -241,6 +309,8 @@ void PackVUMeter::drawPowercell() {
     return;
   }
 
+  applyColorTheme();
+  b_vu_displayed = true;
   auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   uint8_t i_brightness = getBrightness(i_powercell_brightness);
   uint32_t ms_now = millis();
@@ -297,6 +367,8 @@ void PackVUMeter::drawCyclotron() {
     return;
   }
 
+  applyColorTheme();
+  b_vu_displayed = true;
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cyc_last_draw);
   ms_vu_cyc_last_draw = ms_now;
@@ -381,6 +453,8 @@ void PackVUMeter::drawInnerCake() {
     return;
   }
 
+  applyColorTheme();
+  b_vu_displayed = true;
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cake_last_draw);
   ms_vu_cake_last_draw = ms_now;

@@ -142,6 +142,7 @@ String getDeviceConfig() {
   jsonBody["bargraph"] = b_enable_bargraph;
   jsonBody["numBargraphSegments"] = i_bargraph_elements;
   jsonBody["bargraphInverted"] = b_bargraph_inverted;
+  jsonBody["vuColorTheme"] = vuMeter->getColorTheme();
   jsonBody["deviceLEDs"] = b_enable_device_leds;
   jsonBody["overheat"] = b_overheat_feedback;
   jsonBody["firing"] = b_firing_feedback;
@@ -273,6 +274,7 @@ String getPackConfig() {
     jsonBody["ledVGPowercell"] = packConfig.ledVGPowercell; // true|false
     jsonBody["audioVolumeBoosted"] = packConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = packConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = packConfig.vuColorTheme;
   }
   else {
     jsonBody["prefsAvailable"] = false;
@@ -336,6 +338,7 @@ String getWandConfig() {
     jsonBody["autoVentLight"] = wandConfig.autoVentLight; // true|false
     jsonBody["audioVolumeBoosted"] = wandConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = wandConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = wandConfig.vuColorTheme;
     jsonBody["extraProtonSounds"] = wandConfig.extraProtonSounds; // true|false
     jsonBody["wandBeepLoop"] = wandConfig.wandBeepLoop; // true|false (Afterlife/Frozen Empire Only)
     jsonBody["wandBootError"] = wandConfig.wandBootError; // true|false (Super-Hero Mode Only)
@@ -1675,6 +1678,10 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       b_bargraph_inverted = jsonBody["bargraphInverted"].as<bool>();
     }
 
+    if(jsonBody["vuColorTheme"].is<uint8_t>()) {
+      vuMeter->setColorTheme(jsonBody["vuColorTheme"].as<uint8_t>());
+    }
+
     if(jsonBody["deviceLEDs"].is<bool>()) {
       // Enable/disable device LEDs display.
       b_enable_device_leds = jsonBody["deviceLEDs"].as<bool>();
@@ -1755,6 +1762,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       preferences.putBool("use_bargraph", b_enable_bargraph);
       preferences.putUChar("bargraph_segments", i_bargraph_elements);
       preferences.putBool("bargraph_inverted", b_bargraph_inverted);
+      preferences.putUChar("vu_color_theme", vuMeter->getColorTheme());
       preferences.putBool("use_leds", b_enable_device_leds);
       preferences.putBool("use_overheat", b_overheat_feedback);
       preferences.putBool("fire_feedback", b_firing_feedback);
@@ -1785,7 +1793,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
 
       preferences.end();
     }
-
     if(b_list_err) {
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
     } else if(b_ssid_changed) {
@@ -1820,6 +1827,9 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       packConfig.packVibration = (VIBRATION_MODES)jsonBody["packVibration"].as<uint8_t>();
       packConfig.fadeoutIdleDelay = jsonBody["fadeoutIdleDelay"].as<uint8_t>();
       packConfig.defaultPackVolume = jsonBody["defaultPackVolume"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        packConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - Effect toggles
       packConfig.ribbonCableAlarm = extractBoolFromJson(jsonBody, "ribbonCableAlarm", packConfig.ribbonCableAlarm);
@@ -1929,6 +1939,9 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - LED toggles
       wandConfig.rgbVentEnabled = extractBoolFromJson(jsonBody, "rgbVentEnabled", wandConfig.rgbVentEnabled);

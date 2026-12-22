@@ -54,6 +54,7 @@ struct objLEDEEPROM {
   uint8_t gpstarAudioLed;
   uint8_t rgbClippardEnable;
   uint8_t rgbTopHatEnable;
+  uint8_t vuColorTheme;
 } gObjLEDEEPROM;
 
 // Data structure for configuration settings (stored in Preferences)
@@ -103,6 +104,7 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.gpstarAudioLed = b_gpstar_audio_led_enabled ? 2 : 1;
   gObjLEDEEPROM.rgbClippardEnable = b_rgb_clippard ? 2 : 1;
   gObjLEDEEPROM.rgbTopHatEnable = b_rgb_top_hat ? 2 : 1;
+  gObjLEDEEPROM.vuColorTheme = i_vu_color_theme;
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;
@@ -678,6 +680,8 @@ void readEEPROM() {
     if(gObjLEDEEPROM.rgbTopHatEnable > 0 && gObjLEDEEPROM.rgbTopHatEnable < 3) {
       b_rgb_top_hat = (gObjLEDEEPROM.rgbTopHatEnable > 1);
     }
+
+    setVUColorTheme(gObjLEDEEPROM.vuColorTheme);
   }
   else {
     // CRC mismatch; clear preferences

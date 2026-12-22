@@ -21,6 +21,26 @@
 
 #include "Lighting.h"
 
+enum VUColorTheme : uint8_t {
+  VU_COLOR_THEME_DEFAULT = 0,
+  VU_COLOR_THEME_FLAMES = 1
+};
+
+constexpr VUColorTheme VU_COLOR_THEMES[] = {
+  VU_COLOR_THEME_DEFAULT,
+  VU_COLOR_THEME_FLAMES
+};
+constexpr uint8_t VU_COLOR_THEME_COUNT = sizeof(VU_COLOR_THEMES) / sizeof(VU_COLOR_THEMES[0]);
+
+inline bool isValidVUColorTheme(uint8_t i_theme) {
+  for(uint8_t i = 0; i < VU_COLOR_THEME_COUNT; i++) {
+    if(i_theme == VU_COLOR_THEMES[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * PALETTE CREATION FUNCTIONS
  * 
@@ -42,6 +62,16 @@
   return {{
     C_LIGHT_BLUE, C_YELLOW, C_ORANGE, C_RED5, C_RED4, C_RED3, C_RED2, C_RED
   }};
+}
+
+inline LED_Palette8 getPaletteVUForTheme(uint8_t i_theme) {
+  switch(i_theme) {
+    case VU_COLOR_THEME_FLAMES:
+      return getPaletteVUFlames();
+    case VU_COLOR_THEME_DEFAULT:
+    default:
+      return getPaletteVUDefault();
+  }
 }
 
 inline LED_Palette16 getPaletteProton() {

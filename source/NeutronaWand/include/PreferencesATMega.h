@@ -64,6 +64,7 @@ struct objLEDEEPROM {
   uint8_t gpstar_audio_led;
   uint8_t rgb_clippard_enable;
   uint8_t rgb_top_hat_enable;
+  uint8_t vu_color_theme;
 };
 
 /*
@@ -432,6 +433,8 @@ void readEEPROM() {
     if(obj_led_eeprom.rgb_top_hat_enable > 0 && obj_led_eeprom.rgb_top_hat_enable < 3) {
       b_rgb_top_hat = (obj_led_eeprom.rgb_top_hat_enable > 1);
     }
+
+    setVUColorTheme(obj_led_eeprom.vu_color_theme);
   }
   else {
     // CRC doesn't match; let's clear the EEPROMs to be safe.
@@ -477,7 +480,8 @@ void saveLEDEEPROM() {
     i_vent_light_stream_colours,
     i_gpstar_audio_led,
     i_rgb_clippard_enable,
-    i_rgb_top_hat_enable
+    i_rgb_top_hat_enable,
+    i_vu_color_theme
   };
 
   // Save to the EEPROM.
