@@ -816,7 +816,10 @@ void handlePacket(uint8_t i_packet_type) {
         case 1:
         default:
           // Music stopped.
-          b_playing_music = false;
+          if(b_playing_music) {
+            b_playing_music = false;
+            vuMeter->clear();
+          }
           b_music_paused = false;
         break;
         case 2:

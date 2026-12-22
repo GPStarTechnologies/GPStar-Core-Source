@@ -36,6 +36,9 @@
 
 #include "LightConfig.h"
 
+void bargraphOff();
+void deviceBodyLightsOff();
+
 /*
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
@@ -78,6 +81,14 @@ class AttenuatorVUMeter : public VUMeter {
 
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
+
+    // Clears the VU display when the pack and wand are off.
+    void clear() {
+      if(!b_pack_on && !b_pack_shutting_down && !b_wand_on) {
+        deviceBodyLightsOff();
+        bargraphOff();
+      }
+    }
 
     // Updates the upper/lower LED colors based on current VU level with named colors
     void draw() {

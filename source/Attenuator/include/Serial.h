@@ -265,6 +265,10 @@ bool checkPack() {
           i_music_track_count = attenuatorSyncData.musicCount;
           b_repeat_track = attenuatorSyncData.trackLooped;
           b_shuffle_tracks = attenuatorSyncData.shuffleTracks;
+          if(b_playing_music && !attenuatorSyncData.musicPlaying) {
+            b_playing_music = false;
+            vuMeter->clear();
+          }
           b_playing_music = attenuatorSyncData.musicPlaying;
           b_music_paused = attenuatorSyncData.musicPaused;
           b_master_muted = attenuatorSyncData.masterMuted;
@@ -480,7 +484,10 @@ bool handleCommand(uint16_t i_command, uint16_t i_value) {
     case A_MUSIC_IS_NOT_PLAYING:
       sendDebug(String(F("Music Stopped: ")) + String(i_value));
 
-      b_playing_music = false;
+      if(b_playing_music) {
+        b_playing_music = false;
+        vuMeter->clear();
+      }
       b_music_paused = false;
 
       if(i_value > 0 && i_current_music_track != i_value) {

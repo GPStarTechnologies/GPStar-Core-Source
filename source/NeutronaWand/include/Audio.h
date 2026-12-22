@@ -21,6 +21,9 @@
 
 #include <ShuffleMusic.h>
 
+// Audio.h precedes VU.h, so stopMusic() uses this bridge to call vuMeter->clear().
+void clearMusicVU();
+
 /**
  ***** IMPORTANT *****
  * If using a WAV Trigger, please make sure you are running the custom GPStar version firmware version 1.40 or higher.
@@ -387,7 +390,10 @@ void stopMusic() {
   }
 
   b_music_paused = false;
-  b_playing_music = false;
+  if(b_playing_music) {
+    b_playing_music = false;
+    clearMusicVU();
+  }
 }
 
 void pauseMusic() {

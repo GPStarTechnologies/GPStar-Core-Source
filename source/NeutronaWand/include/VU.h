@@ -24,6 +24,9 @@
 
 // Forward Declarations
 void bargraphMusicVU();
+void bargraphClearAlt();
+void wandBargraphControl(uint8_t i_t_level);
+void wandBarrelLightsOff();
 
 /*
  * Music Volume Unit (VU) Meter - Settings and State
@@ -80,6 +83,19 @@ class WandVUMeter : public VUMeter {
     // Returns true if VU mode is currently active, false otherwise.
     bool updateState();
 
+    // Clears the VU display when the pack and wand are off.
+    void clear() {
+      if(!b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
+        && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF)) {
+        wandBarrelLightsOff();
+        if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
+          bargraphClearAlt();
+        } else {
+          wandBargraphControl(0);
+        }
+      }
+    }
+
     // Updates the bargraph and barrel LEDs based on current VU level
     void draw() {
       if(!isVUActive()) {
@@ -100,6 +116,14 @@ class WandVUMeter : public VUMeter {
 
 // Define the WandVUMeter pointer globally (initialized to nullptr).
 WandVUMeter* vuMeter = nullptr;
+
+/*
+ * Bridges stopMusic() in Audio.h to the VU meter's clear method.
+ * Audio.h is included before the VU meter class is defined.
+ */
+void clearMusicVU() {
+  vuMeter->clear();
+}
 
 /*
  * WandVUMeter::update() - Updates VU meter with new data from the pack
