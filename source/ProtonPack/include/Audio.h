@@ -91,11 +91,11 @@ bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be c
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
 
 // Pack Audio Effects Only
-const uint8_t i_firing_idle_level = 5; // This adjusts the volume of certain Afterlife / Frozen Empire sounds while the Neutrona Wand is firing.
-const uint8_t i_wand_idle_level = 20; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds that the Proton pack can play.
-const uint8_t i_brass_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds when in Brass Pack mode.
-const uint8_t i_slime_bootup_level = 30; // This adjusts the volume of certain Afterlife / Frozen Empire startup sounds when in slime mode.
-const uint8_t i_slime_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire idle sounds when in slime mode.
+const uint8_t i_firing_idle_level = 5;   // Certain Afterlife / Frozen Empire sounds while the Neutrona Wand is firing.
+const uint8_t i_wand_idle_level = 20;    // Certain Afterlife / Frozen Empire Neutrona Wand idle sounds that the Proton pack can play.
+const uint8_t i_brass_idle_level = 40;   // Certain Afterlife / Frozen Empire Neutrona Wand idle sounds when in Brass Pack mode.
+const uint8_t i_slime_bootup_level = 30; // Certain Afterlife / Frozen Empire startup sounds when in slime mode.
+const uint8_t i_slime_idle_level = 40;   // Certain Afterlife / Frozen Empire idle sounds when in slime mode.
 
 // Music track title, supported only on GPStar Audio v112+
 String s_song_title = "";
@@ -167,6 +167,11 @@ void clearMusicVU(); // Audio.h precedes VU.h, so stopMusic() uses this bridge t
 /*
  * Audio playback functions.
  */
+
+// Centralized helper to indicate when the device can manage music actions.
+bool canPlayMusic() {
+    return true; // Pack can always play music.
+}
 
 // Play a sound effect using certain defaults.
 void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, bool b_fade_in, uint16_t i_fade_time, bool b_lock) {
@@ -330,6 +335,10 @@ void rapidEffectDelay(uint16_t i_track_id, uint16_t i_cycle_rate) {
 
 // Play a music track using certain defaults.
 void playMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(i_music_track_count > 0 && i_current_music_track >= i_music_track_start) {
     b_playing_music = true;
 
@@ -391,6 +400,10 @@ void playMusic() {
 }
 
 void stopMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
@@ -417,6 +430,10 @@ void stopMusic() {
 }
 
 void pauseMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(b_playing_music && !b_music_paused) {
     // Pause music playback
     switch(AUDIO_DEVICE) {
@@ -458,6 +475,10 @@ void pauseMusic() {
 }
 
 void resumeMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(b_music_paused) {
     // Resume music playback
     switch(AUDIO_DEVICE) {
@@ -485,6 +506,10 @@ void resumeMusic() {
 }
 
 void musicNextTrack(boolean b_advance = b_playing_music) {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   int16_t i_temp_track = i_current_music_track; // Used for music navigation.
 
   if(b_shuffle_tracks) {
@@ -542,6 +567,10 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
 }
 
 void musicPrevTrack() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   int16_t i_temp_track = i_current_music_track; // Used for music navigation.
 
   if(b_shuffle_tracks) {
@@ -838,7 +867,7 @@ bool setMasterVolumePercentage(uint8_t percentage) {
   i_volume_master_percentage = percentage;
 
   // Convert to decibel value using lookup table
-  i_volume_master = getGainValue(percentage);
+  i_volume_master = getGainValue(i_volume_master_percentage);
 
   // Check against system min/max bounds
   if(i_volume_master > i_volume_abs_max) {
@@ -897,163 +926,167 @@ void toggleAudioBoost(bool enable) {
   updateMasterVolume(true); // set to true to stop sound playback
 }
 
+void updatePackEffectsVolume() {
+  // Only effects that are long or looped require adjustment.
+  audio.trackGain(S_BEEP_8, i_volume_effects);
+  audio.trackGain(S_WAND_BOOTUP, i_volume_effects);
+  audio.trackGain(S_PACK_RIBBON_ALARM_1, i_volume_effects);
+  audio.trackGain(S_ALARM_LOOP, i_volume_effects);
+  audio.trackGain(S_RIBBON_CABLE_START, i_volume_effects);
+  audio.trackGain(S_STEAM_LOOP, i_volume_effects);
+  audio.trackGain(S_SHUTDOWN, i_volume_effects);
+
+  if(b_wand_mash_lockout) {
+    if(gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE) {
+      audio.trackGain(S_STASIS_IDLE_LOOP, i_volume_effects);
+    }
+    else {
+      audio.trackGain(S_MASH_ERROR_LOOP, i_volume_effects);
+    }
+  }
+
+  switch(gpstarPack.getSystemTheme()) {
+    case SYSTEM_1984:
+      audio.trackGain(S_GB1_1984_BOOT_UP, i_volume_effects);
+      audio.trackGain(S_GB1_1984_PACK_LOOP, i_volume_effects);
+    break;
+
+    case SYSTEM_1989:
+      audio.trackGain(S_GB2_PACK_START, i_volume_effects);
+      audio.trackGain(S_GB2_PACK_LOOP, i_volume_effects);
+    break;
+
+    case SYSTEM_AFTERLIFE:
+    case SYSTEM_FROZEN_EMPIRE:
+    default:
+      audio.trackGain(S_POWERCELL, i_volume_effects - i_wand_idle_level);
+
+      if(gpstarPack.inStreamMode(SLIME)) {
+        // In slime blower mode these sounds have lower volume than normal.
+        if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
+          audio.trackGain(S_AFTERLIFE_PACK_STARTUP, i_volume_effects - i_slime_bootup_level);
+          audio.trackGain(S_AFTERLIFE_PACK_IDLE_LOOP, i_volume_effects - i_slime_idle_level);
+        }
+        else {
+          audio.trackGain(S_FROZEN_EMPIRE_PACK_STARTUP, i_volume_effects - i_slime_bootup_level);
+          audio.trackGain(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, i_volume_effects - i_slime_idle_level);
+        }
+        audio.trackGain(S_BOOTUP, i_volume_effects - i_slime_bootup_level);
+        audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_slime_idle_level);
+        audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_slime_idle_level);
+      }
+      else {
+        if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
+          audio.trackGain(S_AFTERLIFE_PACK_STARTUP, i_volume_effects);
+          audio.trackGain(S_AFTERLIFE_PACK_IDLE_LOOP, i_volume_effects);
+        }
+        else {
+          audio.trackGain(S_FROZEN_EMPIRE_PACK_STARTUP, i_volume_effects);
+          audio.trackGain(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, i_volume_effects);
+        }
+        audio.trackGain(S_BOOTUP, i_volume_effects);
+
+        if(b_brass_pack_sound_loop) {
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_brass_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_brass_idle_level);
+        }
+        else {
+          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_wand_idle_level);
+          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_wand_idle_level);
+        }
+      }
+
+      if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
+        audio.trackGain(S_PACK_SHUTDOWN_AFTERLIFE_ALT, i_volume_effects);
+        audio.trackGain(S_AFTERLIFE_FIRE_END_LONG, i_volume_effects);
+      }
+      else {
+        audio.trackGain(S_FROZEN_EMPIRE_PACK_SHUTDOWN, i_volume_effects);
+        audio.trackGain(S_FROZEN_EMPIRE_BRASS_SHUTDOWN, i_volume_effects);
+      }
+      audio.trackGain(S_PACK_BEEPS_OVERHEAT, i_volume_effects);
+      audio.trackGain(S_PACK_OVERHEAT_HOT, i_volume_effects);
+
+      if(b_brass_pack_sound_loop) {
+        if(b_brass_startup_loop) {
+          audio.trackGain(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP, i_volume_effects);
+        }
+        else {
+          audio.trackGain(S_FROZEN_EMPIRE_BRASS_IDLE, i_volume_effects);
+        }
+      }
+    break;
+  }
+
+  switch(gpstarPack.getStreamMode()) {
+    case PROTON:
+    default:
+      if(b_wand_firing) {
+        audio.trackGain(S_GB1_FIRE_HIGH_POWER_LOOP, i_volume_effects);
+        audio.trackGain(S_GB1_1984_FIRE_LOOP_PACK, i_volume_effects);
+        audio.trackGain(S_GB1_1984_FIRE_HIGH_POWER_LOOP, i_volume_effects);
+        audio.trackGain(S_GB2_FIRE_LOOP, i_volume_effects);
+        audio.trackGain(S_FIRING_LOOP_GB1, i_volume_effects);
+      }
+    break;
+
+    case SLIME:
+      audio.trackGain(S_PACK_SLIME_TANK_LOOP, i_volume_effects);
+      audio.trackGain(S_SLIME_REFILL, i_volume_effects);
+
+      if(b_wand_firing) {
+        audio.trackGain(S_SLIME_LOOP, i_volume_effects);
+      }
+    break;
+
+    case STASIS:
+      audio.trackGain(S_STASIS_IDLE_LOOP, i_volume_effects);
+
+      if(b_wand_firing) {
+        audio.trackGain(S_STASIS_LOOP, i_volume_effects);
+      }
+    break;
+
+    case MESON:
+      audio.trackGain(S_MESON_IDLE_LOOP, i_volume_effects);
+    break;
+  }
+}
+
 void updateEffectsVolume() {
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
     case AUDIO_GPSTAR_ADV:
-      // Only effects that are long or looped require adjustment.
-      audio.trackGain(S_BEEP_8, i_volume_effects);
-      audio.trackGain(S_WAND_BOOTUP, i_volume_effects);
-      audio.trackGain(S_PACK_RIBBON_ALARM_1, i_volume_effects);
-      audio.trackGain(S_ALARM_LOOP, i_volume_effects);
-      audio.trackGain(S_RIBBON_CABLE_START, i_volume_effects);
-      audio.trackGain(S_STEAM_LOOP, i_volume_effects);
-      audio.trackGain(S_SHUTDOWN, i_volume_effects);
-
-      if(b_wand_mash_lockout) {
-        if(gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE) {
-          audio.trackGain(S_STASIS_IDLE_LOOP, i_volume_effects);
-        }
-        else {
-          audio.trackGain(S_MASH_ERROR_LOOP, i_volume_effects);
-        }
-      }
-
-      switch(gpstarPack.getSystemTheme()) {
-        case SYSTEM_1984:
-          audio.trackGain(S_GB1_1984_BOOT_UP, i_volume_effects);
-          audio.trackGain(S_GB1_1984_PACK_LOOP, i_volume_effects);
-        break;
-
-        case SYSTEM_1989:
-          audio.trackGain(S_GB2_PACK_START, i_volume_effects);
-          audio.trackGain(S_GB2_PACK_LOOP, i_volume_effects);
-        break;
-
-        case SYSTEM_AFTERLIFE:
-        case SYSTEM_FROZEN_EMPIRE:
-        default:
-          audio.trackGain(S_POWERCELL, i_volume_effects - i_wand_idle_level);
-
-          if(gpstarPack.inStreamMode(SLIME)) {
-            // In slime blower mode these sounds have lower volume than normal.
-            if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
-              audio.trackGain(S_AFTERLIFE_PACK_STARTUP, i_volume_effects - i_slime_bootup_level);
-              audio.trackGain(S_AFTERLIFE_PACK_IDLE_LOOP, i_volume_effects - i_slime_idle_level);
-            }
-            else {
-              audio.trackGain(S_FROZEN_EMPIRE_PACK_STARTUP, i_volume_effects - i_slime_bootup_level);
-              audio.trackGain(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, i_volume_effects - i_slime_idle_level);
-            }
-            audio.trackGain(S_BOOTUP, i_volume_effects - i_slime_bootup_level);
-            audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_slime_idle_level);
-            audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_slime_idle_level);
-          }
-          else {
-            if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
-              audio.trackGain(S_AFTERLIFE_PACK_STARTUP, i_volume_effects);
-              audio.trackGain(S_AFTERLIFE_PACK_IDLE_LOOP, i_volume_effects);
-            }
-            else {
-              audio.trackGain(S_FROZEN_EMPIRE_PACK_STARTUP, i_volume_effects);
-              audio.trackGain(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, i_volume_effects);
-            }
-            audio.trackGain(S_BOOTUP, i_volume_effects);
-
-            if(b_brass_pack_sound_loop) {
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_brass_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_brass_idle_level);
-            }
-            else {
-              audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects - i_wand_idle_level);
-              audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects - i_wand_idle_level);
-            }
-          }
-
-          if(gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
-            audio.trackGain(S_PACK_SHUTDOWN_AFTERLIFE_ALT, i_volume_effects);
-            audio.trackGain(S_AFTERLIFE_FIRE_END_LONG, i_volume_effects);
-          }
-          else {
-            audio.trackGain(S_FROZEN_EMPIRE_PACK_SHUTDOWN, i_volume_effects);
-            audio.trackGain(S_FROZEN_EMPIRE_BRASS_SHUTDOWN, i_volume_effects);
-          }
-          audio.trackGain(S_PACK_BEEPS_OVERHEAT, i_volume_effects);
-          audio.trackGain(S_PACK_OVERHEAT_HOT, i_volume_effects);
-
-          if(b_brass_pack_sound_loop) {
-            if(b_brass_startup_loop) {
-              audio.trackGain(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP, i_volume_effects);
-            }
-            else {
-              audio.trackGain(S_FROZEN_EMPIRE_BRASS_IDLE, i_volume_effects);
-            }
-          }
-        break;
-      }
-
-      switch(gpstarPack.getStreamMode()) {
-        case PROTON:
-        default:
-          if(b_wand_firing) {
-            audio.trackGain(S_GB1_FIRE_HIGH_POWER_LOOP, i_volume_effects);
-            audio.trackGain(S_GB1_1984_FIRE_LOOP_PACK, i_volume_effects);
-            audio.trackGain(S_GB1_1984_FIRE_HIGH_POWER_LOOP, i_volume_effects);
-            audio.trackGain(S_GB2_FIRE_LOOP, i_volume_effects);
-            audio.trackGain(S_FIRING_LOOP_GB1, i_volume_effects);
-          }
-        break;
-
-        case SLIME:
-          audio.trackGain(S_PACK_SLIME_TANK_LOOP, i_volume_effects);
-          audio.trackGain(S_SLIME_REFILL, i_volume_effects);
-
-          if(b_wand_firing) {
-            audio.trackGain(S_SLIME_LOOP, i_volume_effects);
-          }
-        break;
-
-        case STASIS:
-          audio.trackGain(S_STASIS_IDLE_LOOP, i_volume_effects);
-
-          if(b_wand_firing) {
-            audio.trackGain(S_STASIS_LOOP, i_volume_effects);
-          }
-        break;
-
-        case MESON:
-          audio.trackGain(S_MESON_IDLE_LOOP, i_volume_effects);
-        break;
-      }
+      updatePackEffectsVolume();
     break;
 
     case AUDIO_NONE:
@@ -1100,6 +1133,10 @@ void decreaseVolumeEffects() {
 }
 
 void updateMusicVolume() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(i_music_track_count > 0) {
     switch(AUDIO_DEVICE) {
       case AUDIO_WAV_TRIGGER:
@@ -1153,6 +1190,10 @@ void decreaseVolumeMusic() {
 }
 
 void buildMusicCount(uint16_t i_num_tracks) {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   // Build the music track count.
   i_music_track_count = i_num_tracks - i_last_effects_track;
   int16_t i_max_music_tracks = i_max_track_count - i_last_effects_track;
@@ -1207,6 +1248,10 @@ void buildMusicCount(uint16_t i_num_tracks) {
 }
 
 bool musicIsTrackCounterReset() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
@@ -1222,6 +1267,10 @@ bool musicIsTrackCounterReset() {
 }
 
 void musicTrackPlayingStatus() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
@@ -1237,6 +1286,10 @@ void musicTrackPlayingStatus() {
 }
 
 bool musicTrackStatus() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
@@ -1263,6 +1316,10 @@ bool musicTrackStatus() {
  *     -> IDLE (if playMusic() fails)
  */
 void checkMusicAdvance() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   // Current state of music playback, held as a local static variable.
   static MUSIC_STATE music_state = MUSIC_STATE_IDLE;
   
@@ -1531,7 +1588,9 @@ bool setupAudioDevice() {
     audio.setAmpPwr(b_onboard_amp_enabled);
 
     // Enable track reporting. Only for the WAV Trigger.
-    audio.setReporting(true);
+    if(canPlayMusic()) {
+      audio.setReporting(true);
+    }
 
     AUDIO_DEVICE = AUDIO_WAV_TRIGGER;
     i_audio_version = 1; // Set to 1 to indicate WAV Trigger.
@@ -1561,6 +1620,10 @@ bool setupAudioDevice() {
 }
 
 bool checkTrackTitle() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
   // Only look for a title while music is playing on firmware v112+ and a request is awaiting its reply.
   if(!b_playing_music || i_audio_version < 112) {
     return false;
