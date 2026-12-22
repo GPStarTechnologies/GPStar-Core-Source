@@ -142,7 +142,7 @@ PowerMeter packReading;
 
 // Forward function declarations.
 void packStartup(bool fullStartup);
-void wandFiring();
+void wandFiring(uint16_t i_firing_mode = 1);
 void wandStoppedFiring(bool playSounds = true);
 void cyclotronSpeedRevert();
 void packOverheatingStart();

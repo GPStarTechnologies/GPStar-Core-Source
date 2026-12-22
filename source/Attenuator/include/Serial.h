@@ -753,6 +753,14 @@ bool handleCommand(uint16_t i_command, uint16_t i_value) {
       sendDebug(F("Firing"));
 
       b_wand_firing = true;
+      if(i_value == 1) {
+        b_firing_intensify = true;
+        b_firing_alt = false;
+      }
+      else if(i_value == 2) {
+        b_firing_intensify = false;
+        b_firing_alt = true;
+      }
       b_state_changed = true;
       ms_blink_leds.start(int(i_blink_leds / i_cyclotron_multiplier));
 
@@ -760,10 +768,32 @@ bool handleCommand(uint16_t i_command, uint16_t i_value) {
       BARGRAPH_PATTERN = BG_OUTER_INNER;
     break;
 
+    case A_FIRING_INTENSIFY_MIX:
+      b_firing_intensify = true;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_INTENSIFY_STOPPED_MIX:
+      b_firing_intensify = false;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_ALT_MIX:
+      b_firing_alt = true;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_ALT_STOPPED_MIX:
+      b_firing_alt = false;
+      b_state_changed = true;
+    break;
+
     case A_FIRING_STOPPED:
       sendDebug(F("Idle"));
 
       b_wand_firing = false;
+      b_firing_intensify = false;
+      b_firing_alt = false;
       b_wand_firing_cts = false;
       b_state_changed = true;
       ms_blink_leds.stop();

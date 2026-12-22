@@ -1754,7 +1754,7 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
         }
       }
 
-      wandFiring();
+      wandFiring(i_value);
     break;
 
     case A_FIRING_STOPPED:
@@ -2206,6 +2206,7 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
     case A_FIRING_INTENSIFY_MIX:
       // Wand firing in intensify mode mix.
       b_firing_intensify = true;
+      attenuatorSerialSend(A_FIRING_INTENSIFY_MIX);
 
       if(b_wand_firing && !b_sound_firing_intensify_trigger) {
         if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
@@ -2231,11 +2232,13 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
 
       b_firing_intensify = false;
       b_sound_firing_intensify_trigger = false;
+      attenuatorSerialSend(A_FIRING_INTENSIFY_STOPPED_MIX);
     break;
 
     case A_FIRING_ALT_MIX:
       // Wand firing in alt mode mix.
       b_firing_alt = true;
+      attenuatorSerialSend(A_FIRING_ALT_MIX);
 
       if(b_wand_firing && !b_sound_firing_alt_trigger) {
         b_sound_firing_alt_trigger = true;
@@ -2292,6 +2295,7 @@ void handleWandCommand(uint16_t i_command, uint16_t i_value) {
 
       b_firing_alt = false;
       b_sound_firing_alt_trigger = false;
+      attenuatorSerialSend(A_FIRING_ALT_STOPPED_MIX);
     break;
 
     case A_FIRING_CROSSING_THE_STREAMS_1984:

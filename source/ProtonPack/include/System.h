@@ -4965,7 +4965,7 @@ void mixExtraFiringEffects() {
 #endif
 }
 
-void wandFiring() {
+void wandFiring(uint16_t i_firing_mode) {
   if(b_powercell_sound_loop) {
     // Turn off the powercell sound effect.
     stopEffect(S_POWERCELL);
@@ -4982,7 +4982,7 @@ void wandFiring() {
   modeFireStartSounds();
 
   b_wand_firing = true;
-  attenuatorSerialSend(A_FIRING);
+  attenuatorSerialSend(A_FIRING, i_firing_mode);
 
   if(b_stream_effects && STATUS_CTS == CTS_NOT_FIRING) {
     uint16_t i_s_random = random(7,15) * 1000;
