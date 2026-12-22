@@ -23,9 +23,6 @@
 #include <ShuffleMusic.h>
 #include <AudioCore.h>
 
-// Audio.h precedes VU.h, so stopMusic() uses this bridge to clear the VU display.
-void clearMusicVU();
-
 /**
  ***** IMPORTANT *****
  * If using a WAV Trigger, please make sure you are running the custom GPStar version firmware version 1.40 or higher.
@@ -83,11 +80,6 @@ const uint16_t i_music_track_start = 500; // Music tracks start on file named 50
 const int8_t i_volume_abs_min = -70; // System (absolute) minimum volume possible.
 int8_t i_volume_abs_max = 0; // System (absolute) maximum volume possible. 0 dB for WAV Trigger, +10 dB for GPStar Audio.
 const int8_t i_track_volume_abs_max = 0; // Maximum gain for effects/music is 0 dB (unity gain).
-const uint8_t i_firing_idle_level = 5; // This adjusts the volume of certain Afterlife / Frozen Empire sounds while the Neutrona Wand is firing.
-const uint8_t i_wand_idle_level = 20; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds that the Proton pack can play.
-const uint8_t i_brass_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds when in Brass Pack mode.
-const uint8_t i_slime_bootup_level = 30; // This adjusts the volume of certain Afterlife / Frozen Empire startup sounds when in slime mode.
-const uint8_t i_slime_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire idle sounds when in slime mode.
 bool b_playing_music = false; // Sets whether a music track is currently playing or not.
 bool b_music_paused = false; // Sets whether a music track is currently paused or not.
 bool b_repeat_track = false; // Sets whether to repeat one music track or loop through all music tracks.
@@ -97,7 +89,16 @@ bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audi
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
-String s_song_title = ""; // Music track title, supported only on GPStar Audio v112+
+
+// Pack Audio Effects Only
+const uint8_t i_firing_idle_level = 5; // This adjusts the volume of certain Afterlife / Frozen Empire sounds while the Neutrona Wand is firing.
+const uint8_t i_wand_idle_level = 20; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds that the Proton pack can play.
+const uint8_t i_brass_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire Neutrona Wand idle sounds when in Brass Pack mode.
+const uint8_t i_slime_bootup_level = 30; // This adjusts the volume of certain Afterlife / Frozen Empire startup sounds when in slime mode.
+const uint8_t i_slime_idle_level = 40; // This adjusts the volume of certain Afterlife / Frozen Empire idle sounds when in slime mode.
+
+// Music track title, supported only on GPStar Audio v112+
+String s_song_title = "";
 #ifdef ESP32
 bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
 #endif
@@ -144,9 +145,7 @@ int8_t i_volume_revert = i_volume_master; // Used to restore volume level from a
 int8_t i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100); // Sound effects.
 int8_t i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100); // Music volume.
 
-/*
- * Function Prototypes
- */
+// Forward Declarations
 void playEffect(uint16_t i_track_id, bool b_track_loop = false, int8_t i_track_volume = i_volume_effects, bool b_fade_in = false, uint16_t i_fade_time = 0, bool b_lock = true);
 void stopEffect(uint16_t i_track_id);
 void stopEffectLoop(uint16_t i_track_id);
@@ -163,6 +162,7 @@ void toggleMute(bool enable);
 void toggleAudioBoost(bool enable);
 void toggleMusicLoop(bool enable);
 void toggleMusicShuffle(bool enable);
+void clearMusicVU(); // Audio.h precedes VU.h, so stopMusic() uses this bridge to clear the VU display.
 
 /*
  * Audio playback functions.
@@ -418,7 +418,7 @@ void stopMusic() {
 
 void pauseMusic() {
   if(b_playing_music && !b_music_paused) {
-    // Pause music playback on the Proton Pack
+    // Pause music playback
     switch(AUDIO_DEVICE) {
       case AUDIO_WAV_TRIGGER:
       case AUDIO_GPSTAR:
@@ -459,7 +459,7 @@ void pauseMusic() {
 
 void resumeMusic() {
   if(b_music_paused) {
-    // Resume music playback on the Proton Pack
+    // Resume music playback
     switch(AUDIO_DEVICE) {
       case AUDIO_WAV_TRIGGER:
       case AUDIO_GPSTAR:
@@ -530,7 +530,7 @@ void musicNextTrack(boolean b_advance = b_playing_music) {
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
 
-    // Play the appropriate track on pack and wand, and notify the Attenuator.
+    // Play the appropriate track once enqueued.
     playMusic();
   }
   else {
@@ -587,7 +587,7 @@ void musicPrevTrack() {
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
 
-    // Play the appropriate track on pack and wand, and notify the Attenuator.
+    // Play the appropriate track once enqueued.
     playMusic();
   }
   else {
@@ -697,7 +697,7 @@ void updateMasterVolume(bool startup) {
         playEffect(S_BEEPS, false, 0, false, 0, false);
       }
       else {
-        // Provide feedback when the Proton Pack is not running.
+        // Provide feedback when the device is not running.
         stopEffect(S_BEEPS_ALT);
         playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
       }
@@ -1593,9 +1593,6 @@ void updateAudio() {
   switch(AUDIO_DEVICE) {
     case AUDIO_WAV_TRIGGER:
     case AUDIO_GPSTAR:
-      audio.update();
-    break;
-
     case AUDIO_GPSTAR_ADV:
       audio.update();
     break;
