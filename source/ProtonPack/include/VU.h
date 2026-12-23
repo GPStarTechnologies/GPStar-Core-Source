@@ -297,10 +297,6 @@ uint8_t LocalVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
 // Lights the Power Cell LEDs up to the displayed VU level, which rises and falls one LED at a time toward i_vu_pcell_target.
 // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
 void LocalVUMeter::drawPowercell() {
-#ifndef ESP32
-  return; // VU is only supported on ESP32.
-#endif
-
   if(!isVUActive()) {
     return;
   }
@@ -355,10 +351,6 @@ void LocalVUMeter::drawPowercell() {
 // Lids of 20 or more LEDs show two bars: the right bar runs from top right down to bottom right, and the left bar runs from top left down to bottom left.
 // Smaller lids (4 or 12 LEDs) pulse together instead, with every LED lit at the same level.
 void LocalVUMeter::drawCyclotron() {
-#ifndef ESP32
-  return; // VU is only supported on ESP32.
-#endif
-
   if(!isVUActive() || i_cyclotron_num_leds == 0) {
     return;
   }
@@ -441,10 +433,6 @@ void LocalVUMeter::drawCyclotron() {
 // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
 // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
 void LocalVUMeter::drawInnerCake() {
-#ifndef ESP32
-  return; // VU is only supported on ESP32.
-#endif
-
   if(!isVUActive() || i_inner_cyclotron_cake_num_leds == 0) {
     return;
   }
