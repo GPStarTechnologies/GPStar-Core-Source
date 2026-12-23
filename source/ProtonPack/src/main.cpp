@@ -147,10 +147,9 @@ Task animateTask(6, TASK_FOREVER, &animateTaskCallback);
 Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 
 void setup() {
-#ifdef ESP32
-  // Create the VU Meter once, before any task or loop uses it.
-  vuMeter = new LocalVUMeter();
-#endif
+
+// Create the VU Meter once, before any task or loop uses it.
+vuMeter = new LocalVUMeter();
 
   // Initialize LED driver for each hardware chain
 #ifdef ESP32
@@ -420,12 +419,12 @@ void animateTaskCallback() {
 void musicTaskCallback() {
   checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
 
-#ifdef ESP32
   // Pick up the current track title once the audio board has returned it.
   if(checkTrackTitle()) {
+  #ifdef ESP32
     notifyWSClients(); // Push the new title to the web UI.
+  #endif
   }
-#endif
 }
 
 // Loop logic dedicated to this device which handles all of the standard operations.
@@ -674,16 +673,16 @@ void loop() {
   // Update the available audio device.
   updateAudio();
 
-#ifdef ESP32
   // Obtain the latest VU data from music, if playing and available.
   if(vuMeter->pollMusicVU()) {
+  #ifdef ESP32
     sendMusicVU(); // Emit an event for changed VU data.
+  #endif
 
     // Mirror the same change to the Attenuator and Wand.
     attenuatorSerialSend(A_MUSIC_VU);
     wandSerialSend(A_MUSIC_VU);
   }
-#endif
 
   // Check for any new serial commands were received from the Neutrona Wand.
   checkWand();

@@ -478,6 +478,13 @@ void motionTaskCallback() {
 void musicTaskCallback() {
   if (WAND_CONN_STATE == NC_BENCHTEST) {
     checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
+
+    // Pick up the current track title once the audio board has returned it.
+    if(checkTrackTitle()) {
+    #ifdef ESP32
+      notifyWSClients(); // Push the new title to the web UI.
+    #endif
+    }
   }
 }
 
@@ -795,6 +802,13 @@ void loop() {
     case NC_BENCHTEST:
       // User has opted to operate the Neutrona Wand in a standalone manner, without a Proton Pack attached.
       updateAudio(); // Update the state of the selected sound board.
+
+      // Obtain the latest VU data from music, if playing and available.
+      if(vuMeter->pollMusicVU()) {
+      #ifdef ESP32
+        sendMusicVU(vuMeter->getLevel(), vuMeter->getFrequencyZone(), vuMeter->getPosition()); // Emit an event for changed VU data.
+      #endif
+      }
 
       mainLoop(); // Continue on to the main loop.
     break;

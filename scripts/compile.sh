@@ -27,6 +27,7 @@ TIMESTAMP="${TIMESTAMP:=$(date +"%Y%m%d%H%M%S")}"
 ENV_INFO_PAUSE_SECONDS="${ENV_INFO_PAUSE_SECONDS:=5}"
 
 TARGET="all"
+SIZE_REPORT=0
 ENV_OVERRIDES=()
 PIO_MODE=""
 PIO_RESOLVED_COMMAND=""
@@ -37,7 +38,7 @@ SHOW_USAGE_BEFORE_ENV=0
 
 usage() {
   cat <<EOF
-Usage: ./compile.sh [all|help|env|pack|wand|att|attenuator|blast|blaster|gizmo|stream|pstt|trap|toast|toaster] [NAME=VALUE ...]
+Usage: ./compile.sh [all|help|env|pack|wand|att|attenuator|blast|blaster|gizmo|stream|pstt|trap|toast|toaster] [--size] [NAME=VALUE ...]
 
 Compile Targets:
   all          Run tests and compile every device (default)
@@ -53,6 +54,9 @@ Compile Targets:
   trap         Compile Ghost Trap Base and Cartridge
   toast[er]    Compile Dancing Toaster
 
+Options:
+  --size       Pass the size-report option to supported compile scripts
+
 Environment Overrides:
   NAME=VALUE pairs are exported for this invocation and inherited by all sourced compile scripts.
   Use PIO_CMD=/path/to/pio to pin a specific PlatformIO executable (eg. from VSCode).
@@ -65,6 +69,7 @@ Full Usage Examples:
   ./compile.sh env PIO_PYTHON=/Users/me/.pyenv/versions/3.13.3/bin/python
   ./compile.sh all
   ./compile.sh pack
+  ./compile.sh pack --size
   ./compile.sh trap PIO_CMD=/opt/homebrew/bin/pio
 EOF
 }
@@ -73,7 +78,9 @@ apply_environment_overrides() {
   local arg
 
   for arg in "$@"; do
-    if [[ "$arg" == *=* ]]; then
+    if [ "$arg" = "--size" ]; then
+      SIZE_REPORT=1
+    elif [[ "$arg" == *=* ]]; then
       export "$arg"
       ENV_OVERRIDES+=("$arg")
     elif [ "$TARGET" = "all" ]; then
@@ -109,6 +116,11 @@ resolve_target() {
       exit 1
       ;;
   esac
+
+  if [ "$SIZE_REPORT" -eq 1 ] && [ "$TARGET" = "env" ]; then
+    echo "ERROR: --size requires a compile target"
+    exit 1
+  fi
 }
 
 resolve_platformio() {
@@ -241,22 +253,31 @@ report_environment() {
 
 run_script() {
   local script_name="$1"
-  source "$SCRIPT_DIR/$script_name"
+  shift
+  source "$SCRIPT_DIR/$script_name" "$@"
   echo "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
+}
+
+run_compile_script() {
+  if [ "$SIZE_REPORT" -eq 1 ]; then
+    run_script "$1" --size
+  else
+    run_script "$1"
+  fi
 }
 
 compile_all() {
   run_script "run_tests.sh"
-  run_script "compile_pack.sh"
-  run_script "compile_wand.sh"
-  run_script "compile_attenuator.sh"
-  run_script "compile_pstt.sh"
-  run_script "compile_blaster.sh"
-  run_script "compile_gizmo.sh"
-  run_script "compile_stream.sh"
-  run_script "compile_trap_base.sh"
-  run_script "compile_trap_cartridge.sh"
-  run_script "compile_toaster.sh"
+  run_compile_script "compile_pack.sh"
+  run_compile_script "compile_wand.sh"
+  run_compile_script "compile_attenuator.sh"
+  run_compile_script "compile_pstt.sh"
+  run_compile_script "compile_blaster.sh"
+  run_compile_script "compile_gizmo.sh"
+  run_compile_script "compile_stream.sh"
+  run_compile_script "compile_trap_base.sh"
+  run_compile_script "compile_trap_cartridge.sh"
+  run_compile_script "compile_toaster.sh"
 }
 
 compile_target() {
@@ -269,40 +290,40 @@ compile_target() {
       ;;
     pack)
       run_script "run_tests.sh"
-      run_script "compile_pack.sh"
+      run_compile_script "compile_pack.sh"
       ;;
     wand)
       run_script "run_tests.sh"
-      run_script "compile_wand.sh"
+      run_compile_script "compile_wand.sh"
       ;;
     attenuator)
       run_script "run_tests.sh"
-      run_script "compile_attenuator.sh"
+      run_compile_script "compile_attenuator.sh"
       ;;
     pstt)
       run_script "run_tests.sh"
-      run_script "compile_pstt.sh"
+      run_compile_script "compile_pstt.sh"
       ;;
     blaster)
       run_script "run_tests.sh"
-      run_script "compile_blaster.sh"
+      run_compile_script "compile_blaster.sh"
       ;;
     gizmo)
       run_script "run_tests.sh"
-      run_script "compile_gizmo.sh"
+      run_compile_script "compile_gizmo.sh"
       ;;
     stream)
       run_script "run_tests.sh"
-      run_script "compile_stream.sh"
+      run_compile_script "compile_stream.sh"
       ;;
     trap)
       run_script "run_tests.sh"
-      run_script "compile_trap_base.sh"
-      run_script "compile_trap_cartridge.sh"
+      run_compile_script "compile_trap_base.sh"
+      run_compile_script "compile_trap_cartridge.sh"
       ;;
     toaster)
       run_script "run_tests.sh"
-      run_script "compile_toaster.sh"
+      run_compile_script "compile_toaster.sh"
       ;;
   esac
 }

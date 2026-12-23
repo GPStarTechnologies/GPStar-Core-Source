@@ -167,11 +167,7 @@ uint8_t LocalVUMeter::getMusicVU() {
   }
 
   if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
-  #ifdef ESP32
     return audio.getVu(); // Get the latest music VU level.
-  #else
-    return 0; // Always returns 0 for ATMega.
-  #endif
   }
   else {
     return 0; // Reset when track stops or VU is not available.

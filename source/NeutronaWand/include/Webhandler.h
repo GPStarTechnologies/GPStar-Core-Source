@@ -897,7 +897,7 @@ void sendNetworkStatus() {
   }
 }
 
-// Push the music VU data received from the Proton Pack via Server-Sent Events (SSE).
+// Push music VU data received from the Proton Pack or local audio via Server-Sent Events (SSE).
 // Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
 void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
   if(b_httpd_started) {

@@ -340,11 +340,9 @@ void playMusic() {
           audio.setTrackVu(i_current_music_track, true);
         }
 
-      #ifdef ESP32
         // Request the current track title when playing starts.
         audio.requestTrackTitle(i_current_music_track);
         b_song_title_pending = true; // Indicates a pending title request.
-      #endif
       break;
 
       case AUDIO_NONE:
@@ -1419,7 +1417,6 @@ bool setupAudioDevice() {
 }
 
 bool checkTrackTitle() {
-#ifdef ESP32
   if(!canPlayMusic()) {
     return false;
   }
@@ -1446,7 +1443,6 @@ bool checkTrackTitle() {
     b_song_title_pending = false; // Clear the flag once we have a title available.
     return true;
   }
-#endif
 
   return false; 
 }

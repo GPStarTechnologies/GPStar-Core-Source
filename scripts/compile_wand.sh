@@ -6,9 +6,64 @@
 
 BINDIR="../binaries"
 SRCDIR="../source"
-PROJECT_DIR="$SRCDIR/NeutronaWand"
+OUTDIR="wand"
+PROJECT_NAME="NeutronaWand"
+PROJECT_DIR="$SRCDIR/${PROJECT_NAME}"
+PROJECT_TITLE="Neutrona Wand"
 
-mkdir -p ${BINDIR}/wand/extras
+# Generates debug-build size reports instead of release firmware with --size.
+# Reports are written to PROJECT_DIR/.pio/build/<environment>/sizedata.json.
+generate_size_report() {
+  local environment="$1"
+  local report="${PROJECT_DIR}/.pio/build/${environment}/sizedata.json"
+
+  echo "Generating debug memory report for ${environment}..."
+  if ! pio run -e "$environment" --project-dir "$PROJECT_DIR" --target sizedata --jobs 4; then
+    echo "ERROR: Memory report generation failed for ${environment}."
+    return 1
+  fi
+  if [ ! -s "$report" ]; then
+    echo "ERROR: Memory report not found or empty: ${report}"
+    return 1
+  fi
+}
+
+# Perform the standard clean + build for the target firmware.
+build_firmware() {
+  local environment="$1"
+  local board="$2"
+
+  echo "${PROJECT_TITLE} Binary [${board}] - Building..."
+  pio run -e "$environment" --project-dir "$PROJECT_DIR" --target clean
+  if pio run -e "$environment" --project-dir "$PROJECT_DIR" --jobs 4; then
+    echo "${PROJECT_TITLE} Binary [${board}] - Build succeeded!"
+  else
+    echo "${PROJECT_TITLE} Binary [${board}] - Build failed!"
+    return 1
+  fi
+}
+
+move_firmware() {
+  local source="$1"
+  local destination="$2"
+  local description="$3"
+
+  if [ -f "$source" ]; then
+    mv "$source" "$destination"
+    echo "${description} copy completed."
+  fi
+}
+
+SIZE_REPORT=0
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -eq 1 ] && [ "$1" = "--size" ]; then
+    SIZE_REPORT=1
+  fi
+fi
+
+if [ "$SIZE_REPORT" -eq 0 ]; then
+  mkdir -p ${BINDIR}/${OUTDIR}/extras
+fi
 
 # Current build timestamp and major version to be reflected in the build for ESP32.
 MJVER="${MJVER:="V6"}"
@@ -25,66 +80,25 @@ EOF
 
 echo ""
 
-# Neutrona Wand (Normal)
-
-echo "Neutrona Wand Binary [ATMega] - Building..."
-
-# Clean the project before building
-pio run -e atmega2560 --project-dir "$PROJECT_DIR" --target clean
-
-# Also clear the build cache to force complete rebuild
-#rm -rf "$PROJECT_DIR/.pio/buildcache"
-
-# Compile the PlatformIO project
-pio run -e atmega2560 --project-dir "$PROJECT_DIR" --jobs 4
-
-# Check if the build was successful
-if [ $? -eq 0 ]; then
-  echo "Neutrona Wand Binary [ATMega] - Build succeeded!"
+if [ "$SIZE_REPORT" -eq 1 ]; then
+  generate_size_report "atmega2560" || exit 1
+  generate_size_report "esp32s3" || exit 1
+  REPORT_DIR="$(cd "$PROJECT_DIR" && pwd)/.pio/build"
+  echo ""
+  echo "Memory Reports:"
+  echo "  ${REPORT_DIR}/atmega2560/sizedata.json"
+  echo "  ${REPORT_DIR}/esp32s3/sizedata.json"
+  echo "Distributable binaries were NOT produced via this compile!"
 else
-  echo "Neutrona Wand Binary [ATMega] - Build failed!"
-  exit 1
+  build_firmware "atmega2560" "ATMega" || exit 1
+  move_firmware "${PROJECT_DIR}/.pio/build/atmega2560/firmware.hex" "${BINDIR}/${OUTDIR}/${PROJECT_NAME}.hex" "Firmware"
+  echo ""
+
+  build_firmware "esp32s3" "ESP32" || exit 1
+  move_firmware "${PROJECT_DIR}/.pio/build/esp32s3/firmware.bin" "${BINDIR}/${OUTDIR}/${PROJECT_NAME}II.bin" "Firmware"
+  move_firmware "${PROJECT_DIR}/.pio/build/esp32s3/bootloader.bin" "${BINDIR}/${OUTDIR}/extras/${PROJECT_NAME}II-Bootloader.bin" "Bootloader"
+  move_firmware "${PROJECT_DIR}/.pio/build/esp32s3/partitions.bin" "${BINDIR}/${OUTDIR}/extras/${PROJECT_NAME}II-Partitions.bin" "Partitions"
+  echo ""
 fi
-
-# Copy the new firmware to the expected binaries directory
-if [ -f ${PROJECT_DIR}/.pio/build/atmega2560/firmware.hex ]; then
-  mv ${PROJECT_DIR}/.pio/build/atmega2560/firmware.hex ${BINDIR}/wand/NeutronaWand.hex
-  echo "Firmware copy completed."
-fi
-echo ""
-
-echo "Neutrona Wand Binary [ESP32] - Building..."
-
-# Clean the project before building
-pio run -e esp32s3 --project-dir "$PROJECT_DIR" --target clean
-
-# Also clear the build cache to force complete rebuild
-#rm -rf "$PROJECT_DIR/.pio/buildcache"
-
-# Compile the PlatformIO project
-pio run -e esp32s3 --project-dir "$PROJECT_DIR" --jobs 4
-
-# Check if the build was successful
-if [ $? -eq 0 ]; then
-  echo "Neutrona Wand Binary [ESP32] - Build succeeded!"
-else
-  echo "Neutrona Wand Binary [ESP32] - Build failed!"
-  exit 1
-fi
-
-# Copy the new firmware to the expected binaries directory
-if [ -f ${PROJECT_DIR}/.pio/build/esp32s3/firmware.bin ]; then
-  mv ${PROJECT_DIR}/.pio/build/esp32s3/firmware.bin ${BINDIR}/wand/NeutronaWandII.bin
-  echo "Firmware copy completed."
-fi
-if [ -f ${PROJECT_DIR}/.pio/build/esp32s3/bootloader.bin ]; then
-  mv ${PROJECT_DIR}/.pio/build/esp32s3/bootloader.bin ${BINDIR}/wand/extras/NeutronaWandII-Bootloader.bin
-  echo "Bootloader copy completed."
-fi
-if [ -f ${PROJECT_DIR}/.pio/build/esp32s3/partitions.bin ]; then
-  mv ${PROJECT_DIR}/.pio/build/esp32s3/partitions.bin ${BINDIR}/wand/extras/NeutronaWandII-Partitions.bin
-  echo "Partitions copy completed."
-fi
-echo ""
 
 rm -f ${PROJECT_DIR}/include/*.h-e

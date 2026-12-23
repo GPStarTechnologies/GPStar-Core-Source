@@ -34,8 +34,8 @@ void wandBarrelLightsOff();
  * Displays music intensity on the bargraph (HT16K33 segment display or 5 LEDs)
  * and barrel LEDs with envelope smoothing and color gradients.
  * 
- * Triggered by A_MUSIC_VU API command from the Proton Pack.
- * Only active when: wand is OFF, pack is OFF, and music is playing.
+ * Receives A_MUSIC_VU data from the Proton Pack or polls local audio in standalone mode.
+ * Only active when: wand is OFF, pack is OFF or standalone, and music is playing without being paused.
  * Exits when: pack powers on, wand is activated, OR music stops.
  */
 
@@ -43,7 +43,7 @@ void wandBarrelLightsOff();
  * VU Meter Constants
  * Attack/Release Timing: Smooth LED response to music dynamics
  *
- * NOTE: Relies on audio.getVU() from a GPStar Audio device to return the latest value from the GPStar Audio device.
+ * NOTE: Relies on audio.getVu() from a GPStar Audio device to return the latest value.
  */
 constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage at the softest level. Rises to 100% at the loudest.
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
@@ -57,11 +57,14 @@ uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
  */
 class LocalVUMeter : public VUMeter {
   public:
-    // Music is playing, not paused, and the pack and wand are off.
+    // Music is playing, not paused, and the wand and any connected pack are off.
     bool isVUActive() const override {
-      return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
+      return b_playing_music && !b_music_paused && (b_wand_standalone || (!b_pack_on && !b_pack_shutting_down)) && WAND_STATUS == MODE_OFF
         && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF);
     }
+
+    // Polls the local audio device and updates the VU data when the level changes.
+    bool pollMusicVU();
 
     // Returns the current raw VU level (0-255)
     uint8_t getLevel() const {
@@ -158,10 +161,24 @@ void setVUColorTheme(uint8_t i_theme) {
  * Audio.h is included before the VU meter class is defined.
  */
 void clearMusicVU() {
-  if(vuMeter->hasDisplayed() && !b_pack_on && !b_pack_shutting_down && WAND_STATUS == MODE_OFF
+  if(vuMeter->hasDisplayed() && (b_wand_standalone || (!b_pack_on && !b_pack_shutting_down)) && WAND_STATUS == MODE_OFF
     && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF)) {
     vuMeter->clear();
   }
+}
+
+bool LocalVUMeter::pollMusicVU() {
+  if(!isVUActive()) {
+    return false;
+  }
+
+  uint8_t i_vu = AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112 ? audio.getVu() : 0;
+  if(i_vu == vuData.vu) {
+    return false;
+  }
+
+  VUMeter::update(i_vu, millis());
+  return true;
 }
 
 /*
