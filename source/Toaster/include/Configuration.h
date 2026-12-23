@@ -84,16 +84,6 @@ const int8_t MINIMUM_VOLUME = -60;
 const uint8_t VOLUME_MULTIPLIER = 5;
 
 /*
- * Percentage increments of the music volume change.
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
  * Set to true to have the LED on the GPStar Audio stay on while the system is running.
  */
 bool b_gpstar_audio_led_enabled = true;

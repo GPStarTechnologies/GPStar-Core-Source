@@ -201,7 +201,7 @@ void clearLEDEEPROM() {
 // Save config settings to Preferences
 void saveConfigEEPROM() {
   // Convert the current EEPROM volume value into a percentage.
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   uint8_t i_pack_vibration = 4; // 1 = always, 2 = when firing, 3 = off, 4 = default.
   switch(VIBRATION_MODE_EEPROM) {
@@ -588,7 +588,7 @@ void readEEPROM() {
     if(gObjConfigEEPROM.default_system_volume > 0 && gObjConfigEEPROM.default_system_volume < 102) {
       // EEPROM value is from 1 to 101; subtract 1 to get the correct percentage.
       i_volume_master_percentage = gObjConfigEEPROM.default_system_volume - 1;
-      i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+      i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
       i_volume_revert = i_volume_master_eeprom;
       i_volume_master = i_volume_master_eeprom;
     }

@@ -336,30 +336,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
 
 /*
- * Minimum volume that the pack can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest (no audible sound).
- * Volume changes are based on percentages which are converted to the appropriate decibel value.
- * If your pack is overpowering the wand at lower volumes, you can either increase the minimum value in the wand,
- * or decrease the minimum value for the pack. By default the pack will be nearly silent at 0% volume, but not off.
- */
-const int8_t MINIMUM_VOLUME = -60;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the music volume change.
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
  * Set to true to enable the onboard amplifier on the WAV Trigger.
  * This is for the WAV Trigger only and does not affect GPStar Audio.
  * If you use the output pins directly on the WAV Trigger board to your speakers, you will need to enable the onboard amp.

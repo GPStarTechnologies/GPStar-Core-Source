@@ -74,7 +74,7 @@ const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
 void getWandPrefsObject() {
   sendDebug(F("Getting Wand Preferences"));
 
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // Return an indication of whether the device is an ESP32 or not.
 #ifdef ESP32
@@ -575,7 +575,7 @@ void handleWandPrefsUpdate() {
   // Update and reset wand components.
   setAudioLED(b_gpstar_audio_led_enabled);
   toggleAudioBoost(wandConfig.audioVolumeBoosted);
-  i_volume_master_eeprom = getGainValue(wandConfig.defaultWandVolume);
+  i_volume_master_eeprom = AudioCore::getGainValue(wandConfig.defaultWandVolume, b_audio_boost);
   bargraphYearModeUpdate();
   updateOverheatLevels();
   resetWhiteLEDBlinkRate();

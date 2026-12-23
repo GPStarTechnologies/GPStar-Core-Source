@@ -100,16 +100,6 @@ const int8_t MINIMUM_VOLUME = -35;
 const uint8_t VOLUME_MULTIPLIER = 5;
 
 /*
- * Percentage increments of the music volume change..
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
  * Enables the optional addressable RGB vent/top light board.
  */
 #ifdef ESP32

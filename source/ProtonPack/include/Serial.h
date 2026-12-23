@@ -166,7 +166,7 @@ void toggleYearModes() {
 void getPackPrefsObject() {
   sendDebug(F("Getting Pack Preferences"));
 
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // Return an indication of whether the device is an ESP32 or not.
 #ifdef ESP32
@@ -785,7 +785,7 @@ void handlePackPrefsUpdate() {
   sendDebug(F("Running update functions..."));
   setAudioLED(b_gpstar_audio_led_enabled);
   toggleAudioBoost(packConfig.audioVolumeBoosted);
-  i_volume_master_eeprom = getGainValue(packConfig.defaultPackVolume);
+  i_volume_master_eeprom = AudioCore::getGainValue(packConfig.defaultPackVolume, b_audio_boost);
   resetInnerCyclotronLEDs(); // Must call this first, prior to updating counts
   updateProtonPackLEDCounts(); // Must call this after resetting # of LEDs
   resetCyclotronLEDs(); // Update delays based on LED count

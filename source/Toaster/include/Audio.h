@@ -799,11 +799,11 @@ void updateEffectsVolume() {
 }
 
 void increaseVolumeEffects() {
-  if(i_volume_effects_percentage + VOLUME_EFFECTS_MULTIPLIER > 100) {
+  if(i_volume_effects_percentage + VOLUME_MULTIPLIER > 100) {
     i_volume_effects_percentage = 100;
   }
   else {
-    i_volume_effects_percentage += VOLUME_EFFECTS_MULTIPLIER;
+    i_volume_effects_percentage += VOLUME_MULTIPLIER;
   }
 
   i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
@@ -812,11 +812,11 @@ void increaseVolumeEffects() {
 }
 
 void decreaseVolumeEffects() {
-  if(i_volume_effects_percentage - VOLUME_EFFECTS_MULTIPLIER < 0) {
+  if(i_volume_effects_percentage - VOLUME_MULTIPLIER < 0) {
     i_volume_effects_percentage = 0;
   }
   else {
-    i_volume_effects_percentage -= VOLUME_EFFECTS_MULTIPLIER;
+    i_volume_effects_percentage -= VOLUME_MULTIPLIER;
   }
 
   i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
@@ -841,11 +841,11 @@ void updateMusicVolume() {
 }
 
 void increaseVolumeMusic() {
-  if(i_volume_music_percentage + VOLUME_MUSIC_MULTIPLIER > 100) {
+  if(i_volume_music_percentage + VOLUME_MULTIPLIER > 100) {
     i_volume_music_percentage = 100;
   }
   else {
-    i_volume_music_percentage += VOLUME_MUSIC_MULTIPLIER;
+    i_volume_music_percentage += VOLUME_MULTIPLIER;
   }
 
   i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100);
@@ -854,11 +854,11 @@ void increaseVolumeMusic() {
 }
 
 void decreaseVolumeMusic() {
-  if(i_volume_music_percentage - VOLUME_MUSIC_MULTIPLIER < 0) {
+  if(i_volume_music_percentage - VOLUME_MULTIPLIER < 0) {
     i_volume_music_percentage = 0;
   }
   else {
-    i_volume_music_percentage -= VOLUME_MUSIC_MULTIPLIER;
+    i_volume_music_percentage -= VOLUME_MULTIPLIER;
   }
 
   i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100);

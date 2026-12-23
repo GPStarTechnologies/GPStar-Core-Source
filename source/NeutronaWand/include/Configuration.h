@@ -97,30 +97,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
 
 /*
- * Minimum volume that the Neutrona Wand can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest.
- * Volume changes are based on percentages.
- * If your pack is overpowering the wand at lower volumes, you can either increase the minimum value in the wand,
- * or decrease the minimum value for the pack.
- */
-const int8_t MINIMUM_VOLUME = -35;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the music volume change..
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
  * Set to false to disable the onboard amplifier on the WAV Trigger.
  * Turning off the onboard amp draws less power.
  * If using the AUX cable jack, the amp can be disabled to save power.
