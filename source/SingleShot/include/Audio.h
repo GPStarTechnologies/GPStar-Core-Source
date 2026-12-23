@@ -63,13 +63,13 @@ enum AUDIO_DEVICES AUDIO_DEVICE;
 static_assert(VOLUME_MULTIPLIER == 5, "WARNING: Only a VOLUME_MULTIPLIER of 5 is supported! To support other increments, the gain LUTs must be rewritten!");
 
 // Lookup tables to convert perceived loudness in 5% steps to amplifier gain. https://sengpielaudio.com/calculator-levelchange.htm
-const int8_t i_volume_master_lookup_table[21] PROGMEM = { MINIMUM_VOLUME < -43 ? MINIMUM_VOLUME : -50, -43, -33, -27, -23, -20, -17, -15, -13, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0 };
-const int8_t i_boosted_volume_master_lookup_table[21] PROGMEM = { MINIMUM_VOLUME < -33 ? MINIMUM_VOLUME : -50, -33, -23, -17, -13, -10, -7, -5, -3, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+const int8_t i_default_volume_master_lut[21] PROGMEM = { MINIMUM_VOLUME < -43 ? MINIMUM_VOLUME : -50, -43, -33, -27, -23, -20, -17, -15, -13, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0 };
+const int8_t i_boosted_volume_master_lut[21] PROGMEM = { MINIMUM_VOLUME < -33 ? MINIMUM_VOLUME : -50, -33, -23, -17, -13, -10, -7, -5, -3, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
 // Lookup tables to convert dB to %.
-const uint8_t i_volume_percentage_lookup_table[44] PROGMEM = { 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
-const uint8_t i_pos_boosted_volume_percentage_lookup_table[11] PROGMEM = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
-const uint8_t i_neg_boosted_volume_percentage_lookup_table[34] PROGMEM = { 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
+const uint8_t i_default_volume_percentage_lut[44] PROGMEM = { 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
+const uint8_t i_pos_boosted_volume_percentage_lut[11] PROGMEM = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
+const uint8_t i_neg_boosted_volume_percentage_lut[34] PROGMEM = { 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
 
 uint16_t i_max_track_count = 4096; // Contains the maximum allowable tracks on a microSD card.
 int16_t i_music_track_count = 0; // Contains the total number of detected music tracks on the SD card.
@@ -612,11 +612,11 @@ int8_t getGainValue(uint8_t percentage) {
   // Determine if our gain range is boosted.
   if(b_audio_boost) {
     // Return the boosted range value.
-    return PROGMEM_READI8(i_boosted_volume_master_lookup_table[percentage / step_size]);
+    return PROGMEM_READI8(i_boosted_volume_master_lut[percentage / step_size]);
   }
   else {
     // Return the non-boosted range value.
-    return PROGMEM_READI8(i_volume_master_lookup_table[percentage / step_size]);
+    return PROGMEM_READI8(i_default_volume_master_lut[percentage / step_size]);
   }
 }
 
@@ -729,14 +729,14 @@ uint8_t getVolumePercentage(int8_t gain) {
   if(b_audio_boost) {
     // We are using the boosted curve so we need special handling.
     if(gain > 0) {
-      return PROGMEM_READU8(i_pos_boosted_volume_percentage_lookup_table[gain]);
+      return PROGMEM_READU8(i_pos_boosted_volume_percentage_lut[gain]);
     }
     else if(gain < -33) {
       // Minimum is 0%.
       return 0;
     }
     else {
-      return PROGMEM_READU8(i_neg_boosted_volume_percentage_lookup_table[abs(gain)]);
+      return PROGMEM_READU8(i_neg_boosted_volume_percentage_lut[abs(gain)]);
     }
   }
   else {
@@ -750,7 +750,7 @@ uint8_t getVolumePercentage(int8_t gain) {
       return 100;
     }
     else {
-      return PROGMEM_READU8(i_volume_percentage_lookup_table[abs(gain)]);
+      return PROGMEM_READU8(i_default_volume_percentage_lut[abs(gain)]);
     }
   }
 }
@@ -1211,7 +1211,7 @@ void useShortTrackOverload(bool enabled) {
  */
 bool setupAudioDevice() {
   // Before we do anything, set up our initial volume parameters.
-  i_volume_master = PROGMEM_READI8(i_volume_master_lookup_table[i_volume_master_percentage / 5]); // Master overall volume.
+  i_volume_master = PROGMEM_READI8(i_default_volume_master_lut[i_volume_master_percentage / 5]); // Master overall volume.
   i_volume_master_eeprom = i_volume_master; // Master overall volume that is saved into the eeprom menu and loaded during bootup.
   i_volume_revert = i_volume_master; // Used to restore volume level from a muted state.
 

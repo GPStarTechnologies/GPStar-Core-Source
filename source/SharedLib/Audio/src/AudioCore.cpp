@@ -22,17 +22,42 @@
 #include <stdint.h>  // uint8_t, uint16_t, int16_t (portable across Arduino and desktop platforms)
 #include <stdlib.h>  // abs
 
+#ifdef __AVR__
+#include <avr/pgmspace.h>
+#define VOLUME_LUT_STORAGE PROGMEM
+#else
+#define VOLUME_LUT_STORAGE
+#endif
+
 // Library Header
 #include <AudioCore.h>
 
 // Central device identifier (discoverable via version checks)
 enum AUDIO_DEVICES AUDIO_DEVICE = AUDIO_NONE;
 
-constexpr int8_t AudioCore::i_volume_master_lookup_table[21];
-constexpr int8_t AudioCore::i_boosted_volume_master_lookup_table[21];
-constexpr uint8_t AudioCore::i_volume_percentage_lookup_table[44];
-constexpr uint8_t AudioCore::i_pos_boosted_volume_percentage_lookup_table[11];
-constexpr uint8_t AudioCore::i_neg_boosted_volume_percentage_lookup_table[34];
+namespace {
+  // Lookup tables to convert perceived loudness in 5% steps to amplifier gain: https://sengpielaudio.com/calculator-levelchange.htm
+  constexpr int8_t i_default_volume_master_lut[21] VOLUME_LUT_STORAGE = { MINIMUM_VOLUME < -43 ? MINIMUM_VOLUME : -50, -43, -33, -27, -23, -20, -17, -15, -13, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0 };
+  constexpr int8_t i_boosted_volume_master_lut[21] VOLUME_LUT_STORAGE = { MINIMUM_VOLUME < -33 ? MINIMUM_VOLUME : -50, -33, -23, -17, -13, -10, -7, -5, -3, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+
+  // Lookup tables to convert dB to %, used with boost conversions or passed/stored values.
+  constexpr uint8_t i_default_volume_percentage_lut[44] VOLUME_LUT_STORAGE = { 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
+  constexpr uint8_t i_pos_boosted_volume_percentage_lut[11] VOLUME_LUT_STORAGE = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
+  constexpr uint8_t i_neg_boosted_volume_percentage_lut[34] VOLUME_LUT_STORAGE = { 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
+
+  template<typename T>
+  T readAudioLookup(const T* table, uint8_t index) {
+  #ifdef __AVR__
+    T value;
+    memcpy_P(&value, &table[index], sizeof(value));
+    return value;
+  #else
+    return table[index];
+  #endif
+  }
+}
+
+#undef VOLUME_LUT_STORAGE
 
 // Returns the correct audio gain value for a given percentage.
 int8_t AudioCore::getGainValue(uint8_t percentage, bool audioBoost) {
@@ -55,11 +80,11 @@ int8_t AudioCore::getGainValue(uint8_t percentage, bool audioBoost) {
   // Determine if our gain range is boosted.
   if(audioBoost) {
     // Return the boosted range value.
-    return i_boosted_volume_master_lookup_table[percentage / step_size];
+    return readAudioLookup(i_boosted_volume_master_lut, percentage / step_size);
   }
   else {
     // Return the non-boosted range value.
-    return i_volume_master_lookup_table[percentage / step_size];
+    return readAudioLookup(i_default_volume_master_lut, percentage / step_size);
   }
 }
 
@@ -71,13 +96,13 @@ uint8_t AudioCore::getVolumePercentage(int8_t gain, bool audioBoost) {
       return 100; // Maximum is 100%.
     }
     else if(gain > 0) {
-      return i_pos_boosted_volume_percentage_lookup_table[gain];
+      return readAudioLookup(i_pos_boosted_volume_percentage_lut, gain);
     }
     else if(gain < -33) {
       return 0; // Minimum is 0%.
     }
     else {
-      return i_neg_boosted_volume_percentage_lookup_table[abs(gain)];
+      return readAudioLookup(i_neg_boosted_volume_percentage_lut, abs(gain));
     }
   }
   else {
@@ -89,7 +114,7 @@ uint8_t AudioCore::getVolumePercentage(int8_t gain, bool audioBoost) {
       return 100; // Maximum is 100%.
     }
     else {
-      return i_volume_percentage_lookup_table[abs(gain)];
+      return readAudioLookup(i_default_volume_percentage_lut, abs(gain));
     }
   }
 }

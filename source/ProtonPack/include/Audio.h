@@ -1282,11 +1282,7 @@ void checkMusicAdvance() {
           
           track_status = musicTrackStatus();
           counter_reset = musicIsTrackCounterReset();
-          
-          sendDebug(String(F("MUSIC: CHECKING - track_status=")) + String(track_status) + 
-                    String(F(" counter_reset=")) + String(counter_reset) +
-                    String(F(" b_playing_music=")) + String(b_playing_music));
-          
+
           // Detect natural track completion:
           // - Must still be in PLAYING intent (b_playing_music = true)
           // - Track must have stopped (!track_status = true)
@@ -1438,7 +1434,7 @@ bool setupAudioDevice() {
       i_audio_version = 100; // Set to 100 to indicate old version.
     }
 
-    sendDebug(String(F("Using GPStar Audio Version: ")) + String(audio.getVersionNumber()));
+    //sendDebug(String(F("Using GPStar Audio Version: ")) + String(audio.getVersionNumber()));
 
     i_num_tracks = audio.getNumTracks();
     buildMusicCount(i_num_tracks);
@@ -1484,7 +1480,7 @@ bool setupAudioDevice() {
       buildMusicCount(i_num_tracks);
     }
     else {
-      sendDebug(F("Warning: RSP_SYSTEM_INFO not received!"));
+      //sendDebug(F("Warning: RSP_SYSTEM_INFO not received!"));
 
       AUDIO_DEVICE = AUDIO_NONE;
       AudioSerial.end();
@@ -1531,6 +1527,7 @@ bool setupAudioDevice() {
 }
 
 bool checkTrackTitle() {
+#ifdef ESP32
   if(!canPlayMusic()) {
     return false;
   }
@@ -1540,7 +1537,6 @@ bool checkTrackTitle() {
     return false;
   }
 
-#ifdef ESP32
   // If we don't expect to be waiting on a track name, then just return immediately.
   if(!b_song_title_pending) {
     return false;

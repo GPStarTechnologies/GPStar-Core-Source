@@ -56,16 +56,6 @@ enum MUSIC_STATE {
  * Core Audio Functionality Class
  */
 class AudioCore {
-  private:
-    // Lookup tables to convert perceived loudness in 5% steps to amplifier gain: https://sengpielaudio.com/calculator-levelchange.htm
-    static constexpr int8_t i_volume_master_lookup_table[21] = { MINIMUM_VOLUME < -43 ? MINIMUM_VOLUME : -50, -43, -33, -27, -23, -20, -17, -15, -13, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0 };
-    static constexpr int8_t i_boosted_volume_master_lookup_table[21] = { MINIMUM_VOLUME < -33 ? MINIMUM_VOLUME : -50, -33, -23, -17, -13, -10, -7, -5, -3, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-
-    // Lookup tables to convert dB to %, used with boost conversions or passed/stored values.
-    static constexpr uint8_t i_volume_percentage_lookup_table[44] = { 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
-    static constexpr uint8_t i_pos_boosted_volume_percentage_lookup_table[11] = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
-    static constexpr uint8_t i_neg_boosted_volume_percentage_lookup_table[34] = { 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
-
   public:
     static int8_t getGainValue(uint8_t percentage, bool audioBoost = false);
     static uint8_t getVolumePercentage(int8_t gain, bool audioBoost = false);

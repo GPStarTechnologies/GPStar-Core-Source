@@ -165,7 +165,7 @@ void powerMeterInit() {
 
   uint8_t i_monitor_status = monitor.begin();
 
-  sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
+  //sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
 
   if(i_monitor_status == 0) {
     // Result of 0 indicates no problems from device detection.
