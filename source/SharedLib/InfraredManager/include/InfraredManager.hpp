@@ -480,21 +480,21 @@ void InfraredManager::sendConfiguredProtocolCommand(JsonDocument& jsonResult, co
 
 // Send an infrared command using the device's configured type and ID.
 // Returns a JSON document with details about the command sent and its status.
-JsonDocument InfraredManager::sendCommand(uint8_t commandIndex, uint8_t streamMode, uint8_t powerLevel, uint8_t streamInfo) {
+JsonDocument InfraredManager::sendCommand(uint8_t entryIndex, uint8_t streamMode, uint8_t powerLevel, uint8_t streamInfo) {
   IR_COMMAND_ENTRY commandEntry = {};
   JsonDocument jsonResult;
 
-  if(commandIndex >= IR_COMMAND_MAX) {
-    jsonResult["index"] = commandIndex;
+  if(entryIndex >= IR_COMMAND_MAX) {
+    jsonResult["index"] = entryIndex;
     jsonResult["name"] = "Unknown";
     jsonResult["status"] = "failure";
     jsonResult["error"] = "Invalid or unconfigured IR command index";
     return jsonResult;
   }
 
-  getCommandEntry(commandIndex, commandEntry);
+  getCommandEntry(entryIndex, commandEntry);
   if(commandEntry.name[0] == '\0') {
-    jsonResult["index"] = commandIndex;
+    jsonResult["index"] = entryIndex;
     jsonResult["name"] = "Unknown";
     jsonResult["status"] = "failure";
     jsonResult["error"] = "Invalid or unconfigured IR command index";
@@ -502,16 +502,16 @@ JsonDocument InfraredManager::sendCommand(uint8_t commandIndex, uint8_t streamMo
   }
 
   if(isValidCommand(commandEntry)) {
-    switch(commandIndex) {
+    switch(entryIndex) {
       case IR_GPSTAR_TEST:
-        jsonResult["index"] = commandIndex;
+        jsonResult["index"] = entryIndex;
         jsonResult["name"] = commandEntry.name;
         jsonResult["description"] = "GPStar NEC-based IR signal test command";
         sendGPStarTestCommand(jsonResult, commandEntry);
       break;
 
       case IR_DEVICE_FIRING:
-        jsonResult["index"] = commandIndex;
+        jsonResult["index"] = entryIndex;
         jsonResult["name"] = commandEntry.name;
         jsonResult["description"] = "GPStar NEC-based IR signal firing command with stream type and power level";
         sendFiringCommand(jsonResult, commandEntry, streamMode, powerLevel, streamInfo);
@@ -528,21 +528,21 @@ JsonDocument InfraredManager::sendCommand(uint8_t commandIndex, uint8_t streamMo
       break;
 
       case IR_GHOST_IN_TRAP:
-        jsonResult["index"] = commandIndex;
+        jsonResult["index"] = entryIndex;
         jsonResult["name"] = commandEntry.name;
         jsonResult["description"] = "Ghost Trap raw IR signal (PKE format)";
         sendGhostInTrapCommand(jsonResult, commandEntry);
       break;
 
       default:
-        jsonResult["index"] = commandIndex;
+        jsonResult["index"] = entryIndex;
         jsonResult["name"] = commandEntry.name;
         sendConfiguredProtocolCommand(jsonResult, commandEntry);
       break;
     }
   }
   else {
-    jsonResult["index"] = commandIndex;
+    jsonResult["index"] = entryIndex;
     jsonResult["name"] = "Unknown";
     jsonResult["status"] = "failure";
     jsonResult["error"] = "Invalid IR command entry requested";

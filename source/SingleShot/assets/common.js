@@ -21,9 +21,9 @@
 /** Common JavaScript - Device Specific **/
 
 /**
- * NOTICE: Some required functions exist in shared JS files:
- * - api.js
- * - dom.js
- * - help.js
- * - utils.js
+ * Appended shared JavaScript functions from SharedLib/WebAssets/*.js below:
+ *  - api.js
+ *  - dom.js
+ *  - help.js
+ *  - utils.js
  */

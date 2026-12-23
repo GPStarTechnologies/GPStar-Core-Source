@@ -83,6 +83,7 @@ Scheduler schedule;
 
 // Shared Libraries
 #include <DeviceState.h>
+#include <Sounds/SingleShot.h>
 #ifdef ESP32
   #include <MagCalibration.h>
   MagCalibration magCal;
@@ -110,12 +111,12 @@ DeviceState gpstarBlaster;
 // Local Files
 #include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
 #include "Delay.h"
 #include "Bargraph.h"
 #include "Cyclotron.h"
 #include "Audio.h"
+#include "VU.h"
 #ifdef ESP32
   #include "Motion.h"
   #include "PreferencesESP.h"
@@ -213,6 +214,7 @@ void setup() {
     if(irManager == nullptr) {
       irManager = new InfraredManager(IR_DEVICE_SINGLE_SHOT, wirelessMgr->getDeviceID());
     }
+    loadInfraredTriggerSettings();
 
     #if defined(RESET_AP_SETTINGS)
       // Reset the WiFi password to the expected default on every startup.
@@ -226,6 +228,9 @@ void setup() {
 
   // Setup the audio device for this controller.
   setupAudioDevice();
+
+  // Initialize the VU Meter for music visualization
+  vuMeter = new LocalVUMeter();
 
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.
@@ -332,8 +337,10 @@ void setup() {
 
 // Task callback for handling animations.
 void animateTaskCallback() {
-  // Update bargraph with latest state and pattern changes.
-  if(ms_firing_pulse.isRunning()) {
+  if(vuMeter->updateState()) {
+    vuMeter->draw();
+  }
+  else if(ms_firing_pulse.isRunning()) {
     // Increase the speed for updates while this timer is still running.
     bargraphUpdate(gpstarBlaster.getPowerLevel() - 1);
   }
@@ -362,6 +369,7 @@ void inputTaskCallback() {
 #endif
 
   updateAudio(); // Update the state of the available sound board.
+  vuMeter->pollMusicVU();
 
   switchLoops(); // Standard polling for switch/button changes via user inputs.
 

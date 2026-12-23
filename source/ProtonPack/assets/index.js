@@ -22,13 +22,13 @@ let displayType = 1; // Display Preference: 0=Text-Only, 1=Graphical, 2=Both
 let useAnimation = 1; // Enable/Disable special animations on the UI when using graphical display
 let lastCyclotronState = ""; // Track previous cyclotron state to avoid redundant effect updates
 let lastPackState = ""; // Track previous pack power state to differentiate idle updates
-var lensCycleInterval = null; // Interval ID for lens animation cycle
-var lensAnimationState = {
+let lensCycleInterval = null; // Interval ID for lens animation cycle
+let lensAnimationState = {
   color: [0, 0, 0],
   direction: true,
   isVisible: false
 };
-var musicTrackStart = 0,
+let musicTrackStart = 0,
     musicTrackMax = 0,
     musicTrackCurrent = 0,
     musicTrackList = [];
@@ -107,7 +107,7 @@ function getDevicePrefs() {
           setHtml("audioInfo", "GPStar Audio Firmware: v100");
           break;
         default:
-          setHtml("audioInfo", "GPStar Audio Firmware: v" + (jObj.audioVersion || ""));
+          setHtml("audioInfo", `GPStar Audio Firmware: v${jObj.audioVersion || ""}`);
           break;
       }
 
@@ -201,9 +201,9 @@ function updateTrackListing() {
 
         trackName = musicTrackList[trackNum] || "";
         if (trackName != "") {
-          opt.appendChild(document.createTextNode("#" + i + " " + trackName));
+          opt.appendChild(document.createTextNode(`#${i} ${trackName}`));
         } else {
-          opt.appendChild(document.createTextNode("Track #" + i));
+          opt.appendChild(document.createTextNode(`Track #${i}`));
         }
 
         trackList.appendChild(opt); // Add the option.
@@ -862,7 +862,7 @@ function updateEquipment(jObj) {
     }
 
     // Clear the meter when music is not playing.
-    if (!(jObj.musicPlaying && !jObj.musicPaused)) {
+    if (!jObj.musicPlaying || jObj.musicPaused) {
       clearMusicViz();
     }
 

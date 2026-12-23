@@ -56,6 +56,13 @@
  * Only available on the ESP32 builds.
  */
 #define MOTION_OFFSETS
+
+/*
+ * When set to true, the IR transmitter will be active while firing.
+ * Used to trigger the PSTT and Ghost Trap.
+ * Only available on the ESP32 builds.
+ */
+bool b_ir_while_firing = false;
 #endif
 
 /*
@@ -86,18 +93,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
  * 100 = loudest
  */
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
-
-/*
- * Minimum volume that the Single-Shot Blaster can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest.
- * Volume changes are based on percentages.
- */
-const int8_t MINIMUM_VOLUME = -35;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
 
 /*
  * Enables the optional addressable RGB vent/top light board.

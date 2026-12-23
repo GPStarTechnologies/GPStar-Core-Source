@@ -172,13 +172,13 @@ public:
 #ifdef ESP32
   /**
    * Send an infrared command
-   * @param commandIndex Command slot index containing all necessary info for use
+   * @param entryIndex Command slot index containing all necessary info for use
    * @param streamMode Stream mode for firing commands (0=PROTON, 1=SLIME, 2=STASIS, 3=MESON)
    * @param powerLevel Power level for firing commands (1-5)
    * @param streamInfo Firing a stream, crossing the streams or a blast (alt firing) (0-1-2)
    * @return JsonDocument with command result and debugging information
    */
-  JsonDocument sendCommand(uint8_t commandIndex = IR_COMMAND_INDEX_INVALID, uint8_t streamMode = IR_STREAM_PROTON, uint8_t powerLevel = 5, uint8_t streamInfo = 0);
+  JsonDocument sendCommand(uint8_t entryIndex = IR_COMMAND_INDEX_INVALID, uint8_t streamMode = IR_STREAM_PROTON, uint8_t powerLevel = 5, uint8_t streamInfo = 0);
 
   /**
    * Copy a command slot, or return an empty entry for an invalid or unused slot.

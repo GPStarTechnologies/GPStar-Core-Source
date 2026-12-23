@@ -20,7 +20,7 @@
 
     <div class="block left">
       <div class="setting" id="commandSelect" hidden>
-        <label for="command"><b>Signal:</b></label>
+        <label for="command">Signal:</label>    
         <select id="command"></select>
         <button type="button" id="btnTest" class="orange ir-test-button" onclick="triggerInfrared()">Test IR</button>
       </div>
@@ -46,6 +46,32 @@
       </div>
     </div>
 
+    <div class="block left">
+      <h2>Event Triggers</h2>
+      <p>Choose one signal for each event.</p>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Trigger</th>
+            <th scope="col">IR Entry</th>
+          </tr>
+        </thead>
+        <tbody id="irTriggerRows"></tbody>
+      </table>
+    </div>
+
+    <div class="block left">
+      <div class="setting">
+        <label class="toggle-switchy" data-text="yesno" data-label="left">
+          <input id="irWhileFiring" name="irWhileFiring" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">Use IR While Firing:</span>
+        </label>
+      </div>
+    </div>
+
     <div class="block">
       <hr />
       <div class="button-group">
@@ -63,6 +89,7 @@
       const IR_ENTRIES_MAX = 20;
       const IR_ENTRY_NAME_MAX = 20;
       const IR_RAW_TIMINGS_MAX = 40;
+      const IR_TRIGGER_MIN_ENTRY_INDEX = 2;
       const IR_PROTECTION_READ_WRITE = 0;
       // These protocol values must stay aligned with the firmware IR_PROTOCOL enum.
       const IR_PROTOCOL_OPTIONS = [
@@ -76,14 +103,44 @@
         "Command Byte 1",
         "Command Byte 2"
       ];
+      const IR_TRIGGER_EVENTS = [
+        { key: "firing_start", label: "Firing Starts" },
+        { key: "firing_end", label: "Firing Ends" }
+      ];
 
       window.addEventListener("load", onLoad);
       // Build the editable slots, load their current values, and initialize page help.
       function onLoad() {
         createSignalRows();
+        createTriggerRows();
         getSettings();
 
         initializeHelp("infrared");
+      }
+
+      // Build the fixed trigger list and its optional signal controls.
+      function createTriggerRows() {
+        var rows = document.getElementById("irTriggerRows");
+        IR_TRIGGER_EVENTS.forEach(function (event) {
+          var row = document.createElement("tr");
+          var label = document.createElement("th");
+          label.scope = "row";
+          label.textContent = event.label;
+          row.appendChild(label);
+
+          var commandCell = document.createElement("td");
+          var commandSelect = document.createElement("select");
+          commandSelect.className = "ir-trigger-command";
+          commandSelect.setAttribute("aria-label", event.label + " signal");
+          var disabledOption = document.createElement("option");
+          disabledOption.value = "";
+          disabledOption.textContent = "Disabled";
+          commandSelect.appendChild(disabledOption);
+          commandCell.appendChild(commandSelect);
+          row.appendChild(commandCell);
+
+          rows.appendChild(row);
+        });
       }
 
       // Add every byte value to the shared template, then create the fixed set of entry rows.
@@ -300,6 +357,33 @@
         document.getElementById("commandSelect").hidden = !hasEntries;
       }
 
+      // Populate trigger choices from configured signal slots.
+      function populateTriggerControls(triggers, entries) {
+        IR_TRIGGER_EVENTS.forEach(function (event) {
+          var row = document.getElementById("irTriggerRows").rows[IR_TRIGGER_EVENTS.indexOf(event)];
+          var commandSelect = row.querySelector(".ir-trigger-command");
+          while (commandSelect.options.length > 1) {
+            commandSelect.remove(1);
+          }
+
+          for (var index = IR_TRIGGER_MIN_ENTRY_INDEX; index < entries.length && index < IR_ENTRIES_MAX; index++) {
+            var entry = entries[index];
+            if (!entry || typeof entry.name !== "string" || !entry.name) continue;
+
+            var option = document.createElement("option");
+            option.value = index.toString();
+            option.textContent = "#" + (index + 1) + " " + entry.name;
+            commandSelect.appendChild(option);
+          }
+
+          var trigger = triggers[event.key];
+          var entryIndex = trigger && Number.isInteger(trigger.entryIndex)
+            ? trigger.entryIndex.toString()
+            : "";
+          commandSelect.value = entryIndex;
+        });
+      }
+
       // Fetch saved settings and populate the page, reporting endpoint-level failures.
       function getSettings() {
         var xhttp = new XMLHttpRequest();
@@ -313,11 +397,14 @@
             }
 
             var settings = JSON.parse(this.responseText);
-            if (!settings || !Array.isArray(settings.entries)) {
-              handleStatus("The infrared settings response has an invalid entries array.");
+            if (!settings || !Array.isArray(settings.entries) ||
+                !settings.triggers || typeof settings.triggers !== "object") {
+              handleStatus("The infrared settings response has invalid entries or triggers.");
             } else {
               populateSignalRows(settings.entries);
               populateCommandOptions(settings.entries);
+              populateTriggerControls(settings.triggers, settings.entries);
+              setToggle("irWhileFiring", settings.irWhileFiring);
             }
           } else {
             handleStatus(this.responseText || "Unable to load infrared settings.");
@@ -334,7 +421,7 @@
           alert("Select a configured command first.");
           return;
         }
-        sendCommand("/infrared/entries?command=" + encodeURIComponent(command));
+        sendCommand("/infrared/signal?command=" + encodeURIComponent(command));
       }
 
       // Serialize all slots and submit them, then reload the saved values on success.
@@ -354,9 +441,20 @@
           });
         }
 
+        var triggers = {};
+        for (var eventIndex = 0; eventIndex < IR_TRIGGER_EVENTS.length; eventIndex++) {
+          var event = IR_TRIGGER_EVENTS[eventIndex];
+          var row = document.getElementById("irTriggerRows").rows[eventIndex];
+          var commandValue = row.querySelector(".ir-trigger-command").value;
+          var entryIndex = commandValue === "" ? null : Number(commandValue);
+          var trigger = { entryIndex: entryIndex };
+          triggers[event.key] = trigger;
+        }
+
         var body = JSON.stringify({
           entries: entries,
-          triggers: {}
+          triggers: triggers,
+          irWhileFiring: getToggle("irWhileFiring"),
         });
 
         var xhttp = new XMLHttpRequest();

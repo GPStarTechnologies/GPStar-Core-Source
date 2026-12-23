@@ -196,15 +196,6 @@ String getDeviceConfig() {
     break;
   }
 
-  // Refresh external WiFi info when/if connected and get the values.
-  if(wirelessMgr->getExtWifiNetworkInfo()) {
-    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
-    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
-  } else {
-    jsonBody["extAddr"] = "";
-    jsonBody["extMask"] = "";
-  }
-
   jsonBody["hardIron1"] = magCalData.mag_hardiron[0];
   jsonBody["hardIron2"] = magCalData.mag_hardiron[1];
   jsonBody["hardIron3"] = magCalData.mag_hardiron[2];
@@ -458,6 +449,7 @@ String getEquipmentStatus() {
     jsonBody["musicCurrent"] = i_current_music_track;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
+    jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
@@ -1201,6 +1193,7 @@ void handleWandSettings(AsyncWebServerRequest *request) {
 
 void handleGetDeviceConfig(AsyncWebServerRequest *request) {
   // Return current device settings as a stringified JSON object.
+  sendMagCalData(false); // Send calibration data if enabled.
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getDeviceConfig());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);

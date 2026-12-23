@@ -335,6 +335,35 @@ bool b_firing_semi_automatic = false; // Check for semi-automatic firing modes.
 bool b_device_boot_error_on = false;
 
 /*
+ * ESP32-only infrared actions associated with firing edges.
+ * These event values are used within an array of triggers based on configs.
+ */
+#ifdef ESP32
+const uint8_t IR_TRIGGER_EVENT_COUNT = 2; // Number of firing events with IR settings.
+const uint8_t IR_TRIGGER_MIN_ENTRY_INDEX = 2; // First selectable IR entry index; keep aligned with infrared.html.
+
+// Constant indexes for triggers, as used with firing boundary functions.
+enum IR_TRIGGER_EVENT : uint8_t {
+  IR_TRIGGER_FIRING_START = 0,
+  IR_TRIGGER_FIRING_END = 1
+};
+
+/**
+ * Settings for infrared actions triggered by firing events.
+ *
+ * IR_TRIGGERS contains 2 IR_TRIGGER_CONFIG instances, one per event.
+ * All events default to disabled and are replaced by valid stored settings.
+ */
+struct IR_TRIGGER_CONFIG {
+  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index (IR_NULL_COMMAND when disabled).
+};
+IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {
+  {IR_NULL_COMMAND}, // IR_TRIGGER_FIRING_START
+  {IR_NULL_COMMAND}  // IR_TRIGGER_FIRING_END
+};
+#endif
+
+/*
  * A timer to turn on some Single-Shot Blaster lights when the system is shut down after some inactivity, as a reminder you left your power on to the system.
  */
 millisDelay ms_power_indicator;

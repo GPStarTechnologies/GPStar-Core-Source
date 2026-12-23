@@ -47,6 +47,11 @@ const esManager = new EventSourceManager({
         updateNetworkInfo(JSON.parse(data));
       } catch (e) {}
     },
+    'vu': (data) => {
+      try {
+        updateMusicViz(JSON.parse(data), "#22c55e");
+      } catch (e) {}
+    },
     'gyroCal': (data) => {
       if (data === undefined) return;
 
@@ -158,6 +163,7 @@ function onLoad(event) {
   document.getElementsByClassName("tablinks")[0].click();
   hideEl("calInfo"); // Hide the calibration coverage info.
   disableSensorButtons(); // Set button states by default.
+  startMusicViz(); // Start the VU meter animation.
   getDevicePrefs(); // Get all preferences.
   getNetworkInfo(); // Get networking info.
   getStatus(updateEquipment); // Get status immediately.
@@ -330,7 +336,11 @@ function updateEquipment(jObj) {
     // Music Playback Status
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
-      setHtml("playbackStatus", "Music Playing");
+      if (jObj.musicTitle != "") {
+        setHtml("playbackStatus", "Playing: " + jObj.musicTitle);
+      } else {
+        setHtml("playbackStatus", "Music Playing");
+      }
     } else if (jObj.musicPaused) {
       // If music is playing AND paused, show that status.
       setHtml("playbackStatus", "Music Paused");
@@ -338,6 +348,13 @@ function updateEquipment(jObj) {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
     }
+
+    // Clear the meter when music is not playing.
+    if (!jObj.musicPlaying || jObj.musicPaused) {
+      clearMusicViz();
+    }
+
+    // Update the toggle states for looping/shuffling.
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
 

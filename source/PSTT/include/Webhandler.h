@@ -691,22 +691,22 @@ void handleInfraredSignal(AsyncWebServerRequest *request) {
   bool validCommand = request->hasParam("command");
   String commandValue = validCommand ? request->getParam("command")->value() : "";
   validCommand = validCommand && commandValue.length() > 0;
-  uint16_t commandIndex = 0;
+  uint16_t entryIndex = 0;
 
   for(size_t characterIndex = 0; validCommand && characterIndex < commandValue.length(); characterIndex++) {
     char character = commandValue[characterIndex];
     if(character < '0' || character > '9') {
       validCommand = false;
     } else {
-      commandIndex = commandIndex * 10 + (character - '0');
-      if(commandIndex >= IR_COMMAND_MAX) {
+      entryIndex = entryIndex * 10 + (character - '0');
+      if(entryIndex >= IR_COMMAND_MAX) {
         validCommand = false;
       }
     }
   }
 
   if(validCommand) {
-    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(commandIndex));
+    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(entryIndex));
     jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
   }
   else {

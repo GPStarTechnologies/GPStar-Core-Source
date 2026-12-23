@@ -19,17 +19,17 @@
 
 #pragma once
 
-// Shared Libraries
-#include <AudioCore.h>
-#include <ShuffleMusic.h>
-StatelessShuffle shuffleSystem;
-
 /**
  * ***** IMPORTANT *****
  * If using a WAV Trigger, please make sure you are running the custom GPStar version firmware version 1.40 or higher.
  * Information on how to update your WAV Trigger devices can be found on the GPStar github repository.
  * https://github.com/GPStarTechnologies/GPStar-Core-Source/blob/main/docs/WAVTRIGGER.md
  */
+
+// Shared Libraries
+#include <AudioCore.h>
+#include <ShuffleMusic.h>
+StatelessShuffle shuffleSystem;
 #include <GPStarAudio.h>
 gpstarAudio audio;
 
@@ -77,7 +77,9 @@ bool b_preload_tracks = false; // Sets whether to add a 50ms delay before playin
 bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audio range or not.
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
+bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
+String s_song_title = ""; // Music track title, supported only on GPStar Audio v112+
 
 // Pack Audio Effects Only
 const uint8_t i_firing_idle_level = 5;   // Certain Afterlife / Frozen Empire sounds while the Neutrona Wand is firing.
@@ -85,12 +87,6 @@ const uint8_t i_wand_idle_level = 20;    // Certain Afterlife / Frozen Empire Ne
 const uint8_t i_brass_idle_level = 40;   // Certain Afterlife / Frozen Empire Neutrona Wand idle sounds when in Brass Pack mode.
 const uint8_t i_slime_bootup_level = 30; // Certain Afterlife / Frozen Empire startup sounds when in slime mode.
 const uint8_t i_slime_idle_level = 40;   // Certain Afterlife / Frozen Empire idle sounds when in slime mode.
-
-// Music track title, supported only on GPStar Audio v112+
-String s_song_title = "";
-#ifdef ESP32
-bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
-#endif
 
 /*
  * Music Control/Checking
@@ -141,7 +137,7 @@ void clearMusicVU(); // Audio.h precedes VU.h, so stopMusic() uses this bridge t
 
 // Centralized helper to indicate when the device can manage music actions.
 bool canPlayMusic() {
-    return true; // Pack can always play music.
+    return true; // Device can always play music.
 }
 
 // Play a sound effect using certain defaults.
@@ -344,12 +340,12 @@ void playMusic() {
 
         audio.resetTrackCounter();
 
-      #ifdef ESP32
         if(i_audio_version >= 112) {
           // Enable tracking of VU levels as of the V112 firmware.
           audio.setTrackVu(i_current_music_track, true);
         }
 
+      #ifdef ESP32
         // Request the current track title when playing starts.
         audio.requestTrackTitle(i_current_music_track);
         b_song_title_pending = true; // Indicates a pending title request.

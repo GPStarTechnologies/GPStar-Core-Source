@@ -71,6 +71,7 @@ void sendDebug(const String& message) {
 
 // Shared Libraries
 #include <DeviceState.h>
+#include <Sounds/GhostTrap.h>
 #include <Communication.h>
 #include <WirelessManager.h>
 #include <WebRouter.h>
@@ -81,7 +82,6 @@ DeviceState gpstarTrap;
 // Local Files
 #include "Configuration.h"
 #include "Header.h"
-#include "MusicSounds.h"
 #include "Audio.h"
 #include "Wireless.h"
 #include "Webhandler.h"

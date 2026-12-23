@@ -20,7 +20,7 @@
 
     <div class="block left">
       <div class="setting" id="commandSelect" hidden>
-        <label for="command">Signal:</label>
+        <label for="command">Signal:</label>    
         <select id="command"></select>
         <button type="button" id="btnTest" class="orange ir-test-button" onclick="triggerInfrared()">Test IR</button>
       </div>
@@ -48,7 +48,7 @@
 
     <div class="block left">
       <h2>Event Triggers</h2>
-      <p>Choose one user-editable signal for each event. Timed events are sent once after the selected duration.</p>
+      <p>Choose one signal for each event. Timed events are sent once after the selected duration.</p>
       <table>
         <thead>
           <tr>
@@ -451,7 +451,7 @@
           alert("Select a configured command first.");
           return;
         }
-        sendCommand("/infrared/entries?command=" + encodeURIComponent(command));
+        sendCommand("/infrared/signal?command=" + encodeURIComponent(command));
       }
 
       // Serialize all slots and submit them, then reload the saved values on success.

@@ -199,6 +199,7 @@
   width: 100%;
 }
 
-.ir-clear-button {
-  padding: 9px 4px;
+.ir-clear-button,
+.ir-test-button {
+  padding: 7px 2px;
 }

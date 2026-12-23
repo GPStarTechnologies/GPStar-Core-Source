@@ -51,6 +51,7 @@
 
 // Shared Libraries
 #include <DeviceState.h>
+#include <Sounds/Toaster.h>
 #include <WirelessManager.h>
 #include <WebRouter.h>
 
@@ -59,7 +60,6 @@ DeviceState gpstarSystem;
 
 // Local Files
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
 #include "Audio.h"
 #include "Wireless.h"

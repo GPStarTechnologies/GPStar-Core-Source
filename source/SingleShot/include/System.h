@@ -557,6 +557,25 @@ void checkCyclotron() {
   }
 }
 
+#ifdef ESP32
+void sendInfraredTrigger(IR_TRIGGER_EVENT eventIndex) {
+  uint8_t entryIndex = IR_TRIGGERS[eventIndex].entryIndex;
+  if(entryIndex == IR_NULL_COMMAND) {
+    return;
+  }
+  if(irManager == nullptr) {
+    sendDebug("Unable to send configured infrared trigger: manager is unavailable.");
+    return;
+  }
+
+  JsonDocument result = irManager->sendCommand(entryIndex);
+  if(result["status"] != "success") {
+    const char* errorMessage = result["error"] | "Unknown infrared send error";
+    sendDebug(String("Configured infrared trigger failed: ") + errorMessage);
+  }
+}
+#endif
+
 void firePulseEffect() {
   if(i_pulse_step == 0) {
     // Force clear and reset of bargraph state.
@@ -650,6 +669,7 @@ void firePulseEffect() {
   #ifdef ESP32
     // Trigger infrared after firing pulse ends; will only send as a Proton stream.
     irManager->sendCommand(IR_DEVICE_FIRING, IR_STREAM_PROTON, gpstarBlaster.getPowerLevel(), IR_CMD_STREAM);
+    sendInfraredTrigger(IR_TRIGGER_FIRING_END);
   #endif
   }
 }
@@ -879,6 +899,10 @@ void modePulseStart() {
 
   ms_firing_pulse.start(i_firing_pulse);
   ms_semi_automatic_firing.start(i_semi_automatic_duration);
+
+#ifdef ESP32
+  sendInfraredTrigger(IR_TRIGGER_FIRING_START);
+#endif
 }
 
 // Check if we should fire, or if the device was turned off.
@@ -977,6 +1001,10 @@ void postActivation() {
 }
 
 void modeActivate() {
+  if(vuMeter->hasDisplayed()) {
+    vuMeter->clear();
+  }
+
   setPowerOnReminder(false);
 
   // The device was started while the top switch was already on, so let's put the device into startup error mode.

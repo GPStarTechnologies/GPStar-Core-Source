@@ -1,8 +1,6 @@
 /**
- *   GPStar Ghost Trap - Ghostbusters Props, Mods, and Kits.
- *   Copyright (C) 2025 Michael Rajotte <contact@gpstartechnologies.com>
- *                    & Nomake Wan <nomake_wan@yahoo.co.jp>
- *                    & Dustin Grau <dustin.grau@gmail.com>
+ *   Sounds - Sound effect enums for GPStar devices.
+ *   Copyright (C) 2023-2026 Michael Rajotte, Dustin Grau, Nomake Wan
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,10 +18,12 @@
  */
 
 #pragma once
+#include <stdint.h>
 
 /*
  * Micro SD Card sound files in order. If you have no sound, your SD card might be too slow, try a faster one.
- * File naming 000_ is important. For music, it is 500_ and higher.
+ * File naming with 3 leading digits and an underscore is important, eg. "000_".
+ * For music, all viable files should begin at 500_ increment by 1.
  */
 
 enum SOUND_EFFECTS {

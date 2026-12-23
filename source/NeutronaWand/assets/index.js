@@ -49,7 +49,7 @@ const esManager = new EventSourceManager({
     },
     'vu': (data) => {
       try {
-        updateMusicViz(JSON.parse(data));
+        updateMusicViz(JSON.parse(data), "#22c55e");
       } catch (e) {}
     },
     'gyroCal': (data) => {
@@ -364,12 +364,13 @@ function updateEquipment(jObj) {
     setToggle("toggleMute", jObj.volMuted);
 
     // Music Playback Status
-    if (!(jObj.musicPlaying && !jObj.musicPaused)) {
-      clearMusicViz(); // Clear the meter when music is not playing.
-    }
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
-      setHtml("playbackStatus", "Music Playing");
+      if (jObj.musicTitle != "") {
+        setHtml("playbackStatus", "Playing: " + jObj.musicTitle);
+      } else {
+        setHtml("playbackStatus", "Music Playing");
+      }
     } else if (jObj.musicPaused) {
       // If music is playing AND paused, show that status.
       setHtml("playbackStatus", "Music Paused");
@@ -377,6 +378,13 @@ function updateEquipment(jObj) {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
     }
+
+    // Clear the meter when music is not playing.
+    if (!jObj.musicPlaying || jObj.musicPaused) {
+      clearMusicViz();
+    }
+
+    // Update the toggle states for looping/shuffling.
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
 
@@ -1060,6 +1068,6 @@ function updateUserFeedback(elevationBins, azimuthBins, overallCoverage) {
     statusElement.innerHTML = statusMessage;
     statusElement.className = statusClass;
   } catch (error) {
-    console.log("Error updating coverage status: " + error.message);
+    console.error("Error updating coverage status: " + error.message);
   }
 }

@@ -46,8 +46,8 @@ class LocalVUMeter : public VUMeter {
   public:
     // Override with pack-specific variables and state checks.
     bool isVUActive() const override {
-      // Music is playing (and not paused), and pack is powered off (and not ramping down).
-      return (b_playing_music && !b_music_paused) && (PACK_STATE == MODE_OFF && !b_ramp_down);
+      // Music is playing (includes paused state), and pack is powered off (and not ramping down).
+      return b_playing_music && (PACK_STATE == MODE_OFF && !b_ramp_down);
     }
 
     // Obtains the latest VU data from the audio library's serial buffer and updates properties accordingly.
