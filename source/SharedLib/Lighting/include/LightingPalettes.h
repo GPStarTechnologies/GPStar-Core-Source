@@ -102,7 +102,7 @@ inline LED_Palette16 getPaletteWhite() {
  */
 
 inline LED_Palette8 getPaletteVUDefault() {
-  return {{C_PURPLE, C_BLUE, C_AQUA, C_DARK_GREEN, C_CHARTREUSE, C_YELLOW, C_ORANGE, C_RED}};
+  return {{C_PURPLE, C_BLUE, C_AQUA, C_GREEN, C_CHARTREUSE, C_YELLOW, C_ORANGE, C_RED}};
 }
 
 inline LED_Palette8 getPaletteVUFlames() {
@@ -110,7 +110,7 @@ inline LED_Palette8 getPaletteVUFlames() {
 }
 
 inline LED_Palette8 getPaletteVUFrost() {
-  return {{C_PURPLE, C_BLUE, C_NAVY_BLUE, C_MID_BLUE, C_LIGHT_BLUE, C_LIGHT_BLUE, C_AQUA, C_AQUA}};
+  return {{C_PURPLE, C_BLUE, C_BLUE, C_MID_BLUE, C_LIGHT_BLUE, C_LIGHT_BLUE, C_AQUA, C_AQUA}};
 }
 
 // Returns a VU palette by index rather than ENUM name, preventing a cross-dependency.
