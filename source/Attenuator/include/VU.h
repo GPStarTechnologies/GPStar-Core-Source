@@ -54,25 +54,15 @@ constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope 
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
 class LocalVUMeter : public VUMeter {
+  private:
+    bool b_vu_displayed = false;
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
+
   public:
     // Music is playing, not paused, and the pack and wand are off.
     bool isVUActive() const override {
       return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && !b_wand_on;
-    }
-
-    // Returns the current raw VU level (0-255)
-    uint8_t getLevel() const {
-      return vuData.vu;
-    }
-
-    // Returns the frequency zone (0-7)
-    uint8_t getFrequencyZone() const {
-      return vuData.zone;
-    }
-
-    // Returns the normalized VU position (0-255)
-    uint8_t getPosition() const {
-      return (uint8_t)(vuData.position * 255.0f + 0.5f);
     }
 
     // Updates VU meter with new VU data from the pack
@@ -84,18 +74,6 @@ class LocalVUMeter : public VUMeter {
     // Changes the eight colors used by the Attenuator VU display.
     void setPalette(const LED_Palette8& palette) {
       c_vu_palette = palette;
-    }
-
-    bool setColorTheme(uint8_t i_theme) {
-      if(!isValidVUColorTheme(i_theme)) {
-        return false;
-      }
-      i_vu_color_theme = i_theme;
-      return true;
-    }
-
-    uint8_t getColorTheme() const {
-      return i_vu_color_theme;
     }
 
     // Returns true if VU mode is currently active, false otherwise.
@@ -148,12 +126,6 @@ class LocalVUMeter : public VUMeter {
       mgr.setPixelColor(led_lower, c_vu_palette.colors[i_lower_zone], i_lower_level);
       markDisplayed();
     }
-
-  private:
-    bool b_vu_displayed = false;
-    LED_Palette8 c_vu_palette = getPaletteVUDefault();
-    uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
-    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
 };
 
 // Define the LocalVUMeter pointer globally (initialized to nullptr).

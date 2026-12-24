@@ -197,7 +197,7 @@ void getPackPrefsObject() {
   packConfig.wandQuickBootup = !b_wand_long_startup;
   packConfig.audioVolumeBoosted = b_audio_boost;
   packConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
-  packConfig.vuColorTheme = i_vu_color_theme;
+  packConfig.vuColorTheme = vuMeter->getColorTheme();
 
   if(VIBRATION_MODE_EEPROM > 0) {
     packConfig.packVibration = VIBRATION_MODE_EEPROM;
@@ -766,7 +766,13 @@ void handlePackPrefsUpdate() {
 
   // Power Cell
   sendDebug(F("Updating power cell variables..."));
-  i_powercell_num_leds = packConfig.ledPowercellCount;
+  if(packConfig.ledPowercellCount == HASLAB_POWERCELL_LED_COUNT || packConfig.ledPowercellCount == MAX_POWERCELL_LED_COUNT) {
+    i_powercell_num_leds = packConfig.ledPowercellCount;
+  }
+  else {
+    sendDebug(F("Invalid power cell LED count"));
+    packConfig.ledPowercellCount = i_powercell_num_leds;
+  }
   b_powercell_invert = packConfig.ledInvertPowercell;
   i_spectral_powercell_custom_colour = packConfig.ledPowercellHue;
   i_spectral_powercell_custom_saturation = packConfig.ledPowercellSat;

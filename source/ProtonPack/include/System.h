@@ -68,8 +68,8 @@ void innerCyclotronCavityOff() {
 void clearCyclotronFades() {
   for(uint8_t i = 0; i < OUTER_CYCLOTRON_LED_MAX; i++) {
     i_cyclotron_led_value[i] = 0;
-    r_cyclotron_led_fade_out[i].go(0);
-    r_cyclotron_led_fade_in[i].go(0);
+    r_cyclotron_led_fade_out[i].reset();
+    r_cyclotron_led_fade_in[i].reset();
     b_cyclotron_led_fading_in[i] = true;
   }
 }
@@ -3229,18 +3229,18 @@ void cyclotronFade() {
           i_cyclotron_led_value[i] = i_new_brightness;
           b_cyclotron_led_fading_in[i] = false;
 
-          r_cyclotron_led_fade_out[i].go(i_new_brightness);
+          r_cyclotron_led_fade_out[i].init(i_new_brightness);
 
           switch(i_cyclotron_num_leds) {
             case OUTER_CYCLOTRON_LED_MAX:
             case FRUTTO_CYCLOTRON_LED_COUNT:
             case MAX_CYCLOTRON_LED_COUNT:
             default:
-              r_cyclotron_led_fade_out[i].go(0, i_outer_current_ramp_speed * 3, CIRCULAR_OUT);
+              r_cyclotron_led_fade_out[i].update(0, i_outer_current_ramp_speed * 3, CIRCULAR_OUT);
             break;
 
             case HASLAB_CYCLOTRON_LED_COUNT:
-              r_cyclotron_led_fade_out[i].go(0, i_outer_current_ramp_speed * 2, CIRCULAR_OUT);
+              r_cyclotron_led_fade_out[i].update(0, i_outer_current_ramp_speed * 2, CIRCULAR_OUT);
             break;
           }
 
@@ -3406,16 +3406,16 @@ void cyclotron84LightOff(uint8_t i_led) {
     uint8_t i_brightness_tmp = 0;
 
     if(i_cyclotron_led_value[i_led - i_cyclotron_led_start] == i_brightness) {
-      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].go(i_brightness);
-      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].init(i_brightness);
+      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
     }
 
     // Turn off the other 2 LEDs if we are allowing 3 to light up.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
         if(i_cyclotron_led_value[i_led + i - i_cyclotron_led_start] == i_brightness) {
-          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].go(i_brightness);
-          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].init(i_brightness);
+          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
         }
 
         uint8_t i_led_temp = i_led; // Create new temporary variable for the negative side.
@@ -3428,8 +3428,8 @@ void cyclotron84LightOff(uint8_t i_led) {
         }
 
         if(i_cyclotron_led_value[i_led_temp - i_cyclotron_led_start] == i_brightness) {
-          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].go(i_brightness);
-          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].init(i_brightness);
+          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
         }
       }
     }
@@ -3663,8 +3663,8 @@ void cyclotron2021(uint16_t iRampDelay) {
     }
 
     if(i_cyclotron_led_value[i_curr_cyclotron_position] == 0 && i_cyclotron_matrix_led > 0 && b_cyclotron_lid_on) {
-      r_cyclotron_led_fade_in[i_curr_cyclotron_position].go(0);
-      r_cyclotron_led_fade_in[i_curr_cyclotron_position].go(i_brightness, iRampDelay, CIRCULAR_IN);
+      r_cyclotron_led_fade_in[i_curr_cyclotron_position].init(0);
+      r_cyclotron_led_fade_in[i_curr_cyclotron_position].update(i_brightness, iRampDelay, CIRCULAR_IN);
     }
 
     uint8_t i_cyclotron_lens_gap = 0;
@@ -3938,17 +3938,17 @@ void cyclotron1984Alarm() {
 
     if(b_fade_in_now) {
       clearCyclotronFades();
-      r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
     }
 
     // Turn on all the other cyclotron LEDs if required.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led1 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led1 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led1 - i < i_cyclotron_led_start) {
@@ -3959,11 +3959,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led2 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led2 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led2 - i < i_cyclotron_led_start) {
@@ -3974,11 +3974,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led3 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led3 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led3 - i < i_cyclotron_led_start) {
@@ -3989,11 +3989,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led4 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led4 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led4 - i < i_cyclotron_led_start) {
@@ -4004,7 +4004,7 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
       }
     }
@@ -4371,14 +4371,14 @@ void cyclotronControl() {
     if(b_ramp_up_start) {
       b_ramp_up_start = false;
 
-      r_outer_cyclotron_ramp.go(i_outer_current_ramp_speed); // Reset the ramp.
-      r_inner_cyclotron_ramp.go(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
+      r_outer_cyclotron_ramp.init(i_outer_current_ramp_speed); // Reset the ramp.
+      r_inner_cyclotron_ramp.init(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
 
       switch(gpstarPack.getSystemTheme()) {
         case SYSTEM_1984:
         case SYSTEM_1989:
-          r_outer_cyclotron_ramp.go(i_1984_delay, i_1984_ramp_length, CIRCULAR_OUT);
-          r_inner_cyclotron_ramp.go(i_1984_inner_delay, i_1984_ramp_length, CIRCULAR_OUT);
+          r_outer_cyclotron_ramp.update(i_1984_delay, i_1984_ramp_length, CIRCULAR_OUT);
+          r_inner_cyclotron_ramp.update(i_1984_inner_delay, i_1984_ramp_length, CIRCULAR_OUT);
         break;
 
         case SYSTEM_AFTERLIFE:
@@ -4386,14 +4386,14 @@ void cyclotronControl() {
         default:
           if(ms_idle_fire_fade.remaining() > 0) {
             // Full Afterlife startup sequence ramps.
-            r_outer_cyclotron_ramp.go(i_2021_delay, i_2021_ramp_length, QUARTIC_OUT);
-            r_inner_cyclotron_ramp.go(i_2021_inner_delay, i_2021_ramp_length, QUARTIC_OUT);
+            r_outer_cyclotron_ramp.update(i_2021_delay, i_2021_ramp_length, QUARTIC_OUT);
+            r_inner_cyclotron_ramp.update(i_2021_inner_delay, i_2021_ramp_length, QUARTIC_OUT);
           }
           else {
             if(isBrassPack()) {
               // Faster startup for brass pack.
-              r_outer_cyclotron_ramp.go(i_2021_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
-              r_inner_cyclotron_ramp.go(i_2021_inner_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
+              r_outer_cyclotron_ramp.update(i_2021_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
+              r_inner_cyclotron_ramp.update(i_2021_inner_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
             }
             else {
               // Abbreviated Afterlife/Frozen Empire startup.
@@ -4407,33 +4407,33 @@ void cyclotronControl() {
     else if(b_ramp_down_start) {
       b_ramp_down_start = false;
 
-      r_outer_cyclotron_ramp.go(i_outer_current_ramp_speed); // Reset the ramp.
-      r_inner_cyclotron_ramp.go(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
+      r_outer_cyclotron_ramp.init(i_outer_current_ramp_speed); // Reset the ramp.
+      r_inner_cyclotron_ramp.init(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
 
       if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
-        r_outer_cyclotron_ramp.go((uint16_t)(i_1984_delay * 1.3), i_1984_ramp_down_length, CIRCULAR_IN);
-        r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_1984_ramp_down_length, CIRCULAR_IN);
+        r_outer_cyclotron_ramp.update((uint16_t)(i_1984_delay * 1.3), i_1984_ramp_down_length, CIRCULAR_IN);
+        r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_1984_ramp_down_length, CIRCULAR_IN);
       }
       else if(gpstarPack.getSystemTheme() == SYSTEM_1989) {
-        r_outer_cyclotron_ramp.go((uint16_t)(i_1984_delay * 1.3), i_1989_ramp_down_length, CIRCULAR_IN);
-        r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_1989_ramp_down_length, CIRCULAR_IN);
+        r_outer_cyclotron_ramp.update((uint16_t)(i_1984_delay * 1.3), i_1989_ramp_down_length, CIRCULAR_IN);
+        r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_1989_ramp_down_length, CIRCULAR_IN);
       }
       else {
         if(ms_mash_lockout.isRunning()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
         }
         else if(gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE && !isBrassPack()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
         }
         else if(isBrassPack()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
         }
         else {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
         }
       }
     }
@@ -5690,11 +5690,6 @@ void startWandMashLockout(uint16_t i_timeout) {
       }
     }
   }
-}
-
-uint8_t getRampPercentage(ramp &input) {
-  // Gets the whole percentage completion of a given ramp.
-  return (100 * input.getPosition()) / input.getDuration();
 }
 
 void systemPOST() {

@@ -48,7 +48,6 @@ void wandBarrelLightsOff();
 constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage at the softest level. Rises to 100% at the loudest.
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
-uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
 
 /*
  * Class that owns all VU Meter state and display for the Neutrona Wand.
@@ -56,30 +55,28 @@ uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
 class LocalVUMeter : public VUMeter {
+  private:
+    bool b_vu_displayed = false;
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    millisDelay ms_music_vu_draw;
+    void drawBarrel();
+
   public:
     // Music is playing, not paused, and the wand and any connected pack are off.
     bool isVUActive() const override {
-      return b_playing_music && !b_music_paused && (b_wand_standalone || (!b_pack_on && !b_pack_shutting_down)) && WAND_STATUS == MODE_OFF
-        && (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF);
+      // Only show music VU while playback is active and the wand is off and idle.
+      if(!b_playing_music || b_music_paused || WAND_STATUS != MODE_OFF ||
+         (WAND_ACTION_STATUS != ACTION_IDLE && WAND_ACTION_STATUS != ACTION_OFF)) {
+        return false;
+      }
+
+      // Standalone playback has no pack to check; connected playback requires the pack to be off.
+      return b_wand_standalone || (!b_pack_on && !b_pack_shutting_down);
     }
 
     // Polls the local audio device and updates the VU data when the level changes.
     bool pollMusicVU();
-
-    // Returns the current raw VU level (0-255)
-    uint8_t getLevel() const {
-      return vuData.vu;
-    }
-
-    // Returns the frequency zone (0-7)
-    uint8_t getFrequencyZone() const {
-      return vuData.zone;
-    }
-
-    // Returns the normalized VU position (0-255)
-    uint8_t getPosition() const {
-      return (uint8_t)(vuData.position * 255.0f + 0.5f);
-    }
 
     // Updates VU meter with new VU data from the pack
     // d[0] = raw VU (0-255)
@@ -90,14 +87,6 @@ class LocalVUMeter : public VUMeter {
     // Changes the eight colors used by the Wand VU display.
     void setPalette(const LED_Palette8& palette) {
       c_vu_palette = palette;
-    }
-
-    bool setColorTheme(uint8_t i_theme) {
-      if(!isValidVUColorTheme(i_theme)) {
-        return false;
-      }
-      i_vu_color_theme = i_theme;
-      return true;
     }
 
     // Returns true if VU mode is currently active, false otherwise.
@@ -125,7 +114,7 @@ class LocalVUMeter : public VUMeter {
         return; // Only update when VU display is active
       }
 
-      uint8_t i_theme = i_vu_color_theme;
+      uint8_t i_theme = getColorTheme();
       if(i_theme != i_applied_vu_theme) {
         setPalette(getPaletteVUForTheme(i_theme));
         i_applied_vu_theme = i_theme;
@@ -138,13 +127,6 @@ class LocalVUMeter : public VUMeter {
         ms_music_vu_draw.start(DEVICE_REFRESH_MS);
       }
     }
-
-  private:
-    void drawBarrel();
-    bool b_vu_displayed = false;
-    LED_Palette8 c_vu_palette = getPaletteVUDefault();
-    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
-    millisDelay ms_music_vu_draw;
 };
 
 // Define the LocalVUMeter pointer globally (initialized to nullptr).

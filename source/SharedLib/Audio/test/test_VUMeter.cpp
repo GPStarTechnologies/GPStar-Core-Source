@@ -26,6 +26,16 @@ TEST_F(VUMeterFixture, IsInactiveByDefault) {
   EXPECT_FALSE(vuMeter.isVUActive());
 }
 
+TEST_F(VUMeterFixture, AcceptsValidThemesAndRetainsThemeOnInvalidInput) {
+  for(VUColorTheme i_theme : {VU_COLOR_THEME_DEFAULT, VU_COLOR_THEME_FLAMES, VU_COLOR_THEME_FROST}) {
+    EXPECT_TRUE(vuMeter.setColorTheme(i_theme));
+    EXPECT_EQ(vuMeter.getColorTheme(), i_theme);
+  }
+
+  EXPECT_FALSE(vuMeter.setColorTheme(255));
+  EXPECT_EQ(vuMeter.getColorTheme(), VU_COLOR_THEME_FROST);
+}
+
 TEST_F(VUMeterFixture, InitializesRangeAndDecibels) {
   vuMeter.update(0, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().db, -48.0f);
@@ -66,6 +76,25 @@ TEST_F(VUMeterFixture, MapsNormalizedReadingToEightZones) {
 TEST_F(VUMeterFixture, CalculatesFullScaleDecibels) {
   vuMeter.update(100, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
+}
+
+TEST_F(VUMeterFixture, ClampsFullScaleToAtLeastOne) {
+  for(float f_full_scale : {0.0f, -1.0f, 0.5f}) {
+    vuMeter.f_vu_full_scale = f_full_scale;
+    vuMeter.update(1, 100);
+    EXPECT_FLOAT_EQ(vuMeter.f_vu_full_scale, 1.0f);
+    EXPECT_FLOAT_EQ(vuMeter.getData().db, 0.0f);
+  }
+}
+
+TEST_F(VUMeterFixture, UsesZeroPositionForZeroSpan) {
+  for(float f_min_span : {0.0f, -1.0f}) {
+    VUMeter meter;
+    meter.f_min_span = f_min_span;
+    meter.update(10, 100);
+    EXPECT_FLOAT_EQ(meter.getData().position, 0.0f);
+    EXPECT_EQ(meter.getData().zone, 0);
+  }
 }
 
 TEST(VUMeterConfigurationTest, UsesRuntimeTuningValues) {
@@ -112,6 +141,13 @@ TEST_F(VUMeterFixture, StoresReceivedValuesWithoutRecalculating) {
   vuMeter.setData(0, 0, 0);
   EXPECT_EQ(vuMeter.getData().prev_vu, 100);
   EXPECT_FLOAT_EQ(vuMeter.getData().position, 0.0f);
+}
+
+TEST_F(VUMeterFixture, ReturnsReceivedPositionAsByte) {
+  for(uint8_t i_pos : {0, 1, 128, 254, 255}) {
+    vuMeter.setData(25, 4, i_pos);
+    EXPECT_EQ(vuMeter.getPosition(), i_pos);
+  }
 }
 
 TEST_F(VUMeterFixture, SmoothsDisplayAcrossFullRange) {

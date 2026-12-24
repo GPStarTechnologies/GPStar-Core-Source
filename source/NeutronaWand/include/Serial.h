@@ -110,7 +110,7 @@ void getWandPrefsObject() {
   wandConfig.extraProtonSounds = b_stream_effects;
   wandConfig.audioVolumeBoosted = b_audio_boost;
   wandConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
-  wandConfig.vuColorTheme = i_vu_color_theme;
+  wandConfig.vuColorTheme = vuMeter->getColorTheme();
 
   switch(WAND_YEAR_MODE) {
     case YEAR_DEFAULT:

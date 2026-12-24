@@ -217,8 +217,19 @@ const uint8_t i_vibration_idle_afterlife_2 = i_vibration_level_min * 2; // Base 
 uint8_t i_vibration_level_current = 0; // Set the current value to 0 (off) on first start.
 uint8_t i_pack_vibration_level = 0; // Most recently received pack motor PWM output.
 bool b_1984_vibration_ramp = false;
-ramp r_vibration_ramp; // Ramp to control vibration during state transitions.
 millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing in the vibration menu.
+
+// Custom struct to manage vibration ramping during state transitions.
+struct WandVibrationRamp {
+  bool active = false;
+  millisDelay timer;
+  uint8_t startLevel = 0;
+  uint8_t currentLevel = 0;
+  uint8_t targetLevel = 0;
+  uint32_t startTime = 0;
+  uint16_t duration = 0;
+};
+WandVibrationRamp vibeRamp; // Create a single reference for the wand.
 
 /*
  * Enable or disable vibration control for the Neutrona Wand.

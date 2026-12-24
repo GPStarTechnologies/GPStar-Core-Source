@@ -100,27 +100,6 @@ inline LED_Palette16 getPaletteWhite() {
  *
  * Defines the available color palettes to offer for VU Meter visualizations.
  */
-enum VUColorTheme : uint8_t {
-  VU_COLOR_THEME_DEFAULT = 0,
-  VU_COLOR_THEME_FLAMES = 1,
-  VU_COLOR_THEME_FROST = 2
-};
-
-constexpr VUColorTheme VU_COLOR_THEMES[] = {
-  VU_COLOR_THEME_DEFAULT,
-  VU_COLOR_THEME_FLAMES,
-  VU_COLOR_THEME_FROST
-};
-constexpr uint8_t VU_COLOR_THEME_COUNT = sizeof(VU_COLOR_THEMES) / sizeof(VU_COLOR_THEMES[0]);
-
-inline bool isValidVUColorTheme(uint8_t i_theme) {
-  for(uint8_t i = 0; i < VU_COLOR_THEME_COUNT; i++) {
-    if(i_theme == VU_COLOR_THEMES[i]) {
-      return true;
-    }
-  }
-  return false;
-}
 
 inline LED_Palette8 getPaletteVUDefault() {
   return {{C_PURPLE, C_BLUE, C_AQUA, C_DARK_GREEN, C_CHARTREUSE, C_YELLOW, C_ORANGE, C_RED}};
@@ -134,18 +113,19 @@ inline LED_Palette8 getPaletteVUFrost() {
   return {{C_PURPLE, C_BLUE, C_NAVY_BLUE, C_MID_BLUE, C_LIGHT_BLUE, C_LIGHT_BLUE, C_AQUA, C_AQUA}};
 }
 
+// Returns a VU palette by index rather than ENUM name, preventing a cross-dependency.
 inline LED_Palette8 getPaletteVUForTheme(uint8_t i_theme) {
   switch(i_theme) {
-    case VU_COLOR_THEME_DEFAULT:
+    case 0: // VU_COLOR_THEME_DEFAULT
     default:
       return getPaletteVUDefault();
     break;
 
-    case VU_COLOR_THEME_FLAMES:
+    case 1: // VU_COLOR_THEME_FLAMES
       return getPaletteVUFlames();
     break;
 
-    case VU_COLOR_THEME_FROST:
+    case 2: // VU_COLOR_THEME_FROST
       return getPaletteVUFrost();
     break;
   }

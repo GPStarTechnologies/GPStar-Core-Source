@@ -22,6 +22,13 @@
 
 // Standard library headers for integer type definitions
 #include <stdint.h>  // uint8_t, uint16_t, int16_t (portable across Arduino and desktop platforms)
+#include <math.h>
+
+#ifdef ARDUINO
+  #include <Arduino.h>
+#else
+  unsigned long millis();
+#endif
 
 // LED_RGB: Platform-independent RGB color representation.
 // Example: LED_RGB red = {255, 0, 0};
@@ -190,3 +197,214 @@ struct AnimationMapping {
   ColorID colorId;              // Which dynamic color this config applies to
   AnimationConfig config;       // That color's animation parameters
 };
+
+/**
+ * Fade Ramping
+ *
+ * Defines a global enum for the fade pattern and a simple class for managing
+ * a change in LED brightness through a ramping (up or down) of a value.
+ */
+
+// Available fade/speed patterns for cyclotron LEDs.
+enum RAMP_PATTERN {
+  LINEAR,
+  CIRCULAR_IN, CIRCULAR_OUT,
+  QUADRATIC_IN, QUADRATIC_OUT,
+  QUARTIC_IN, QUARTIC_OUT
+};
+
+// Common calculations for the ramping patterns.
+inline float rampProgress(float progress, RAMP_PATTERN pattern) {
+  switch(pattern) {
+    case LINEAR:
+      return progress;
+    case CIRCULAR_IN:
+      return 1.0f - sqrtf(1.0f - progress * progress);
+    case CIRCULAR_OUT:
+      progress -= 1.0f;
+      return sqrtf(1.0f - progress * progress);
+    case QUADRATIC_IN:
+      return progress * progress;
+    case QUADRATIC_OUT:
+      progress = 1.0f - progress;
+      return 1.0f - progress * progress;
+    case QUARTIC_IN:
+      progress *= progress;
+      return progress * progress;
+    case QUARTIC_OUT:
+      progress = 1.0f - progress;
+      progress *= progress;
+      return 1.0f - progress * progress;
+  }
+  return progress;
+}
+
+// Custom class to manage LED brightness during fades.
+class FadeRamp {
+  private:
+    bool active = false;
+    RAMP_PATTERN pattern = LINEAR;
+    uint8_t startLevel = 0;
+    uint8_t currentLevel = 0;
+    uint8_t targetLevel = 0;
+    uint32_t startTime = 0;
+    uint32_t lastTime = 0;
+    uint16_t duration = 0;
+
+  public:
+    void init(uint8_t start);
+    void update(uint8_t target, uint16_t duration, RAMP_PATTERN pattern = LINEAR);
+    uint8_t update();
+    void reset(uint8_t target = 0);
+    bool isRunning() const;
+    bool isFinished() const;
+};
+
+inline void FadeRamp::init(uint8_t start) {
+  startLevel = start;
+  currentLevel = start;
+  targetLevel = 0;
+  this->duration = 0;
+  this->pattern = LINEAR;
+  startTime = millis();
+  lastTime = startTime;
+  active = duration > 0;
+}
+
+inline void FadeRamp::update(uint8_t target, uint16_t duration, RAMP_PATTERN pattern) {
+  startLevel = currentLevel;
+  targetLevel = target;
+  this->duration = duration;
+  this->pattern = pattern;
+  startTime = millis();
+  lastTime = startTime;
+  active = duration > 0;
+
+  if(!active) {
+    currentLevel = target;
+  }
+}
+
+inline uint8_t FadeRamp::update() {
+  if(!active) {
+    return currentLevel;
+  }
+
+  uint32_t i_now = millis();
+  if(static_cast<uint32_t>(i_now - lastTime) < 10) {
+    return currentLevel;
+  }
+  lastTime = i_now;
+
+  uint32_t i_elapsed = i_now - startTime;
+  if(i_elapsed >= duration) {
+    currentLevel = targetLevel;
+    active = false;
+    return currentLevel;
+  }
+
+  float f_progress = rampProgress(static_cast<float>(i_elapsed) / duration, pattern);
+  currentLevel = static_cast<uint8_t>(
+    static_cast<float>(startLevel) + (static_cast<int16_t>(targetLevel) - startLevel) * f_progress);
+  return currentLevel;
+}
+
+inline void FadeRamp::reset(uint8_t target) {
+  active = false;
+  startLevel = target;
+  currentLevel = target;
+  targetLevel = target;
+}
+
+inline bool FadeRamp::isRunning() const {
+  return active;
+}
+
+inline bool FadeRamp::isFinished() const {
+  return !active;
+}
+
+// Custom class to manage LED speed during fades.
+class SpeedRamp {
+  private:
+    bool active = false;
+    RAMP_PATTERN pattern = LINEAR;
+    uint16_t startLevel = 0;
+    uint16_t currentLevel = 0;
+    uint16_t targetLevel = 0;
+    uint32_t startTime = 0;
+    uint32_t lastTime = 0;
+    uint16_t duration = 0;
+
+  public:
+    void init(uint16_t start);
+    void update(uint16_t target, uint16_t duration, RAMP_PATTERN pattern = LINEAR);
+    uint16_t update();
+    void reset(uint16_t target = 0);
+    bool isRunning() const;
+    bool isFinished() const;
+};
+
+inline void SpeedRamp::init(uint16_t start) {
+  startLevel = start;
+  currentLevel = start;
+  targetLevel = 0;
+  this->duration = 0;
+  this->pattern = LINEAR;
+  startTime = millis();
+  lastTime = startTime;
+  active = duration > 0;
+}
+
+inline void SpeedRamp::update(uint16_t target, uint16_t duration, RAMP_PATTERN pattern) {
+  startLevel = currentLevel;
+  targetLevel = target;
+  this->duration = duration;
+  this->pattern = pattern;
+  startTime = millis();
+  lastTime = startTime;
+  active = duration > 0;
+
+  if(!active) {
+    currentLevel = target;
+  }
+}
+
+inline uint16_t SpeedRamp::update() {
+  if(!active) {
+    return currentLevel;
+  }
+
+  uint32_t i_now = millis();
+  if(static_cast<uint32_t>(i_now - lastTime) < 10) {
+    return currentLevel;
+  }
+  lastTime = i_now;
+
+  uint32_t i_elapsed = i_now - startTime;
+  if(i_elapsed >= duration) {
+    currentLevel = targetLevel;
+    active = false;
+    return currentLevel;
+  }
+
+  float f_progress = rampProgress(static_cast<float>(i_elapsed) / duration, pattern);
+  currentLevel = static_cast<uint16_t>(
+    static_cast<float>(startLevel) + (static_cast<int32_t>(targetLevel) - startLevel) * f_progress);
+  return currentLevel;
+}
+
+inline void SpeedRamp::reset(uint16_t target) {
+  active = false;
+  startLevel = target;
+  currentLevel = target;
+  targetLevel = target;
+}
+
+inline bool SpeedRamp::isRunning() const {
+  return active;
+}
+
+inline bool SpeedRamp::isFinished() const {
+  return !active;
+}

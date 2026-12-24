@@ -58,7 +58,6 @@
 #include <digitalWriteFast.h>
 #include <millisDelay.h>
 #include <ezButton.h>
-#include <Ramp.h>
 #include <SerialTransfer.h>
 #include <Wire.h>
 #ifdef ESP32
@@ -147,9 +146,8 @@ Task animateTask(6, TASK_FOREVER, &animateTaskCallback);
 Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 
 void setup() {
-
-// Create the VU Meter once, before any task or loop uses it.
-vuMeter = new LocalVUMeter();
+  // Create the VU Meter before any task or loop uses it.
+  vuMeter = new LocalVUMeter();
 
   // Initialize LED driver for each hardware chain
 #ifdef ESP32

@@ -82,6 +82,45 @@ bool isBrassPack() {
  * Device Helper Functions
  */
 
+// Initiates a linear ramp from a starting value to a target value over some duration.
+void startVibrationRamp(uint8_t start, uint8_t target, uint16_t duration) {
+  // Set all of the necessary values for this new ramp.
+  vibeRamp.startLevel = start;
+  vibeRamp.targetLevel = target;
+  vibeRamp.currentLevel = start;
+  vibeRamp.duration = duration;
+  vibeRamp.startTime = millis();
+  vibeRamp.active = true;
+
+  // Start the timer using a constant 10ms for changes.
+  vibeRamp.timer.start(10);
+}
+
+// Checks the internal timer and returns an adjusted value.
+uint8_t updateVibrationRamp() {
+  if(!vibeRamp.active) {
+    return vibeRamp.currentLevel;
+  }
+
+  if(vibeRamp.duration == 0 || vibeRamp.timer.justFinished()) {
+    uint32_t elapsed = millis() - vibeRamp.startTime;
+
+    if(elapsed >= vibeRamp.duration) {
+      vibeRamp.currentLevel = vibeRamp.targetLevel;
+      vibeRamp.active = false;
+      vibeRamp.timer.stop();
+    }
+    else {
+      vibeRamp.currentLevel =
+        (static_cast<uint32_t>(vibeRamp.startLevel) * (vibeRamp.duration - elapsed) +
+         static_cast<uint32_t>(vibeRamp.targetLevel) * elapsed) / vibeRamp.duration;
+      vibeRamp.timer.start(10);
+    }
+  }
+
+  return vibeRamp.currentLevel;
+}
+
 void vibrationOff() {
   ms_menu_vibration.stop();
   i_vibration_level_current = 0;
@@ -756,8 +795,7 @@ void vibrationSetting() {
       case SYSTEM_1989:
         if(b_1984_vibration_ramp) {
           // Start the 1984/1989 vibration rampdown.
-          r_vibration_ramp.go(i_vibration_ramp_1984);
-          r_vibration_ramp.go(i_vibration_base_level + i_power_level_offset, i_vibration_ramp_1984_length, LINEAR);
+          startVibrationRamp(i_vibration_ramp_1984, i_vibration_base_level + i_power_level_offset, i_vibration_ramp_1984_length);
           b_1984_vibration_ramp = false;
         }
       break;
@@ -767,13 +805,13 @@ void vibrationSetting() {
     }
 
     // All non-firing-related vibration goes here.
-    if(!r_vibration_ramp.isRunning()) {
+    if(!vibeRamp.active) {
       // Non-ramping-related idle vibration goes here.
       vibrationWand(i_vibration_base_level + i_power_level_offset);
     }
     else {
       // Ramping-related vibration goes here.
-      vibrationWand(r_vibration_ramp.update());
+      vibrationWand(updateVibrationRamp());
     }
   }
   else {
@@ -957,8 +995,7 @@ void afterlifeRampSound1() {
   }
 
   ms_gun_ramp_1.start(i_gun_ramp_1_length);
-  r_vibration_ramp.go(i_vibration_level_min);
-  r_vibration_ramp.go(i_vibration_idle_afterlife_1, i_gun_ramp_1_length, LINEAR);
+  startVibrationRamp(i_vibration_level_min, i_vibration_idle_afterlife_1, i_gun_ramp_1_length);
 
   if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
     playTransitionEffect(S_AFTERLIFE_WAND_RAMP_1, S_AFTERLIFE_WAND_IDLE_1, true, 5);
@@ -1145,8 +1182,7 @@ void soundIdleStart() {
 
         ms_gun_ramp_1.stop();
         ms_gun_ramp_2.start(i_gun_ramp_2_length);
-        r_vibration_ramp.go(i_vibration_idle_afterlife_1);
-        r_vibration_ramp.go(i_vibration_idle_afterlife_2, i_gun_ramp_2_length, LINEAR);
+        startVibrationRamp(i_vibration_idle_afterlife_1, i_vibration_idle_afterlife_2, i_gun_ramp_2_length);
 
         if(b_sound_afterlife_idle_2_fade) {
           if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
@@ -1233,8 +1269,7 @@ void soundIdleStop() {
 
           ms_gun_ramp_1.start(i_gun_ramp_2_length);
           ms_gun_ramp_2.stop();
-          r_vibration_ramp.go(i_vibration_idle_afterlife_2);
-          r_vibration_ramp.go(i_vibration_idle_afterlife_1, i_gun_ramp_2_length, LINEAR);
+          startVibrationRamp(i_vibration_idle_afterlife_2, i_vibration_idle_afterlife_1, i_gun_ramp_2_length);
 
           if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
             playTransitionEffect(S_AFTERLIFE_WAND_RAMP_DOWN_2, S_AFTERLIFE_WAND_IDLE_1, true, 5);

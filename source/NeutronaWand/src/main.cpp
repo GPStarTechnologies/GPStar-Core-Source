@@ -66,7 +66,6 @@
 #include <digitalWriteFast.h>
 #include <millisDelay.h>
 #include <avdweb_Switch.h>
-#include <Ramp.h>
 #include <ht16k33.h>
 #include <SerialTransfer.h>
 #include <Wire.h>

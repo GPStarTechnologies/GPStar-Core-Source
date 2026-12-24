@@ -41,7 +41,6 @@
 constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage at the softest level. Rises to 100% at the loudest.
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
-uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
 
 /*
  * Class that owns all VU Meter state and display for the Single-Shot Blaster.
@@ -49,26 +48,18 @@ uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
  * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
  */
 class LocalVUMeter : public VUMeter {
+  private:
+    void drawCyclotron();
+    bool b_vu_displayed = false;
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
+    millisDelay ms_music_vu_draw;
+
   public:
     // Music is playing, not paused, and the device is off and idle.
     bool isVUActive() const override {
       return b_playing_music && !b_music_paused && DEVICE_STATUS == MODE_OFF
         && (DEVICE_ACTION_STATUS == ACTION_IDLE || DEVICE_ACTION_STATUS == ACTION_OFF);
-    }
-
-    // Returns the current raw VU level (0-255)
-    uint8_t getLevel() const {
-      return vuData.vu;
-    }
-
-    // Returns the frequency zone (0-7)
-    uint8_t getFrequencyZone() const {
-      return vuData.zone;
-    }
-
-    // Returns the normalized VU position (0-255)
-    uint8_t getPosition() const {
-      return (uint8_t)(vuData.position * 255.0f + 0.5f);
     }
 
     // Processes a changed VU reading from the local audio device.
@@ -77,14 +68,6 @@ class LocalVUMeter : public VUMeter {
     // Changes the eight colors used by the VU display.
     void setPalette(const LED_Palette8& palette) {
       c_vu_palette = palette;
-    }
-
-    bool setColorTheme(uint8_t i_theme) {
-      if(!isValidVUColorTheme(i_theme)) {
-        return false;
-      }
-      i_vu_color_theme = i_theme;
-      return true;
     }
 
     // Returns true if VU mode is currently active, false otherwise.
@@ -112,7 +95,7 @@ class LocalVUMeter : public VUMeter {
         return; // Only update when VU display is active
       }
 
-      uint8_t i_theme = i_vu_color_theme;
+      uint8_t i_theme = getColorTheme();
       if(i_theme != i_applied_vu_theme) {
         setPalette(getPaletteVUForTheme(i_theme));
         i_applied_vu_theme = i_theme;
@@ -129,13 +112,6 @@ class LocalVUMeter : public VUMeter {
         ms_music_vu_draw.start(DEVICE_REFRESH_MS);
       }
     }
-
-  private:
-    void drawCyclotron();
-    bool b_vu_displayed = false;
-    LED_Palette8 c_vu_palette = getPaletteVUDefault();
-    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
-    millisDelay ms_music_vu_draw;
 };
 
 // Define the LocalVUMeter pointer globally (initialized to nullptr).

@@ -165,7 +165,7 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.vg_powercell = b_powercell_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.vg_cyclotron = b_cyclotron_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.gpstar_audio_led = b_gpstar_audio_led_enabled ? 2 : 1;
-  gObjLEDEEPROM.vu_color_theme = i_vu_color_theme;
+  gObjLEDEEPROM.vu_color_theme = vuMeter->getColorTheme();
 
   if(preferences.begin("led", false)) {
     preferences.putBytes("led", &gObjLEDEEPROM, sizeof(gObjLEDEEPROM));

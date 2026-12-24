@@ -2008,7 +2008,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
-      if(jsonBody["vuColorTheme"].is<uint8_t>() && isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
         wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
       }
 

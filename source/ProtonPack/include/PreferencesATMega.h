@@ -620,7 +620,7 @@ void saveLEDEEPROM() {
     i_vg_powercell,
     i_vg_cyclotron,
     i_gpstar_audio_led,
-    i_vu_color_theme
+    vuMeter->getColorTheme()
   };
 
   // Save and update our object in the EEPROM.

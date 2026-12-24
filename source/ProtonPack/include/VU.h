@@ -36,13 +36,47 @@ constexpr uint8_t i_vu_brightness_floor = 50;  // Brightness percentage of the l
 constexpr uint8_t i_music_vu_attack_ms = 50;   // Attack time for LED envelope (rapid response). Lower is faster; higher is slower.
 constexpr uint8_t i_music_vu_release_ms = 150; // Release time for LED envelope (smooth fade). Lower is faster; higher is slower.
 constexpr bool b_vu_cyc_reverse = true;        // Outer Cyclotron lid bars fill from the bottom up when true, and from the top down when false.
-uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
 
 /*
  * Class that owns all VU Meter state and drawing for the Power Cell and Cyclotron.
- * Created once in setup() in main.cpp, and accessed through the vuMeter pointer.
+ * Created once before use and accessed through the vuMeter pointer.
  */
 class LocalVUMeter : public VUMeter {
+  private:
+    bool b_vu_displayed = false; // Whether VU rendering has written to the Pack LEDs.
+    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
+    LED_Palette8 c_vu_palette = getPaletteVUDefault();
+
+    // Target device LED count derived from the current VU position.
+    uint8_t i_vu_pcell_target = 0; 
+    uint8_t i_vu_cyc_lid_target = 0;
+    uint8_t i_vu_cyc_cake_target = 0;
+
+    // Displayed device VU level in LEDs, rising and falling towards its target.
+    float f_vu_display_leds = 0.0f; 
+    float f_vu_display_cyc = 0.0f;
+    float f_vu_display_cake = 0.0f;
+
+    // Timestamps for the last device VU dra, used to step the displayed level.
+    uint32_t ms_vu_last_draw = 0;
+    uint32_t ms_vu_cyc_last_draw = 0;
+    uint32_t ms_vu_cake_last_draw = 0;
+
+    // Moves a displayed LED count toward its target in normalized full-range attack/release time.
+    static float easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms);
+
+    // Loudness zone 0 to 7 for a displayed level of f_leds lit LEDs out of i_total.
+    // Uses the eased display level, not the raw packet value, so zones only change as LEDs actually light or go dark.
+    static uint8_t vuZoneFromLeds(float f_leds, uint8_t i_total);
+
+    // Colour for LED i of i_total LEDs, set by its fixed position on the bar so colours don't shift as the level changes.
+    // The selected palette runs from lowest to highest level, but never goes above the loudness zone.
+    // The top LED (highest index) uses the palette's final color.
+    ColorID vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone);
+
+    // Scales a base brightness by loudness: i_vu_brightness_floor% at zone 0, rising to 100% at zone 7.
+    static uint8_t vuBrightness(uint8_t i_base, uint8_t i_zone);
+
   public:
     // Override with pack-specific variables and state checks.
     bool isVUActive() const override {
@@ -64,16 +98,8 @@ class LocalVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
-    bool setColorTheme(uint8_t i_theme) {
-      if(!isValidVUColorTheme(i_theme)) {
-        return false;
-      }
-      i_vu_color_theme = i_theme;
-      return true;
-    }
-
     void applyColorTheme() {
-      uint8_t i_theme = i_vu_color_theme;
+      uint8_t i_theme = getColorTheme();
       if(i_theme != i_applied_vu_theme) {
         setPalette(getPaletteVUForTheme(i_theme));
         i_applied_vu_theme = i_theme;
@@ -97,56 +123,21 @@ class LocalVUMeter : public VUMeter {
     // and the left bar runs from top left down to bottom left (or bottom up when b_vu_cyc_reverse is set). Smaller lids (4 or 12 LEDs) pulse together instead.
     void drawCyclotron();
 
-    // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
+    // Lights the Inner Cyclotron cake LEDs while the lid is off, using the same attack/release timing and colour ramp as the lid.
     // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
     void drawInnerCake();
-
-  private:
-    bool b_vu_displayed = false; // Whether VU rendering has written to the Pack LEDs.
-    uint8_t i_vu_pcell_target = 0; // Target Power Cell LED count derived from the current VU position.
-    uint8_t i_vu_cyc_lid_target = 0; // Target outer Cyclotron LED count derived from the current VU position.
-    uint8_t i_vu_cyc_cake_target = 0; // Target inner Cyclotron cake LED count derived from the current VU position.
-    float f_vu_led_level[MAX_POWERCELL_LED_COUNT] = { 0 }; // Current brightness of each Power Cell LED while fading, from 0.0 to 1.0.
-    uint32_t ms_vu_last_draw = 0; // Timestamp of the last Power Cell VU draw, used to step the displayed level.
-    float f_vu_display_leds = 0.0f; // Displayed Power Cell VU level in LEDs, rising and falling toward i_vu_pcell_target.
-    uint32_t ms_vu_cyc_last_draw = 0; // Timestamp of the last Cyclotron lid VU draw.
-    float f_vu_display_cyc = 0.0f; // Displayed Cyclotron lid VU level in LEDs, rising and falling toward i_vu_cyc_lid_target.
-    uint32_t ms_vu_cake_last_draw = 0; // Timestamp of the last Inner Cyclotron cake VU draw.
-    float f_vu_display_cake = 0.0f; // Displayed Inner Cyclotron cake VU level in LEDs, rising and falling toward i_vu_cyc_cake_target.
-    LED_Palette8 c_vu_palette = getPaletteVUDefault();
-    uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
-
-    // Moves a displayed LED count toward its target in normalized full-range attack/release time.
-    static float easeDisplayLevel(float f_display, uint8_t i_target, uint8_t i_total, float f_elapsed_ms);
-
-    // Loudness zone 0 to 7 for a displayed level of f_leds lit LEDs out of i_total.
-    // Uses the eased display level, not the raw packet value, so zones only change as LEDs actually light or go dark.
-    static uint8_t vuZoneFromLeds(float f_leds, uint8_t i_total);
-
-    // Colour for LED i of i_total LEDs, set by its fixed position on the bar so colours don't shift as the level changes.
-    // The selected palette runs from lowest to highest level, but never goes above the loudness zone.
-    // The top LED (highest index) uses the palette's final color.
-    ColorID vuLedColour(uint8_t i, uint8_t i_total, uint8_t i_zone);
-
-    // Scales a base brightness by loudness: i_vu_brightness_floor% at zone 0, rising to 100% at zone 7.
-    static uint8_t vuBrightness(uint8_t i_base, uint8_t i_zone);
 };
 
 // Define the LocalVUMeter pointer globally (initialized to nullptr).
 LocalVUMeter* vuMeter = nullptr;
 
 void setVUColorTheme(uint8_t i_theme) {
-  if(vuMeter) {
-    if(!vuMeter->setColorTheme(i_theme)) {
-      sendDebug(F("Invalid VU color theme"));
-    }
-  }
-  else if(isValidVUColorTheme(i_theme)) {
-    i_vu_color_theme = i_theme;
-  }
-  else {
+  if(!VUMeter::isValidVUColorTheme(i_theme)) {
     sendDebug(F("Invalid VU color theme"));
+    return;
   }
+
+  vuMeter->setColorTheme(i_theme);
 }
 
 // Clear the VU display on music stop only while the Pack's normal lights are off.
@@ -336,10 +327,10 @@ void LocalVUMeter::drawPowercell() {
     }
 
     // Each LED fills across its own step of the displayed level, so the bar builds from the bottom one LED at a time.
-    f_vu_led_level[i] = constrain(f_vu_display_leds - i, 0.0f, 1.0f);
+    float f_level = constrain(f_vu_display_leds - i, 0.0f, 1.0f);
 
-    if(f_vu_led_level[i] > 0.0f) {
-      powercellMgr.setPixelColor(i_tmp_powercell_led, powercellMgr.getColorRGB(i_colour, (uint8_t)(vuBrightness(i_brightness, i_zone) * f_vu_led_level[i])));
+    if(f_level > 0.0f) {
+      powercellMgr.setPixelColor(i_tmp_powercell_led, powercellMgr.getColorRGB(i_colour, (uint8_t)(vuBrightness(i_brightness, i_zone) * f_level)));
     }
     else {
       powercellMgr.setPixelColor(i_tmp_powercell_led, C_BLACK, i_brightness);
@@ -415,6 +406,12 @@ void LocalVUMeter::drawCyclotron() {
     // Each LED fills across its own step of the bar level, so each bar builds one LED at a time.
     float f_level = constrain(f_bar_leds - i, 0.0f, 1.0f);
     uint8_t i_right_idx = b_vu_cyc_reverse ? (i_half - 1 - i) : i; // Ring index on the right side, counted from the bottom when reversed.
+
+    // Check the array capacity explicitly; the mirrored index must also stay within the populated ring.
+    if(i_found > OUTER_CYCLOTRON_LED_MAX || i_right_idx >= i_found || i_right_idx >= OUTER_CYCLOTRON_LED_MAX) {
+      return;
+    }
+
     uint8_t i_right_led = i_ring[i_right_idx];
     uint8_t i_left_led = i_ring[i_found - 1 - i_right_idx];
 
@@ -433,7 +430,7 @@ void LocalVUMeter::drawCyclotron() {
 // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
 // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
 void LocalVUMeter::drawInnerCake() {
-  if(!isVUActive() || i_inner_cyclotron_cake_num_leds == 0) {
+  if(!isVUActive() || b_cyclotron_lid_on || i_inner_cyclotron_cake_num_leds == 0) {
     return;
   }
 

@@ -481,7 +481,7 @@ void saveLEDEEPROM() {
     i_gpstar_audio_led,
     i_rgb_clippard_enable,
     i_rgb_top_hat_enable,
-    i_vu_color_theme
+    vuMeter->getColorTheme()
   };
 
   // Save to the EEPROM.

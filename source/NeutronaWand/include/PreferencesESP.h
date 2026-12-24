@@ -104,7 +104,7 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.gpstarAudioLed = b_gpstar_audio_led_enabled ? 2 : 1;
   gObjLEDEEPROM.rgbClippardEnable = b_rgb_clippard ? 2 : 1;
   gObjLEDEEPROM.rgbTopHatEnable = b_rgb_top_hat ? 2 : 1;
-  gObjLEDEEPROM.vuColorTheme = i_vu_color_theme;
+  gObjLEDEEPROM.vuColorTheme = vuMeter->getColorTheme();
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;

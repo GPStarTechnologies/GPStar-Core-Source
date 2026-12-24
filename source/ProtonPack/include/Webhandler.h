@@ -1772,7 +1772,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       packConfig.packVibration = (VIBRATION_MODES)jsonBody["packVibration"].as<uint8_t>();
       packConfig.fadeoutIdleDelay = jsonBody["fadeoutIdleDelay"].as<uint8_t>();
       packConfig.defaultPackVolume = jsonBody["defaultPackVolume"].as<uint8_t>();
-      if(jsonBody["vuColorTheme"].is<uint8_t>() && isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
         packConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
       }
 
@@ -1879,7 +1879,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
-      if(jsonBody["vuColorTheme"].is<uint8_t>() && isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
         wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
       }
 

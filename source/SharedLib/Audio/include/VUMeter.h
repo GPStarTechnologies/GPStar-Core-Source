@@ -40,6 +40,13 @@ struct VUData {
   uint32_t ms_last_update = 0; // Time of the last reading, used to scale decay and recovery. 0 means no reading since playback started.
 };
 
+// Theme values must match the palette indices in LightingPalettes.h.
+enum VUColorTheme : uint8_t {
+  VU_COLOR_THEME_DEFAULT = 0,
+  VU_COLOR_THEME_FLAMES = 1,
+  VU_COLOR_THEME_FROST = 2
+};
+
 /*
  * VUMeter: Standard VU management class for calculating intensity, approximate dB, colour
  * zones, and display position. It is the common base for device-specific meters such as the
@@ -59,12 +66,29 @@ struct VUData {
  * Device-specific subclasses provide activation and device-specific display integration.
  */
 class VUMeter {
+  private:
+    // Lists the supported themes for validation.
+    static constexpr VUColorTheme VU_COLOR_THEMES[] = {
+      VU_COLOR_THEME_DEFAULT,
+      VU_COLOR_THEME_FLAMES,
+      VU_COLOR_THEME_FROST
+    };
+    static constexpr uint8_t VU_COLOR_THEME_COUNT = sizeof(VU_COLOR_THEMES) / sizeof(VU_COLOR_THEMES[0]);
+
+    uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
+    float f_display_position = 0.0f; // Smoothed position currently shown by the display (0.0-1.0).
+    uint32_t ms_display_update = 0; // Timestamp of the previous display-smoothing update.
+    bool b_display_initialized = false; // Whether display smoothing has received its first update.
+
+  protected:
+    VUData vuData; // Latest raw and calculated state, available to device-specific subclasses.
+
   public:
     // Creates the meter with its standard tuning settings.
     VUMeter();
 
     // Raw reading treated as 0 dB. Default: 100; one raw-reading unit is one increment in i_vu.
-    // Expected range: greater than 0. Raising it lowers the calculated dB for the same raw reading.
+    // Values below 1 are raised to 1 during update(). Raising it lowers the calculated dB for the same raw reading.
     float f_vu_full_scale;
 
     // dB assigned when the raw reading is zero. Default: -48 dB; expected range: 0 dB or lower.
@@ -101,9 +125,47 @@ class VUMeter {
       return false;
     }
 
+    // Returns whether the value identifies a supported VU colour theme.
+    static bool isValidVUColorTheme(uint8_t i_theme) {
+      for(uint8_t i = 0; i < VU_COLOR_THEME_COUNT; i++) {
+        if(i_theme == VU_COLOR_THEMES[i]) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // Sets a valid VU colour theme; rejects invalid values without changing the current theme.
+    bool setColorTheme(uint8_t i_theme) {
+      if(!isValidVUColorTheme(i_theme)) {
+        return false;
+      }
+      i_vu_color_theme = i_theme;
+      return true;
+    }
+
+    uint8_t getColorTheme() const {
+      return i_vu_color_theme;
+    }
+
     // Returns read-only access to the latest raw and calculated state.
     const VUData& getData() const {
       return vuData;
+    }
+
+    // Returns the current raw VU level (0-255).
+    uint8_t getLevel() const {
+      return vuData.vu;
+    }
+
+    // Returns the current colour zone (0-7).
+    uint8_t getFrequencyZone() const {
+      return vuData.zone;
+    }
+
+    // Returns the normalized VU position scaled and rounded to 0-255.
+    uint8_t getPosition() const {
+      return (uint8_t)(vuData.position * 255.0f + 0.5f);
     }
 
     // Processes a new raw VU reading, updating dB, peak/floor tracking, kick boost,
@@ -129,12 +191,4 @@ class VUMeter {
     // Maps the smoothed position to i_total bar segments; returns zero if there are no segments.
     // For a non-empty bar, at least one segment is selected.
     uint8_t getDisplaySegments(uint8_t i_total) const;
-
-  protected:
-    VUData vuData; // Latest raw and calculated state, available to device-specific subclasses.
-
-  private:
-    float f_display_position = 0.0f; // Smoothed position currently shown by the display (0.0-1.0).
-    uint32_t ms_display_update = 0; // Timestamp of the previous display-smoothing update.
-    bool b_display_initialized = false; // Whether display smoothing has received its first update.
 };

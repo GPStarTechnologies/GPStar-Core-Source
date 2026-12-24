@@ -133,10 +133,10 @@ bool b_1984_led_start = true;
 millisDelay ms_cyclotron;
 millisDelay ms_cyclotron_slime_effect;
 millisDelay ms_fadeout;
-rampUnsignedInt r_outer_cyclotron_ramp;
+SpeedRamp r_outer_cyclotron_ramp;
 bool b_cyclotron_led_fading_in[OUTER_CYCLOTRON_LED_MAX] = {false};
-ramp r_cyclotron_led_fade_out[OUTER_CYCLOTRON_LED_MAX] = {};
-ramp r_cyclotron_led_fade_in[OUTER_CYCLOTRON_LED_MAX] = {};
+FadeRamp r_cyclotron_led_fade_out[OUTER_CYCLOTRON_LED_MAX] = {};
+FadeRamp r_cyclotron_led_fade_in[OUTER_CYCLOTRON_LED_MAX] = {};
 uint8_t i_cyclotron_led_value[OUTER_CYCLOTRON_LED_MAX] = {0};
 uint8_t i_cyclotron_fake_ring_counter = 0; // Counter used by the ring simulation code to count how many times we have processed the "0" value in the matrix.
 bool b_cyclotron_lid_on = true; // Tracks actual state of cyclotron lid (on = covered/attached).
@@ -163,7 +163,7 @@ enum INNER_CYC_PANEL_MODES INNER_CYC_PANEL_MODE = PANEL_RGB_DYNAMIC;
  * Inner Cyclotron NeoPixel ring ramp control.
  */
 millisDelay ms_cyclotron_ring;
-rampUnsignedInt r_inner_cyclotron_ramp;
+SpeedRamp r_inner_cyclotron_ramp;
 const uint16_t i_inner_ramp_delay = 300;
 int8_t i_led_cyclotron_ring = 0; // Current LED for the inner cyclotron ring.
 int8_t i_led_cyclotron_cavity = 0; // Current LED for the cyclotron cavity.
