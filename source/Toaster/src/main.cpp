@@ -162,7 +162,6 @@ void AnimationTask(void *parameter) {
       sendAnimationFrameData(); // Send real-time frame data to connected clients via SSE during active recording/playback.
     }
     updateAudio(); // Update the state of the available sound board.
-    checkMusicAdvance(); // Perform music control as necessary.
 
     vTaskDelay(10 / portTICK_PERIOD_MS); // 10ms delay
   }

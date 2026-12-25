@@ -114,11 +114,9 @@ print_efuse_status
 # Improved check: Only skip if both eFuses are set to the correct value
 summary_output="$($ESPEFUSE_BIN --port "$PORT" summary)"
 UART_VAL=$(echo "$summary_output" | grep 'UART_PRINT_CONTROL' | awk '{print $NF}' | tr -d '()')
-FORCE_VAL=$(echo "$summary_output" | grep 'VDD_SPI_FORCE' | awk '{print $NF}' | tr -d '()')
-VDDSPI_VAL=$(echo "$summary_output" | grep 'VDD_SPI_TIEH' | awk '{print $NF}' | tr -d '()')
 JTAG_VAL=$(echo "$summary_output" | grep 'DIS_PAD_JTAG' | awk '{print $NF}' | tr -d '()')
 
-if [[ "$UART_VAL" =~ ^(3|0b11)$ ]] && [[ "$FORCE_VAL" =~ ^(1|0b1|BURNED)$ ]] && [[ "$VDDSPI_VAL" =~ ^(1|0b1|BURNED)$ ]] && [[ "$JTAG_VAL" =~ ^(1|0b1|BURNED)$ ]]; then
+if [[ "$UART_VAL" =~ ^(3|0b11)$ ]] && [[ "$JTAG_VAL" =~ ^(1|0b1|BURNED)$ ]]; then
   echo "The eFuses are already set (UART_PRINT_CONTROL=$UART_VAL, DIS_PAD_JTAG=$JTAG_VAL). Skipping burn."
   exit 0
 fi
