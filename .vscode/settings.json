@@ -11,5 +11,7 @@
   "search.exclude": {
     "**/.pio": true,
     "**/node_modules": true
-  }
+  },
+  "platformio-ide.disablePIOHomeStartup": true,
+  "cmake.configureOnOpen": false
 }

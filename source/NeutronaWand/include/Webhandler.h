@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -23,23 +23,29 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Extern declaration for global infrared handler
 extern InfraredManager* irManager;
 
+const char* const IR_TRIGGER_EVENT_NAMES[IR_TRIGGER_EVENT_COUNT] = {
+  "firing_start",
+  "firing_delay",
+  "firing_end",
+  "cts_start",
+  "cts_delay",
+  "cts_end"
+};
+
 // Declare the external binary data markers for embedded files.
-// common.js
-extern const uint8_t _binary_assets_common_js_gz_start[];
-extern const uint8_t _binary_assets_common_js_gz_end[];
+// Common Assets
+#include "../../SharedLib/WebAssets/CommonAssets.h"
 // geometry.stl
 extern const uint8_t _binary_assets_geometry_stl_gz_start[];
 extern const uint8_t _binary_assets_geometry_stl_gz_end[];
-// favicon.ico
-extern const uint8_t _binary_assets_favicon_ico_gz_start[];
-extern const uint8_t _binary_assets_favicon_ico_gz_end[];
-// favicon.svg
-extern const uint8_t _binary_assets_favicon_svg_gz_start[];
-extern const uint8_t _binary_assets_favicon_svg_gz_end[];
+// common.js
+extern const uint8_t _binary_assets_common_js_gz_start[];
+extern const uint8_t _binary_assets_common_js_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -61,15 +67,15 @@ extern const uint8_t _binary_assets_network_html_gz_end[];
 // password.html
 extern const uint8_t _binary_assets_password_html_gz_start[];
 extern const uint8_t _binary_assets_password_html_gz_end[];
+// infrared.html
+extern const uint8_t _binary_assets_infrared_html_gz_start[];
+extern const uint8_t _binary_assets_infrared_html_gz_end[];
 // wand.html
 extern const uint8_t _binary_assets_wand_html_gz_start[];
 extern const uint8_t _binary_assets_wand_html_gz_end[];
-// swaggerui.html
-extern const uint8_t _binary_assets_swaggerui_html_gz_start[];
-extern const uint8_t _binary_assets_swaggerui_html_gz_end[];
-// help.json
-extern const uint8_t _binary_assets_help_json_gz_start[];
-extern const uint8_t _binary_assets_help_json_gz_end[];
+// smoke.html
+extern const uint8_t _binary_assets_smoke_html_gz_start[];
+extern const uint8_t _binary_assets_smoke_html_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -118,6 +124,23 @@ float roundDouble(double value) {
   // Shifts the decimal point, rounds, then shifts back.
   return (float)round(value * 1000.0) / 1000.0;
 }
+String getCyclotronState() {
+  switch(i_cyclotron_multiplier) {
+    case 1:
+      // Indicates an "idle" state, subject to the overheat status.
+      return (WAND_ACTION_STATUS == ACTION_OVERHEATING ? "Recovery" : "Normal");
+    break;
+    case 2:
+      return "Active"; // After throwing a stream for an extended period.
+    break;
+    case 3:
+      return "Warning"; // Considered to be in a "pre-overheat" state.
+    break;
+    default:
+      return "Critical"; // For anything above a 3x speed increase.
+    break;
+  }
+}
 
 String getSensorState() {
   switch(SENSOR_READ_TARGET) {
@@ -163,6 +186,15 @@ String getDeviceConfig() {
   jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
   jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
 
+  // Refresh external WiFi info when/if connected and get the values.
+  if(wirelessMgr->getExtWifiNetworkInfo()) {
+    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
+    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
+  } else {
+    jsonBody["extAddr"] = "";
+    jsonBody["extMask"] = "";
+  }
+
   // Report pack connection state
   switch(WAND_CONN_STATE) {
     case PACK_DISCONNECTED:
@@ -180,15 +212,6 @@ String getDeviceConfig() {
     default:
       jsonBody["packConn"] = "Unknown";
     break;
-  }
-
-  // Refresh external WiFi info when/if connected and get the values.
-  if(wirelessMgr->getExtWifiNetworkInfo()) {
-    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
-    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
-  } else {
-    jsonBody["extAddr"] = "";
-    jsonBody["extMask"] = "";
   }
 
   jsonBody["hardIron1"] = magCalData.mag_hardiron[0];
@@ -282,8 +305,6 @@ String getDeviceConfig() {
   // Report the current standalone mode setting.
   jsonBody["useStandalone"] = b_wand_standalone;
 
-  jsonBody["irWhileFiring"] = b_ir_while_firing;
-
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipSettings);
   return equipSettings;
@@ -300,6 +321,7 @@ String getWandConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Wand"] = wandConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = wandConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = wandConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_audio_version > 1);
@@ -336,9 +358,12 @@ String getWandConfig() {
     jsonBody["quickVenting"] = wandConfig.quickVenting; // true|false (Super-Hero Mode Only)
     jsonBody["rgbVentEnabled"] = wandConfig.rgbVentEnabled; // true|false
     jsonBody["rgbVentColours"] = wandConfig.rgbVentColours; // true|false
+    jsonBody["rgbClippardEnable"] = wandConfig.rgbClippardEnable; // true|false
+    jsonBody["rgbTopHatEnable"] = wandConfig.rgbTopHatEnable; // true|false
     jsonBody["autoVentLight"] = wandConfig.autoVentLight; // true|false
     jsonBody["audioVolumeBoosted"] = wandConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = wandConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = wandConfig.vuColorTheme;
     jsonBody["extraProtonSounds"] = wandConfig.extraProtonSounds; // true|false
     jsonBody["wandBeepLoop"] = wandConfig.wandBeepLoop; // true|false (Afterlife/Frozen Empire Only)
     jsonBody["wandBootError"] = wandConfig.wandBootError; // true|false (Super-Hero Mode Only)
@@ -350,6 +375,46 @@ String getWandConfig() {
     jsonBody["bargraphOverheatBlink"] = wandConfig.bargraphOverheatBlink; // true|false
     jsonBody["bargraphIdleAnimation"] = wandConfig.bargraphIdleAnimation; // [1=SYSTEM,2=SH,3=MO]
     jsonBody["bargraphFireAnimation"] = wandConfig.bargraphFireAnimation; // [1=SYSTEM,2=SH,3=MO]
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, equipSettings);
+  return equipSettings;
+}
+
+String getSmokeConfig() {
+  // Prepare a JSON object with information we have gleaned from the system.
+  String equipSettings;
+  JsonDocument jsonBody;
+
+  try {
+    // Provide a flag to indicate prefs were received via serial coms.
+    jsonBody["prefsAvailable"] = true; // Always true for the immediate device.
+
+    // Return current powered state for pack and wand.
+    jsonBody["packPowered"] = (b_pack_on || b_pack_shutting_down || gpstarWand.isPackActiveModeOriginal());
+    jsonBody["wandPowered"] = (WAND_STATUS == MODE_ON);
+    jsonBody["wandConnected"] = (WAND_CONN_STATE == PACK_CONNECTED);
+
+    // Neutrona Wand
+
+    // Power Level 5
+    jsonBody["overheatLevel5"] = smokeConfig.overheatLevel5; // true|false
+    jsonBody["overheatDelay5"] = smokeConfig.overheatDelay5; // 2-60 Seconds
+    // Power Level 4
+    jsonBody["overheatLevel4"] = smokeConfig.overheatLevel4; // true|false
+    jsonBody["overheatDelay4"] = smokeConfig.overheatDelay4; // 2-60 Seconds
+    // Power Level 3
+    jsonBody["overheatLevel3"] = smokeConfig.overheatLevel3; // true|false
+    jsonBody["overheatDelay3"] = smokeConfig.overheatDelay3; // 2-60 Seconds
+    // Power Level 2
+    jsonBody["overheatLevel2"] = smokeConfig.overheatLevel2; // true|false
+    jsonBody["overheatDelay2"] = smokeConfig.overheatDelay2; // 2-60 Seconds
+    // Power Level 1
+    jsonBody["overheatLevel1"] = smokeConfig.overheatLevel1; // true|false
+    jsonBody["overheatDelay1"] = smokeConfig.overheatDelay1; // 2-60 Seconds
   }
   catch (...) {
   }
@@ -373,7 +438,9 @@ String getEquipmentStatus() {
   }
 
   try {
-    jsonBody["standalone"] = b_wand_standalone;
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarWand.getModeName();
     jsonBody["modeID"] = gpstarWand.getSystemMode();
     jsonBody["theme"] = gpstarWand.getThemeName(getSystemYearMode());
@@ -384,10 +451,16 @@ String getEquipmentStatus() {
     jsonBody["safety"] = gpstarWand.getBarrelStateName();
     jsonBody["wandPower"] = (WAND_STATUS == MODE_ON ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarWand.getStreamModeName();
+    jsonBody["wandActivate"] = bool(wandControlState.activateUp);
+    jsonBody["wandLowerToggle"] = bool(wandControlState.lowerToggleUp);
+    jsonBody["wandUpperToggle"] = bool(wandControlState.upperToggleUp);
+    jsonBody["wandIntensify"] = bool(wandControlState.intensifyPressed);
+    jsonBody["wandBarrelWing"] = bool(wandControlState.barrelWingPressed);
     jsonBody["firing"] = (b_firing ? "Firing" : "Idle");
     jsonBody["crossedStreams"] = (b_firing && b_firing_cross_streams);
     jsonBody["lockout"] = b_wand_mash_lockout;
     jsonBody["cable"] = (b_ribbon_cable_attached ? "Connected" : "Disconnected");
+    jsonBody["cyclotron"] = getCyclotronState();
     jsonBody["cyclotronLid"] = b_pack_cyclotron_lid_on;
     jsonBody["temperature"] = (WAND_ACTION_STATUS == ACTION_OVERHEATING ? "Venting" : "Normal");
     jsonBody["musicPlaying"] = b_playing_music;
@@ -395,11 +468,16 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = s_song_title;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
+    jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Wand-Specific
+    jsonBody["standalone"] = b_wand_standalone;
     jsonBody["sensors"] = getSensorState();
   }
   catch (...) {
@@ -408,6 +486,88 @@ String getEquipmentStatus() {
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipStatus);
   return equipStatus;
+}
+
+String getNetworkStatus() {
+  // Prepare a JSON object with network configuration and client statistics.
+  String networkStatus;
+  JsonDocument jsonBody;
+
+  try {
+    // Populate with current network configuration and statistics.
+    JsonObject statusObj = jsonBody.to<JsonObject>();
+    wirelessMgr->getNetworkStatus(statusObj);
+
+    // Add device-specific client connection counts.
+    statusObj["apClients"] = i_ap_client_count; // WiFi AP clients
+    statusObj["wsClients"] = i_ws_client_count; // WebSocket clients
+    statusObj["captivePortalRequests"] = captivePortalRequests; // HTTP captive portal endpoint hits
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, networkStatus);
+  return networkStatus;
+}
+
+String getInfraredSlots() {
+  String irSettings;
+  JsonDocument jsonBody;
+
+  // Return every command slot with its protocol-specific data.
+  JsonArray entryArray = jsonBody["entries"].to<JsonArray>();
+  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
+    IR_COMMAND_ENTRY entry = {};
+    irManager->getCommandEntry(index, entry);
+    JsonObject entryObject = entryArray.add<JsonObject>();
+    entryObject["index"] = index;
+    entryObject["name"] = entry.name;
+    entryObject["protocol"] = entry.protocol;
+    entryObject["protection"] = entry.protection;
+
+    JsonArray address = entryObject["address"].to<JsonArray>();
+    address.add(entry.address[0]);
+    address.add(entry.address[1]);
+
+    JsonArray command = entryObject["command"].to<JsonArray>();
+    command.add(entry.command[0]);
+    command.add(entry.command[1]);
+
+    entryObject["rawDataLength"] = entry.rawDataLength;
+    JsonArray rawData = entryObject["rawData"].to<JsonArray>();
+    for(uint16_t timingIndex = 0;
+        timingIndex < entry.rawDataLength && timingIndex < IR_COMMAND_RAW_MAX;
+        timingIndex++) {
+      rawData.add(entry.rawData[timingIndex]);
+    }
+  }
+
+  JsonObject triggers = jsonBody["triggers"].to<JsonObject>();
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    JsonObject trigger = triggers[IR_TRIGGER_EVENT_NAMES[eventIndex]].to<JsonObject>();
+    uint8_t entryIndex = IR_TRIGGERS[eventIndex].entryIndex;
+    if(entryIndex == IR_NULL_COMMAND) {
+      trigger["entryIndex"] = nullptr;
+    }
+    else {
+      trigger["entryIndex"] = entryIndex;
+    }
+
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      if(entryIndex == IR_NULL_COMMAND) {
+        trigger["delayMs"] = nullptr;
+      }
+      else {
+        trigger["delayMs"] = IR_TRIGGERS[eventIndex].delayMs;
+      }
+    }
+  }
+
+  jsonBody["irWhileFiring"] = b_ir_while_firing;
+
+  serializeJson(jsonBody, irSettings);
+  return irSettings;
 }
 
 String getWifiSettings() {
@@ -636,6 +796,14 @@ void onWebSocketEventHandler(AsyncWebSocket *server, AsyncWebSocketClient *clien
       #if defined(DEBUG_SEND_TO_CONSOLE)
         debugf("WebSocket[%s][C:%lu] Data[L:%u]: %s\n", server->url(), client->id(), len, (len)?(char*)data:"");
       #endif
+      // Handle heartbeat request from browser client
+      if(len > 0 && data) {
+        String message((char*)data, len);
+        if(message == "heartbeat") {
+          // Send heartbeat acknowledgment
+          client->text("pong");
+        }
+      }
     break;
   }
 }
@@ -688,7 +856,7 @@ void startWebServer() {
   ws.onEvent(onWebSocketEventHandler);
   httpServer.addHandler(&ws);
 
-  // Handle web server Events for telemetry data.
+  // Configure the Server-Sent Events endpoint.
   events.onConnect([](AsyncEventSourceClient *client){
     if(client->lastId()){
       debugf("Client reconnected! Last message ID that it got is: %u\n", client->lastId());
@@ -715,6 +883,59 @@ void startWebServer() {
   #endif
 }
 
+// Send a debug event to connected clients via Server-Sent Events (SSE).
+void sendDebugEvent(const char* message) {
+  events.send(message, "debug", millis());
+}
+
+void sendGyroCalData() {
+  if(b_httpd_started && SENSOR_READ_TARGET == GYRO_CALIBRATION) {
+    // Gather the latest countdown timer data, serialize it to a JSON string,
+    // and send it to all connected EventSource (SSE) clients as a "gyroCal"
+    // event name (using the current ms time as a unique event identifier).
+    events.send(getGyroCalJSON().c_str(), "gyroCal", millis());
+  }
+}
+
+void sendMagCalData(bool b_update_points) {
+  if(b_httpd_started && SENSOR_READ_TARGET == MAG_CALIBRATION) {
+    // Gather the latest filtered motion data, serialize it to a JSON string,
+    // and send it to all connected EventSource (SSE) clients as a "magCal"
+    // event name (using the current ms time as a unique event identifier).
+    events.send(getMagCalJSON(b_update_points).c_str(), "magCal", millis());
+  }
+}
+
+void sendTelemetryData() {
+  if(b_httpd_started && SENSOR_READ_TARGET == TELEMETRY) {
+    // Gather the latest filtered motion data, serialize it to a JSON string,
+    // and send it to all connected EventSource (SSE) clients as a "telemetry"
+    // event name (using the current ms time as a unique event identifier).
+    events.send(getTelemetryJSON().c_str(), "telemetry", millis());
+  }
+}
+
+void sendNetworkStatus() {
+  if(b_httpd_started) {
+    // Push network status via Server-Sent Events to all connected clients.
+    events.send(getNetworkStatus().c_str(), "network", millis());
+  }
+}
+
+// Push music VU data received from the Proton Pack or local audio via Server-Sent Events (SSE).
+// Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
+  if(b_httpd_started) {
+    JsonDocument jsonVU;
+    jsonVU["vu"] = i_vu;
+    jsonVU["pos"] = roundf(i_position / 255.0f * 1000.0f) / 1000.0f;
+    jsonVU["zone"] = i_zone;
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {
@@ -728,7 +949,17 @@ void webLoops() {
 
     if(ms_apclient.remaining() < 1) {
       // Update the current count of AP clients.
+      static uint8_t prev_ap_count = 0;
+      static uint8_t prev_ws_count = 0;
+
       i_ap_client_count = WiFi.softAPgetStationNum();
+
+      // Detect if AP or WebSocket client counts changed, and push update if they did.
+      if(i_ap_client_count != prev_ap_count || i_ws_client_count != prev_ws_count) {
+        prev_ap_count = i_ap_client_count;
+        prev_ws_count = i_ws_client_count;
+        sendNetworkStatus();
+      }
 
       // Restart timer for next count.
       ms_apclient.start(i_apClientDelay);
@@ -782,38 +1013,6 @@ void restartWireless() {
         debugln(F("Wireless and web server restarted."));
       #endif
     }
-  }
-}
-
-// Send a debug event to connected clients via Server-Sent Events (SSE).
-void sendDebugEvent(const char* message) {
-  events.send(message, "debug", millis());
-}
-
-void sendGyroCalData() {
-  if(b_httpd_started && SENSOR_READ_TARGET == GYRO_CALIBRATION) {
-    // Gather the latest countdown timer data, serialize it to a JSON string,
-    // and send it to all connected EventSource (SSE) clients as a "gyroCal"
-    // event name (using the current ms time as a unique event identifier).
-    events.send(getGyroCalJSON().c_str(), "gyroCal", millis());
-  }
-}
-
-void sendMagCalData(bool b_update_points) {
-  if(b_httpd_started && SENSOR_READ_TARGET == MAG_CALIBRATION) {
-    // Gather the latest filtered motion data, serialize it to a JSON string,
-    // and send it to all connected EventSource (SSE) clients as a "magCal"
-    // event name (using the current ms time as a unique event identifier).
-    events.send(getMagCalJSON(b_update_points).c_str(), "magCal", millis());
-  }
-}
-
-void sendTelemetryData() {
-  if(b_httpd_started && SENSOR_READ_TARGET == TELEMETRY) {
-    // Gather the latest filtered motion data, serialize it to a JSON string,
-    // and send it to all connected EventSource (SSE) clients as a "telemetry"
-    // event name (using the current ms time as a unique event identifier).
-    events.send(getTelemetryJSON().c_str(), "telemetry", millis());
   }
 }
 
@@ -934,10 +1133,8 @@ void handleThreeJS(AsyncWebServerRequest *request) {
 }
 
 void handleContextHelp(AsyncWebServerRequest *request) {
-  // Used for serving the help.json file from the web server.
+  // Serves the contextual help JSON file for web UI field descriptions.
   debugln(F("Sending -> Help JSON"));
-
-  // Calculate file size from the embedded binary data and serve the file to the requesting client.
   size_t i_file_len = embeddedFileSize(_binary_assets_help_json_gz_start, _binary_assets_help_json_gz_end);
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, _binary_assets_help_json_gz_start, i_file_len);
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
@@ -975,6 +1172,16 @@ void handleDeviceSettings(AsyncWebServerRequest *request) {
   request->send(response); // Serve page content.
 }
 
+void handleInfraredSettings(AsyncWebServerRequest *request) {
+  // Used for the infrared page from the web server.
+  debugln(F("Sending -> Infrared Settings HTML"));
+  size_t i_file_len = embeddedFileSize(_binary_assets_infrared_html_gz_start, _binary_assets_infrared_html_gz_end);
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_HTML, _binary_assets_infrared_html_gz_start, i_file_len);
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  response->addHeader(HEADER_CONTENT_ENCODING, ENCODING_GZIP); // Tell the client this is gzipped content.
+  request->send(response); // Serve page content.
+}
+
 void handleSwagger(AsyncWebServerRequest *request) {
   // Used for the SwaggerUI page (/ = swaggerui.html) from the web server.
   debugln(F("Sending -> SwaggerUI HTML"));
@@ -989,6 +1196,16 @@ void handleSwagger(AsyncWebServerRequest *request) {
  * Peripheral Page Handlers - Delivers the preference pages for available peripherals
  */
 
+void handleSmokeSettings(AsyncWebServerRequest *request) {
+  // Used for the settings page from the web server.
+  debugln(F("Sending -> Smoke Settings HTML"));
+  size_t i_file_len = embeddedFileSize(_binary_assets_smoke_html_gz_start, _binary_assets_smoke_html_gz_end);
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_HTML, _binary_assets_smoke_html_gz_start, i_file_len);
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  response->addHeader(HEADER_CONTENT_ENCODING, ENCODING_GZIP); // Tell the client this is gzipped content.
+  request->send(response); // Serve page content.
+}
+
 void handleWandSettings(AsyncWebServerRequest *request) {
   // Used for the settings page from the web server.
   debugln(F("Sending -> Wand Settings HTML"));
@@ -1001,6 +1218,7 @@ void handleWandSettings(AsyncWebServerRequest *request) {
 
 void handleGetDeviceConfig(AsyncWebServerRequest *request) {
   // Return current device settings as a stringified JSON object.
+  sendMagCalData(false); // Send calibration data if enabled.
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getDeviceConfig());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
@@ -1014,9 +1232,24 @@ void handleGetWandConfig(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
+void handleGetSmokeConfig(AsyncWebServerRequest *request) {
+  // Return current smoke settings as a stringified JSON object.
+  getSmokePrefsObject(); // Call common function
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getSmokeConfig());
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  request->send(response);
+}
+
 void handleGetStatus(AsyncWebServerRequest *request) {
   // Return current system status as a stringified JSON object.
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getEquipmentStatus());
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  request->send(response);
+}
+
+void handleGetInfrared(AsyncWebServerRequest *request) {
+  // Return custom IR options as a stringified JSON object.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getInfraredSlots());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -1051,22 +1284,8 @@ void handleGetSSIDs(AsyncWebServerRequest *request) {
 }
 
 void handleGetNetworkStatus(AsyncWebServerRequest *request) {
-  // Return network status and statistics including DNS request count and connected clients.
-  String statusJson;
-  JsonDocument jsonBody;
-  JsonObject statusObj = jsonBody.to<JsonObject>();
-
-  // Populate with current network configuration and statistics.
-  wirelessMgr->getNetworkStatus(statusObj);
-
-  // Add device-specific client connection counts.
-  statusObj["apClients"] = i_ap_client_count;  // WiFi AP clients
-  statusObj["wsClients"] = i_ws_client_count;  // WebSocket clients
-  statusObj["captivePortalRequests"] = captivePortalRequests;  // HTTP captive portal endpoint hits
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, statusJson);
-  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, statusJson);
+  // Return network status and statistics including client connection counts.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getNetworkStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -1218,42 +1437,66 @@ void handleMusicVolumeDown(AsyncWebServerRequest *request) {
 
 void handleMusicStartStop(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Start/Stop"));
-  if(!b_playing_music && !b_music_paused) {
-    playMusic();
-    setPowerOnReminder(false);
-  }
-  else {
-    stopMusic();
+  if(b_wand_standalone) {
+    if(!b_playing_music && !b_music_paused) {
+      playMusic();
 
-    if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS == ACTION_IDLE && ((!b_pack_on && gpstarWand.getSystemMode() == MODE_SUPER_HERO) || gpstarWand.isPackInactiveModeOriginal())) {
-      setPowerOnReminder(true);
+      if(ms_power_indicator.isRunning()) {
+        setClippardLED(false);
+      }
+      setPowerOnReminder(false);
     }
+    else {
+      stopMusic();
+
+      if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS == ACTION_IDLE && (gpstarWand.getSystemMode() == MODE_SUPER_HERO || gpstarWand.isPackInactiveModeOriginal())) {
+        setPowerOnReminder(true);
+      }
+    }
+    request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+    notifyWSClients();
+    return;
   }
-  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
-  notifyWSClients();
+
+  debugln(F("Invalid Music Request"));
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Cannot play music unless Neutrona Wand is in Standalone operation mode"));
 }
 
 void handleMusicPauseResume(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Pause/Resume"));
-  if(b_playing_music) {
-    if(b_music_paused) {
-      resumeMusic();
-      setPowerOnReminder(false);
-    }
-    else {
-      pauseMusic();
+  if(b_wand_standalone) {
+    if(b_playing_music) {
+      if(b_music_paused) {
+        resumeMusic();
 
-      if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS == ACTION_IDLE && ((!b_pack_on && gpstarWand.getSystemMode() == MODE_SUPER_HERO) || gpstarWand.isPackInactiveModeOriginal())) {
-        setPowerOnReminder(true);
+        if(ms_power_indicator.isRunning()) {
+          setClippardLED(false);
+        }
+        setPowerOnReminder(false);
+      }
+      else {
+        pauseMusic();
+
+        if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS == ACTION_IDLE && (gpstarWand.getSystemMode() == MODE_SUPER_HERO || gpstarWand.isPackInactiveModeOriginal())) {
+          setPowerOnReminder(true);
+        }
       }
     }
+    else {
+      playMusic();
+
+      if(ms_power_indicator.isRunning()) {
+        setClippardLED(false);
+      }
+      setPowerOnReminder(false);
+    }
+    request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+    notifyWSClients();
+    return;
   }
-  else {
-    playMusic();
-    setPowerOnReminder(false);
-  }
-  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
-  notifyWSClients();
+
+  debugln(F("Invalid Music Request"));
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Cannot play music unless Neutrona Wand is in Standalone operation mode"));
 }
 
 void handleNextMusicTrack(AsyncWebServerRequest *request) {
@@ -1346,7 +1589,7 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
       i_current_music_track = c_music_track.toInt();
     }
 
-    debugln(F("Web: Selected Music Track: ") + String(i_current_music_track));
+    debugln(String(F("Web: Selected Music Track: ")) + String(i_current_music_track));
     request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
   }
   else {
@@ -1359,13 +1602,13 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
 
 void handleSaveWandEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Save Wand EEPROM"));
-  executeCommand(P_SAVE_EEPROM_WAND);
+  executeCommand(A_SAVE_EEPROM_SETTINGS_WAND);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleResetWandEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Reset Wand EEPROM"));
-  executeCommand(P_RESET_EEPROM_WAND);
+  executeCommand(A_RESET_EEPROM_SETTINGS_WAND);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1419,29 +1662,33 @@ void handleMagCalDisabled(AsyncWebServerRequest *request) {
 }
 
 void handleInfraredSignal(AsyncWebServerRequest *request) {
-  String c_signal_type = "";
   JsonDocument jsonResponse;
+  bool validCommand = request->hasParam("command");
+  String commandValue = validCommand ? request->getParam("command")->value() : "";
+  validCommand = validCommand && commandValue.length() > 0;
+  uint16_t entryIndex = 0;
 
-  if(request->hasParam("type")) {
-    // Get the parameter "type" if it exists (will be a String).
-    c_signal_type = request->getParam("type")->value();
-
-    // Convert string to IR command type enum
-    IR_COMMAND_TYPE commandType;
-    if(InfraredManager::stringToCommandType(c_signal_type, commandType)) {
-      jsonResponse = irManager->sendCommand(commandType);
-      jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
-    }
-    else {
-      // Invalid command type
-      jsonResponse["status"] = "failure";
-      jsonResponse["error"] = "Invalid command type: " + c_signal_type;
+  for(size_t characterIndex = 0; validCommand && characterIndex < commandValue.length(); characterIndex++) {
+    char character = commandValue[characterIndex];
+    if(character < '0' || character > '9') {
+      validCommand = false;
+    } else {
+      entryIndex = entryIndex * 10 + (character - '0');
+      if(entryIndex >= IR_COMMAND_MAX) {
+        validCommand = false;
+      }
     }
   }
+
+  if(validCommand) {
+    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(entryIndex));
+    jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
+  }
   else {
-    // No type parameter provided
     jsonResponse["status"] = "failure";
-    jsonResponse["error"] = "Missing 'type' parameter";
+    jsonResponse["error"] = request->hasParam("command")
+      ? "Invalid entry index"
+      : "Missing 'command' parameter";
   }
 
   // Serialize and send the response
@@ -1591,184 +1838,181 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     debugln(F("Body was not a JSON object"));
   }
 
-  try {
-    // First check if a new private WiFi network name has been chosen.
-    String newSSID = jsonBody["wifiName"].as<String>();
-    newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
-    bool b_ssid_changed = false;
+  if(WAND_STATUS == MODE_OFF) {
+    try {
+      // First check if a new private WiFi network name has been chosen.
+      String newSSID = jsonBody["wifiName"].as<String>();
+      newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
+      bool b_ssid_changed = false;
 
-    // Update the private network name ONLY if the new value differs from the current SSID.
-    if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
-      if(newSSID.length() >= 8 && newSSID.length() <= 32) {
-        // Create Preferences object to handle non-volatile storage (NVS).
-        Preferences preferences;
+      // Create Preferences object to handle non-volatile storage (NVS).
+      Preferences preferences;
 
-        // Accesses namespace in read/write mode.
-        if(preferences.begin("credentials", false)) {
+      // Update the private network name ONLY if the new value differs from the current SSID.
+      if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
+        if(newSSID.length() >= 8 && newSSID.length() <= 32) {
+          // Accesses namespace in read/write mode.
+          if(preferences.begin("credentials", false)) {
+            #if defined(DEBUG_SEND_TO_CONSOLE)
+              debugln(F("New Private SSID: "));
+              debugln(newSSID);
+            #endif
+            preferences.putString("ssid", newSSID); // Store SSID in case this was altered.
+            preferences.end();
+          }
+
+          b_ssid_changed = true; // This will cause a reboot of the device after saving.
+        }
+        else {
+          // Immediately return an error if the network name was invalid.
+          request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
+          return;
+        }
+      }
+
+      // Orientation Option - Check that it meets the expected type before attempting to change the value.
+      bool b_orientation_changed = false;
+      INSTALL_ORIENTATIONS PREVIOUS_ORIENTATION = INSTALL_ORIENTATION;
+      if(jsonBody["orientation"].is<unsigned char>()) {
+        switch(jsonBody["orientation"].as<unsigned char>()) {
+          case 1:
+            INSTALL_ORIENTATION = COMPONENTS_UP_USB_FRONT;
+          break;
+          case 2:
+            INSTALL_ORIENTATION = COMPONENTS_UP_USB_REAR;
+          break;
+          case 3:
+            INSTALL_ORIENTATION = COMPONENTS_DOWN_USB_FRONT;
+          break;
+          case 4:
+            INSTALL_ORIENTATION = COMPONENTS_DOWN_USB_REAR;
+          break;
+          case 5:
+            INSTALL_ORIENTATION = COMPONENTS_LEFT_USB_FRONT;
+          break;
+          case 6:
+            INSTALL_ORIENTATION = COMPONENTS_LEFT_USB_REAR;
+          break;
+          case 7:
+            INSTALL_ORIENTATION = COMPONENTS_RIGHT_USB_FRONT;
+          break;
+          case 8:
+            INSTALL_ORIENTATION = COMPONENTS_RIGHT_USB_REAR;
+          break;
+          case 9:
+            INSTALL_ORIENTATION = COMPONENTS_FACTORY_DEFAULT;
+          break;
+          default:
+            // Do not change orientation if an invalid value was provided.
+          break;
+        }
+
+        if(INSTALL_ORIENTATION != PREVIOUS_ORIENTATION) {
+          // Reset the magnetic calibration values to defaults on orientation change.
+          magCalData = magCal.getDefaultCalibration();
+          b_orientation_changed = true;
+        } else {
+          // Set the current magnetic calibration values when orientation is unchanged.
+          magCalData.mag_hardiron[0] = jsonBody["hardIron1"].as<float>();
+          magCalData.mag_hardiron[1] = jsonBody["hardIron2"].as<float>();
+          magCalData.mag_hardiron[2] = jsonBody["hardIron3"].as<float>();
+          magCalData.mag_softiron[0] = jsonBody["softIron1"].as<float>();
+          magCalData.mag_softiron[1] = jsonBody["softIron2"].as<float>();
+          magCalData.mag_softiron[2] = jsonBody["softIron3"].as<float>();
+          magCalData.mag_softiron[3] = jsonBody["softIron4"].as<float>();
+          magCalData.mag_softiron[4] = jsonBody["softIron5"].as<float>();
+          magCalData.mag_softiron[5] = jsonBody["softIron6"].as<float>();
+          magCalData.mag_softiron[6] = jsonBody["softIron7"].as<float>();
+          magCalData.mag_softiron[7] = jsonBody["softIron8"].as<float>();
+          magCalData.mag_softiron[8] = jsonBody["softIron9"].as<float>();
+          magCalData.mag_field = jsonBody["magField"].as<float>();
+        }
+      }
+
+      // Check for Standalone Mode mode switch.
+      bool b_standalone_toggled = jsonBody["useStandalone"].as<bool>() | false;
+      bool b_restart_required = (!b_standalone_toggled && b_wand_standalone);
+      if(b_standalone_toggled && !b_wand_standalone) {
+        // Switch to Standalone Mode.
+        toggleStandaloneMode(true);
+      }
+
+      // Get the track listing from the text field.
+      String songList = jsonBody["songList"].as<String>();
+      bool b_list_err = false;
+
+      // Accesses namespace in read/write mode.
+      if(preferences.begin("device", false)) {
+        // Store the standalone mode setting to preferences.
+        preferences.putBool("standalone", b_standalone_toggled);
+
+        // Store the orientation value to preferences if changed.
+        if(INSTALL_ORIENTATION != PREVIOUS_ORIENTATION) {
+          preferences.putUChar("orientation", INSTALL_ORIENTATION);
+        }
+
+        // Store the magnetic calibration struct (object) to preferences.
+        preferences.putBytes("mag_cal", &magCalData, sizeof(magCalData));
+
+        if(b_orientation_changed) {
+          resetMotionOffsets(calibratedOffsets); // Clear previous offsets set/collected.
+          resetAllMotionData(true); // Reset and re-calibrate with fresh, quick offsets.
+
+          // Reset the accelerometer offsets.
+          accelOffsets.x = 0;
+          accelOffsets.y = 0;
+          accelOffsets.z = 0;
+
+          // Reset the gyroscope offsets.
+          gyroOffsets.x = 0;
+          gyroOffsets.y = 0;
+          gyroOffsets.z = 0;
+
+          // Save the new empty offsets to preferences.
+          preferences.putBytes("accel_cal", &accelOffsets, sizeof(accelOffsets));
+          preferences.putBytes("gyro_cal", &gyroOffsets, sizeof(gyroOffsets));
+        }
+
+        // Store the song list to preferences.
+        if(songList.length() <= 2000) {
+          if(songList == "null") {
+            songList = "";
+          }
+
+          // Update song lists if contents are under 2000 bytes.
           #if defined(DEBUG_SEND_TO_CONSOLE)
-            debugln(F("New Private SSID: "));
-            debugln(newSSID);
+            debugln(F("Song List Bytes: "));
+            debugln(songList.length());
           #endif
-          preferences.putString("ssid", newSSID); // Store SSID in case this was altered.
-          preferences.end();
+          preferences.putString("track_list", songList);
+          s_track_listing = songList;
+        }
+        else {
+          // Max size for preferences is 4KB so we need to make reserve space for other items.
+          // Also, there is a 2KB limit for a single item which is what we're storing here.
+          b_list_err = true;
         }
 
-        b_ssid_changed = true; // This will cause a reboot of the device after saving.
-      }
-      else {
-        // Immediately return an error if the network name was invalid.
-        request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
-      }
-    }
-
-    // Orientation Option - Check that it meets the expected type before attempting to change the value.
-    bool b_orientation_changed = false;
-    INSTALL_ORIENTATIONS PREVIOUS_ORIENTATION = INSTALL_ORIENTATION;
-    if(jsonBody["orientation"].is<unsigned char>()) {
-      switch(jsonBody["orientation"].as<unsigned char>()) {
-        case 1:
-          INSTALL_ORIENTATION = COMPONENTS_UP_USB_FRONT;
-        break;
-        case 2:
-          INSTALL_ORIENTATION = COMPONENTS_UP_USB_REAR;
-        break;
-        case 3:
-          INSTALL_ORIENTATION = COMPONENTS_DOWN_USB_FRONT;
-        break;
-        case 4:
-          INSTALL_ORIENTATION = COMPONENTS_DOWN_USB_REAR;
-        break;
-        case 5:
-          INSTALL_ORIENTATION = COMPONENTS_LEFT_USB_FRONT;
-        break;
-        case 6:
-          INSTALL_ORIENTATION = COMPONENTS_LEFT_USB_REAR;
-        break;
-        case 7:
-          INSTALL_ORIENTATION = COMPONENTS_RIGHT_USB_FRONT;
-        break;
-        case 8:
-          INSTALL_ORIENTATION = COMPONENTS_RIGHT_USB_REAR;
-        break;
-        case 9:
-          INSTALL_ORIENTATION = COMPONENTS_FACTORY_DEFAULT;
-        break;
-        default:
-          // Do not change orientation if an invalid value was provided.
-        break;
+        preferences.end();
       }
 
-      if(INSTALL_ORIENTATION != PREVIOUS_ORIENTATION) {
-        // Reset the magnetic calibration values to defaults on orientation change.
-        magCalData = magCal.getDefaultCalibration();
-        b_orientation_changed = true;
+      if(b_list_err) {
+        request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
+      } else if(b_ssid_changed) {
+        request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required. Please use the new network name to connect to your device."));
+      } else if(b_restart_required) {
+        request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required to disable Standalone Mode."));
       } else {
-        // Set the current magnetic calibration values when orientation is unchanged.
-        magCalData.mag_hardiron[0] = jsonBody["hardIron1"].as<float>();
-        magCalData.mag_hardiron[1] = jsonBody["hardIron2"].as<float>();
-        magCalData.mag_hardiron[2] = jsonBody["hardIron3"].as<float>();
-        magCalData.mag_softiron[0] = jsonBody["softIron1"].as<float>();
-        magCalData.mag_softiron[1] = jsonBody["softIron2"].as<float>();
-        magCalData.mag_softiron[2] = jsonBody["softIron3"].as<float>();
-        magCalData.mag_softiron[3] = jsonBody["softIron4"].as<float>();
-        magCalData.mag_softiron[4] = jsonBody["softIron5"].as<float>();
-        magCalData.mag_softiron[5] = jsonBody["softIron6"].as<float>();
-        magCalData.mag_softiron[6] = jsonBody["softIron7"].as<float>();
-        magCalData.mag_softiron[7] = jsonBody["softIron8"].as<float>();
-        magCalData.mag_softiron[8] = jsonBody["softIron9"].as<float>();
-        magCalData.mag_field = jsonBody["magField"].as<float>();
+        request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated."));
       }
     }
-
-    // Check for Standalone Mode mode switch.
-    bool b_standalone_toggled = jsonBody["useStandalone"].as<bool>() | false;
-    bool b_restart_required = (!b_standalone_toggled && b_wand_standalone);
-    if(b_standalone_toggled && !b_wand_standalone) {
-      // Switch to Standalone Mode.
-      toggleStandaloneMode(true);
-    }
-
-    // Set our IR while firing flag appropriately.
-    b_ir_while_firing = jsonBody["irWhileFiring"].as<bool>() | false;
-
-    // Get the track listing from the text field.
-    String songList = jsonBody["songList"].as<String>();
-    bool b_list_err = false;
-
-    // Create Preferences object to handle non-volatile storage (NVS).
-    Preferences preferences;
-
-    // Accesses namespace in read/write mode.
-    if(preferences.begin("device", false)) {
-      // Store the standalone mode setting to preferences.
-      preferences.putBool("standalone", b_standalone_toggled);
-
-      // Store the IR while firing setting to preferences.
-      preferences.putBool("ir_while_firing", b_ir_while_firing);
-
-      // Store the orientation value to preferences if changed.
-      if(INSTALL_ORIENTATION != PREVIOUS_ORIENTATION) {
-        preferences.putUChar("orientation", INSTALL_ORIENTATION);
-      }
-
-      // Store the magnetic calibration struct (object) to preferences.
-      preferences.putBytes("mag_cal", &magCalData, sizeof(magCalData));
-
-      if(b_orientation_changed) {
-        resetMotionOffsets(calibratedOffsets); // Clear previous offsets set/collected.
-        resetAllMotionData(true); // Reset and re-calibrate with fresh, quick offsets.
-
-        // Reset the accelerometer offsets.
-        accelOffsets.x = 0;
-        accelOffsets.y = 0;
-        accelOffsets.z = 0;
-
-        // Reset the gyroscope offsets.
-        gyroOffsets.x = 0;
-        gyroOffsets.y = 0;
-        gyroOffsets.z = 0;
-
-        // Save the new empty offsets to preferences.
-        preferences.putBytes("accel_cal", &accelOffsets, sizeof(accelOffsets));
-        preferences.putBytes("gyro_cal", &gyroOffsets, sizeof(gyroOffsets));
-      }
-
-      // Store the song list to preferences.
-      if(songList.length() <= 2000) {
-        if(songList == "null") {
-          songList = "";
-        }
-
-        // Update song lists if contents are under 2000 bytes.
-        #if defined(DEBUG_SEND_TO_CONSOLE)
-          debugln(F("Song List Bytes: "));
-          debugln(songList.length());
-        #endif
-        preferences.putString("track_list", songList);
-        s_track_listing = songList;
-      }
-      else {
-        // Max size for preferences is 4KB so we need to make reserve space for other items.
-        // Also, there is a 2KB limit for a single item which is what we're storing here.
-        b_list_err = true;
-      }
-
-      preferences.end();
-    }
-
-    if(b_list_err) {
-      request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
-    } else if(b_ssid_changed) {
-      request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required. Please use the new network name to connect to your device."));
-    } else if(b_restart_required) {
-      request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required to disable Standalone Mode."));
-    }
-    else {
-      request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated."));
+    catch (...) {
+      request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("An error was encountered while saving settings.")); // 500 Server Error
     }
   }
-  catch (...) {
-    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("An error was encountered while saving settings.")); // 500 Server Error
+  else {
+    // Tell the user why the requested action failed.
+    request->send(HTTP_STATUS_409, MIME_JSON, returnJsonStatus("Wand is running, save action cancelled")); // 409 Conflict
   }
 }); // handleSaveDeviceConfig
 
@@ -1783,16 +2027,21 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
     return;
   }
 
-  if(WAND_STATUS == MODE_OFF) {
+  if(WAND_STATUS == MODE_OFF && !(WAND_CONN_STATE == PACK_CONNECTED && (b_pack_on || b_pack_shutting_down || gpstarWand.isPackActiveModeOriginal()))) {
     try {
       // Numeric fields - LED options
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - LED toggles
       wandConfig.rgbVentEnabled = extractBoolFromJson(jsonBody, "rgbVentEnabled", wandConfig.rgbVentEnabled);
       wandConfig.rgbVentColours = extractBoolFromJson(jsonBody, "rgbVentColours", wandConfig.rgbVentColours);
+      wandConfig.rgbClippardEnable = extractBoolFromJson(jsonBody, "rgbClippardEnable", wandConfig.rgbClippardEnable);
+      wandConfig.rgbTopHatEnable = extractBoolFromJson(jsonBody, "rgbTopHatEnable", wandConfig.rgbTopHatEnable);
       wandConfig.autoVentLight = extractBoolFromJson(jsonBody, "autoVentLight", wandConfig.autoVentLight);
 
       // Stream mode toggles - Update in the config object for the moment, and save back to the device's state object later.
@@ -1834,6 +2083,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.bargraphOverheatBlink = extractBoolFromJson(jsonBody, "bargraphOverheatBlink", wandConfig.bargraphOverheatBlink);
 
       // GPStar II WiFi Toggles
+      wandConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", wandConfig.enableWiFiDefault);
       wandConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", wandConfig.isWiFiEnabled);
       wandConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", wandConfig.resetWifiPassword);
 
@@ -1846,9 +2096,64 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
   }
   else {
     // Tell the user why the requested action failed.
-    request->send(HTTP_STATUS_409, MIME_JSON, returnJsonStatus("Wand is running, save action cancelled")); // 409 Conflict
+    request->send(HTTP_STATUS_409, MIME_JSON, returnJsonStatus("Pack and/or Wand are running, save action cancelled")); // 409 Conflict
   }
 }); // handleSaveWandConfig
+
+// Handles the JSON body for the smoke settings save request.
+AsyncCallbackJsonWebHandler *handleSaveSmokeConfig = new AsyncCallbackJsonWebHandler("/config/smoke/save", [](AsyncWebServerRequest *request, JsonVariant &json) {
+  JsonDocument jsonBody;
+  if(json.is<JsonObject>()) {
+    jsonBody = json.as<JsonObject>();
+  }
+  else {
+    debugln(F("Body was not a JSON object"));
+  }
+
+  if(WAND_STATUS == MODE_OFF && !(WAND_CONN_STATE == PACK_CONNECTED && (b_pack_on || b_pack_shutting_down || gpstarWand.isPackActiveModeOriginal()))) {
+    try {
+      // Boolean fields - Overheat by level toggles
+      smokeConfig.overheatLevel5 = extractBoolFromJson(jsonBody, "overheatLevel5", smokeConfig.overheatLevel5);
+      smokeConfig.overheatLevel4 = extractBoolFromJson(jsonBody, "overheatLevel4", smokeConfig.overheatLevel4);
+      smokeConfig.overheatLevel3 = extractBoolFromJson(jsonBody, "overheatLevel3", smokeConfig.overheatLevel3);
+      smokeConfig.overheatLevel2 = extractBoolFromJson(jsonBody, "overheatLevel2", smokeConfig.overheatLevel2);
+      smokeConfig.overheatLevel1 = extractBoolFromJson(jsonBody, "overheatLevel1", smokeConfig.overheatLevel1);
+
+      // Numeric fields - Overheat delay values (seconds)
+      smokeConfig.overheatDelay5 = jsonBody["overheatDelay5"].as<uint8_t>();
+      smokeConfig.overheatDelay4 = jsonBody["overheatDelay4"].as<uint8_t>();
+      smokeConfig.overheatDelay3 = jsonBody["overheatDelay3"].as<uint8_t>();
+      smokeConfig.overheatDelay2 = jsonBody["overheatDelay2"].as<uint8_t>();
+      smokeConfig.overheatDelay1 = jsonBody["overheatDelay1"].as<uint8_t>();
+
+      // Writes new preferences back to runtime variables.
+      // This action does not save changes to the EEPROM!
+      b_overheat_level_5 = smokeConfig.overheatLevel5;
+      b_overheat_level_4 = smokeConfig.overheatLevel4;
+      b_overheat_level_3 = smokeConfig.overheatLevel3;
+      b_overheat_level_2 = smokeConfig.overheatLevel2;
+      b_overheat_level_1 = smokeConfig.overheatLevel1;
+
+      // Values are sent as seconds, must convert to milliseconds.
+      i_ms_overheat_initiate_level_5 = smokeConfig.overheatDelay5 * 1000;
+      i_ms_overheat_initiate_level_4 = smokeConfig.overheatDelay4 * 1000;
+      i_ms_overheat_initiate_level_3 = smokeConfig.overheatDelay3 * 1000;
+      i_ms_overheat_initiate_level_2 = smokeConfig.overheatDelay2 * 1000;
+      i_ms_overheat_initiate_level_1 = smokeConfig.overheatDelay1 * 1000;
+
+      // Update and reset wand components.
+      updateOverheatLevels();
+      request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, please test before saving to EEPROM."));
+    }
+    catch (...) {
+      request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("An error was encountered while saving settings.")); // 500 Server Error
+    }
+  }
+  else {
+    // Tell the user why the requested action failed.
+    request->send(HTTP_STATUS_409, MIME_JSON, returnJsonStatus("Pack and/or Wand are running, save action cancelled")); // 409 Conflict
+  }
+}); // handleSaveSmokeConfig
 
 // Handles the JSON body for the password change request.
 AsyncCallbackJsonWebHandler *passwordChangeHandler = new AsyncCallbackJsonWebHandler("/password/update", [](AsyncWebServerRequest *request, JsonVariant &json) {
@@ -1890,6 +2195,277 @@ AsyncCallbackJsonWebHandler *passwordChangeHandler = new AsyncCallbackJsonWebHan
   }
 }); // passwordChangeHandler
 
+// Handles the JSON body for custom infrared settings.
+AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHandler("/infrared/update", [](AsyncWebServerRequest *request, JsonVariant &json) {
+  auto sendInvalidRequest = [request](const String& reason) {
+    request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus(reason));
+  };
+
+  if(!json.is<JsonObject>()) {
+    sendInvalidRequest("Request body must be a JSON object.");
+    return;
+  }
+
+  JsonObject settings = json.as<JsonObject>();
+  if(settings.size() < 2 || settings.size() > 3 ||
+     !settings["entries"].is<JsonArray>() ||
+     !settings["triggers"].is<JsonObject>()) {
+    sendInvalidRequest("Request must contain entries and triggers.");
+    return;
+  }
+
+  JsonArray incomingEntries = settings["entries"].as<JsonArray>();
+  JsonObject triggers = settings["triggers"].as<JsonObject>();
+  if(incomingEntries.size() != IR_COMMAND_MAX || triggers.size() != IR_TRIGGER_EVENT_COUNT) {
+    sendInvalidRequest("Entries must contain all slots and triggers must contain all six events.");
+    return;
+  }
+
+  if(irManager == nullptr) {
+    request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Infrared manager is unavailable."));
+    return;
+  }
+
+  IR_COMMAND_ENTRY commandEntries[IR_COMMAND_MAX] = {};
+  irManager->getCommandEntries(commandEntries);
+
+  IR_TRIGGER_CONFIG updatedTriggers[IR_TRIGGER_EVENT_COUNT] = {};
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    JsonVariant eventValue = triggers[IR_TRIGGER_EVENT_NAMES[eventIndex]];
+    if(!eventValue.is<JsonObject>()) {
+      sendInvalidRequest("Each trigger must be an object.");
+      return;
+    }
+
+    JsonObject eventTrigger = eventValue.as<JsonObject>();
+    bool isTimedEvent = eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY;
+    if(eventTrigger.size() != (isTimedEvent ? 2 : 1) ||
+       !eventTrigger["entryIndex"].is<JsonVariant>()) {
+      sendInvalidRequest("Each trigger must contain its required fields only.");
+      return;
+    }
+
+    JsonVariant entryValue = eventTrigger["entryIndex"];
+    if(entryValue.isNull()) {
+      updatedTriggers[eventIndex].entryIndex = IR_NULL_COMMAND;
+    }
+    else {
+      if(!entryValue.is<int>()) {
+        sendInvalidRequest("Trigger entryIndex must be an entry number or null.");
+        return;
+      }
+
+      int entryIndex = entryValue.as<int>();
+      if(entryIndex < IR_TRIGGER_MIN_ENTRY_INDEX || entryIndex >= IR_COMMAND_MAX) {
+        sendInvalidRequest("Trigger entryIndex is outside the permitted entry range.");
+        return;
+      }
+      updatedTriggers[eventIndex].entryIndex = static_cast<uint8_t>(entryIndex);
+    }
+
+    if(isTimedEvent) {
+      if(!eventTrigger["delayMs"].is<JsonVariant>()) {
+        sendInvalidRequest("Timed triggers must include delayMs.");
+        return;
+      }
+
+      JsonVariant delayValue = eventTrigger["delayMs"];
+      if(updatedTriggers[eventIndex].entryIndex == IR_NULL_COMMAND) {
+        if(!delayValue.isNull()) {
+          sendInvalidRequest("Disabled timed triggers must use a null delayMs.");
+          return;
+        }
+      }
+      else {
+        if(!delayValue.is<uint32_t>() || delayValue.as<uint32_t>() == 0 ||
+           delayValue.as<uint32_t>() > IR_TRIGGER_DELAY_MAX_MS) {
+          sendInvalidRequest("Enabled timed triggers require delayMs from 1 to 60000.");
+          return;
+        }
+        updatedTriggers[eventIndex].delayMs = delayValue.as<uint32_t>();
+      }
+    }
+  }
+
+  auto parseBytePair = [](JsonVariant value, uint8_t* bytes) {
+    if(!value.is<JsonArray>()) {
+      return false;
+    }
+
+    JsonArray values = value.as<JsonArray>();
+    if(values.size() != 2) {
+      return false;
+    }
+
+    for(uint8_t byteIndex = 0; byteIndex < 2; byteIndex++) {
+      if(!values[byteIndex].is<int>()) {
+        return false;
+      }
+
+      int byteValue = values[byteIndex].as<int>();
+      if(byteValue < 0 || byteValue > 0xFF) {
+        return false;
+      }
+
+      bytes[byteIndex] = static_cast<uint8_t>(byteValue);
+    }
+
+    return true;
+  };
+
+  auto parseRawTimings = [](JsonVariant value, IR_COMMAND_ENTRY& entry) {
+    if(!value.is<const char*>()) {
+      return false;
+    }
+
+    JsonString timings = value.as<JsonString>();
+    const char* text = timings.c_str();
+    size_t textLength = timings.size();
+    size_t characterIndex = 0;
+    entry.rawDataLength = 0;
+    memset(entry.rawData, 0, sizeof(entry.rawData));
+
+    while(characterIndex < textLength) {
+      while(characterIndex < textLength &&
+            (text[characterIndex] == ' ' || text[characterIndex] == '\t' ||
+             text[characterIndex] == '\r' || text[characterIndex] == '\n')) {
+        characterIndex++;
+      }
+      if(characterIndex == textLength || entry.rawDataLength >= IR_COMMAND_RAW_MAX) {
+        return false;
+      }
+
+      uint32_t timing = 0;
+      bool hasDigit = false;
+      while(characterIndex < textLength &&
+            text[characterIndex] >= '0' && text[characterIndex] <= '9') {
+        uint32_t digit = text[characterIndex] - '0';
+        if(timing > (0xFFFF - digit) / 10) {
+          return false;
+        }
+        timing = timing * 10 + digit;
+        hasDigit = true;
+        characterIndex++;
+      }
+      if(!hasDigit || timing == 0) {
+        return false;
+      }
+
+      entry.rawData[entry.rawDataLength++] = static_cast<uint16_t>(timing);
+
+      while(characterIndex < textLength &&
+            (text[characterIndex] == ' ' || text[characterIndex] == '\t' ||
+             text[characterIndex] == '\r' || text[characterIndex] == '\n')) {
+        characterIndex++;
+      }
+      if(characterIndex == textLength) {
+        break;
+      }
+      if(text[characterIndex] != ',') {
+        return false;
+      }
+      characterIndex++;
+    }
+
+    return entry.rawDataLength > 0;
+  };
+
+  for(uint8_t index = 0; index < IR_COMMAND_MAX; index++) {
+    JsonVariant entryValue = incomingEntries[index];
+    if(!entryValue.is<JsonObject>()) {
+      sendInvalidRequest("Each entry must be a JSON object.");
+      return;
+    }
+
+    JsonObject entry = entryValue.as<JsonObject>();
+    IR_COMMAND_ENTRY parsedEntry = commandEntries[index];
+    memset(parsedEntry.name, 0, sizeof(parsedEntry.name));
+
+    if(!entry["name"].is<const char*>()) {
+      sendInvalidRequest("Each entry must include a string name.");
+      return;
+    }
+
+    JsonString name = entry["name"].as<JsonString>();
+    if(name.size() > IR_COMMAND_NAME_MAX) {
+      sendInvalidRequest("Entry names must be no more than 20 characters.");
+      return;
+    }
+
+    if(name.size() == 0) {
+      if(commandEntries[index].protection == IR_READ_WRITE) {
+        commandEntries[index] = {};
+      }
+      continue;
+    }
+
+    for(size_t characterIndex = 0; characterIndex < name.size(); characterIndex++) {
+      uint8_t character = static_cast<uint8_t>(name.c_str()[characterIndex]);
+      if(character < 0x20 || character > 0x7E) {
+        sendInvalidRequest("Entry names must contain printable ASCII characters.");
+        return;
+      }
+      parsedEntry.name[characterIndex] = static_cast<char>(character);
+    }
+    parsedEntry.name[name.size()] = '\0';
+
+    if(!entry["protocol"].is<int>()) {
+      sendInvalidRequest("Each entry must include a numeric protocol.");
+      return;
+    }
+    int protocol = entry["protocol"].as<int>();
+    if(protocol < IR_NEC || protocol > IR_RAW_TIMINGS) {
+      sendInvalidRequest("Protocol must be NEC (0), NEC RAW (1), or TIMINGS (2).");
+      return;
+    }
+    parsedEntry.protocol = static_cast<uint8_t>(protocol);
+
+    if(protocol == IR_NEC) {
+      if(!parseBytePair(entry["address"], parsedEntry.address) ||
+         !parseBytePair(entry["command"], parsedEntry.command)) {
+        sendInvalidRequest("Address and command must each contain two byte values from 0 to 255.");
+        return;
+      }
+    }
+    else if(protocol == IR_RAW_TIMINGS && !parseRawTimings(entry["rawData"], parsedEntry)) {
+      sendInvalidRequest("TIMINGS protocol requires 1 to 40 comma-separated values from 1 to 65535.");
+      return;
+    }
+
+    if(commandEntries[index].protection == IR_READ_WRITE) {
+      commandEntries[index] = parsedEntry;
+    }
+  }
+
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    uint8_t entryIndex = updatedTriggers[eventIndex].entryIndex;
+    if(entryIndex == IR_NULL_COMMAND) {
+      continue;
+    }
+
+    const IR_COMMAND_ENTRY& commandEntry = commandEntries[entryIndex];
+    if(commandEntry.name[0] == '\0') {
+      sendInvalidRequest("Triggers may only reference configured entries.");
+      return;
+    }
+  }
+
+  irManager->setCommandEntries(commandEntries);
+
+  saveInfraredTriggerSettings(updatedTriggers);
+
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex] = updatedTriggers[eventIndex];
+  }
+
+  // Set our IR while firing flag appropriately if provided.
+  if(settings["irWhileFiring"].is<bool>()) {
+    b_ir_while_firing = settings["irWhileFiring"].as<bool>();
+  }
+
+  request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus());
+}); // infraredChangeHandler
+
 // Handles the JSON body for the wifi network info.
 AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler("/wifi/update", [](AsyncWebServerRequest *request, JsonVariant &json) {
   JsonDocument jsonBody;
@@ -1916,14 +2492,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

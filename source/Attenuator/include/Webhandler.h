@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -23,20 +23,17 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Declare the external binary data markers for embedded files.
-// common.js
-extern const uint8_t _binary_assets_common_js_gz_start[];
-extern const uint8_t _binary_assets_common_js_gz_end[];
+// Common Assets
+#include "../../SharedLib/WebAssets/CommonAssets.h"
 // equipment.svg
 extern const uint8_t _binary_assets_equipment_svg_gz_start[];
 extern const uint8_t _binary_assets_equipment_svg_gz_end[];
-// favicon.ico
-extern const uint8_t _binary_assets_favicon_ico_gz_start[];
-extern const uint8_t _binary_assets_favicon_ico_gz_end[];
-// favicon.svg
-extern const uint8_t _binary_assets_favicon_svg_gz_start[];
-extern const uint8_t _binary_assets_favicon_svg_gz_end[];
+// common.js
+extern const uint8_t _binary_assets_common_js_gz_start[];
+extern const uint8_t _binary_assets_common_js_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -64,12 +61,6 @@ extern const uint8_t _binary_assets_wand_html_gz_end[];
 // smoke.html
 extern const uint8_t _binary_assets_smoke_html_gz_start[];
 extern const uint8_t _binary_assets_smoke_html_gz_end[];
-// swaggerui.html
-extern const uint8_t _binary_assets_swaggerui_html_gz_start[];
-extern const uint8_t _binary_assets_swaggerui_html_gz_end[];
-// help.json
-extern const uint8_t _binary_assets_help_json_gz_start[];
-extern const uint8_t _binary_assets_help_json_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -110,13 +101,14 @@ void registerWebRoutes(); // From Webrouting.h
 
 // Rounds a float to 2 decimal places.
 float roundFloat(float value) {
+  // Shifts the decimal point, rounds, then shifts back.
   return roundf(value * 100.0f) / 100.0f;
 }
 
 String getCyclotronState() {
   switch(i_cyclotron_multiplier) {
     case 1:
-       // Indicates an "idle" state, subject to the overheat status.
+      // Indicates an "idle" state, subject to the overheat status.
       return (b_overheating ? "Recovery" : "Normal");
     break;
     case 2:
@@ -150,6 +142,9 @@ String getDeviceConfig() {
   jsonBody["buzzer"] = b_enable_buzzer;
   jsonBody["vibration"] = b_enable_vibration;
   jsonBody["bargraph"] = b_enable_bargraph;
+  jsonBody["numBargraphSegments"] = i_bargraph_elements;
+  jsonBody["bargraphInverted"] = b_bargraph_inverted;
+  jsonBody["vuColorTheme"] = vuMeter->getColorTheme();
   jsonBody["deviceLEDs"] = b_enable_device_leds;
   jsonBody["overheat"] = b_overheat_feedback;
   jsonBody["firing"] = b_firing_feedback;
@@ -168,6 +163,17 @@ String getDeviceConfig() {
   jsonBody["audioVersion"] = i_pack_audio_version;
   jsonBody["audioCorrupt"] = b_microsd_corrupt;
   jsonBody["audioOutdated"] = b_microsd_outdated;
+  jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
+  jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
+
+  // Refresh external WiFi info when/if connected and get the values.
+  if(wirelessMgr->getExtWifiNetworkInfo()) {
+    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
+    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
+  } else {
+    jsonBody["extAddr"] = "";
+    jsonBody["extMask"] = "";
+  }
 
   // Always report pack connection state
   switch(PACK_CONN_STATE) {
@@ -215,6 +221,7 @@ String getPackConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Pack"] = packConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = packConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = packConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_pack_audio_version > 1);
@@ -257,6 +264,7 @@ String getPackConfig() {
     jsonBody["ledCycCakeSat"] = packConfig.ledCycCakeSat; // Spectral custom saturation 2-254
     jsonBody["ledCycCakeLum"] = packConfig.ledCycCakeLum; // Brightness 20-100
     jsonBody["ledCycCakeGRB"] = packConfig.ledCycCakeGRB; // Use GRB for cake LEDs true|false
+    jsonBody["ledCycCakeInvert"] = packConfig.ledCycCakeInvert; // true|false
     jsonBody["ledCycCavCount"] = packConfig.ledCycCavCount; // Cyclotron cavity LEDs (0-20)
     jsonBody["ledCycCavType"] = packConfig.ledCycCavType; // Cyclotron cavity LED Type
     jsonBody["ledCycCavInvert"] = packConfig.ledCycCavInvert; // true|false
@@ -268,6 +276,7 @@ String getPackConfig() {
     jsonBody["ledVGPowercell"] = packConfig.ledVGPowercell; // true|false
     jsonBody["audioVolumeBoosted"] = packConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = packConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = packConfig.vuColorTheme;
   }
   else {
     jsonBody["prefsAvailable"] = false;
@@ -289,6 +298,7 @@ String getWandConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Wand"] = wandConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = wandConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = wandConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_wand_audio_version > 1);
@@ -325,9 +335,12 @@ String getWandConfig() {
     jsonBody["quickVenting"] = wandConfig.quickVenting; // true|false (Super-Hero Mode Only)
     jsonBody["rgbVentEnabled"] = wandConfig.rgbVentEnabled; // true|false
     jsonBody["rgbVentColours"] = wandConfig.rgbVentColours; // true|false
+    jsonBody["rgbClippardEnable"] = wandConfig.rgbClippardEnable; // true|false
+    jsonBody["rgbTopHatEnable"] = wandConfig.rgbTopHatEnable; // true|false
     jsonBody["autoVentLight"] = wandConfig.autoVentLight; // true|false
     jsonBody["audioVolumeBoosted"] = wandConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = wandConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = wandConfig.vuColorTheme;
     jsonBody["extraProtonSounds"] = wandConfig.extraProtonSounds; // true|false
     jsonBody["wandBeepLoop"] = wandConfig.wandBeepLoop; // true|false (Afterlife/Frozen Empire Only)
     jsonBody["wandBootError"] = wandConfig.wandBootError; // true|false (Super-Hero Mode Only)
@@ -414,24 +427,26 @@ String getEquipmentStatus() {
   String equipStatus;
   JsonDocument jsonBody;
 
+  // Only prepare status when not waiting on the pack
   if(PACK_CONN_STATE == PACK_CONNECTED) {
-    // Only prepare status when not waiting on the pack
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarSystem.getModeName();
     jsonBody["modeID"] = gpstarSystem.getSystemMode();
     jsonBody["theme"] = gpstarSystem.getThemeName();
     jsonBody["themeID"] = gpstarSystem.getSystemTheme();
-    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || !b_wand_connected);
-    jsonBody["smoke"] = b_smoke_enabled;
-    jsonBody["vibration"] = b_vibration_switch_on;
-    jsonBody["direction"] = b_clockwise;
     jsonBody["switch"] = gpstarSystem.getIonArmSwitchState();
     jsonBody["pack"] = (b_pack_on ? "Powered" : "Idle");
-    jsonBody["ramping"] = b_pack_shutting_down;
     jsonBody["power"] = gpstarSystem.getPowerLevelName();
     jsonBody["safety"] = gpstarSystem.getBarrelStateName();
-    jsonBody["wand"] = (b_wand_connected ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarSystem.getStreamModeName();
+    jsonBody["wandActivate"] = bool(wandControlState.activateUp);
+    jsonBody["wandLowerToggle"] = bool(wandControlState.lowerToggleUp);
+    jsonBody["wandUpperToggle"] = bool(wandControlState.upperToggleUp);
+    jsonBody["wandIntensify"] = bool(wandControlState.intensifyPressed);
+    jsonBody["wandBarrelWing"] = bool(wandControlState.barrelWingPressed);
     jsonBody["firing"] = (b_wand_firing ? "Firing" : "Idle");
     jsonBody["crossedStreams"] = (b_wand_firing && b_wand_firing_cts);
     jsonBody["lockout"] = b_wand_mash_lockout;
@@ -444,22 +459,55 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = "";
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = b_master_muted;
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Pack-Specific
+    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || !b_wand_connected);
+    jsonBody["smoke"] = b_smoke_enabled;
+    jsonBody["vibration"] = b_vibration_switch_on;
+    jsonBody["direction"] = b_clockwise;
+    jsonBody["ramping"] = b_pack_shutting_down;
+    jsonBody["wand"] = (b_wand_connected ? "Connected" : "Not Connected");
     jsonBody["battVoltage"] = roundFloat(f_batt_volts);
     jsonBody["packTempC"] = roundFloat(f_temperature_c);
     jsonBody["packTempF"] = roundFloat(f_temperature_f);
     jsonBody["wandAmps"] = roundFloat(f_wand_amps);
     jsonBody["canChangeStream"] = canChangeStreamMode();
+
   }
 
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipStatus);
   return equipStatus;
+}
+
+String getNetworkStatus() {
+  // Prepare a JSON object with network configuration and client statistics.
+  String networkStatus;
+  JsonDocument jsonBody;
+
+  try {
+    // Populate with current network configuration and statistics.
+    JsonObject statusObj = jsonBody.to<JsonObject>();
+    wirelessMgr->getNetworkStatus(statusObj);
+
+    // Add device-specific client connection counts.
+    statusObj["apClients"] = i_ap_client_count; // WiFi AP clients
+    statusObj["wsClients"] = i_ws_client_count; // WebSocket clients
+    statusObj["captivePortalRequests"] = captivePortalRequests; // HTTP captive portal endpoint hits
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, networkStatus);
+  return networkStatus;
 }
 
 String getWifiSettings() {
@@ -537,6 +585,14 @@ void onWebSocketEventHandler(AsyncWebSocket *server, AsyncWebSocketClient *clien
       #if defined(DEBUG_SEND_TO_CONSOLE)
         debugf("WebSocket[%s][C:%lu] Data[L:%u]: %s\n", server->url(), client->id(), len, (len)?(char*)data:"");
       #endif
+      // Handle heartbeat request from browser client
+      if(len > 0 && data) {
+        String message((char*)data, len);
+        if(message == "heartbeat") {
+          // Send heartbeat acknowledgment
+          client->text("pong");
+        }
+      }
     break;
   }
 }
@@ -586,7 +642,7 @@ void startWebServer() {
   ws.onEvent(onWebSocketEventHandler);
   httpServer.addHandler(&ws);
 
-  // Handle web server Events for telemetry data.
+  // Configure the Server-Sent Events endpoint.
   events.onConnect([](AsyncEventSourceClient *client){
     if(client->lastId()){
       debugf("Client reconnected! Last message ID that it got is: %u\n", client->lastId());
@@ -613,13 +669,55 @@ void startWebServer() {
   #endif
 }
 
+// Send a debug event to connected clients via Server-Sent Events (SSE).
+void sendDebugEvent(const char* message) {
+  if(b_httpd_started) {
+    events.send(message, "debug", millis());
+  }
+}
+
+// Push the music VU data received from the Proton Pack via Server-Sent Events (SSE).
+// Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
+  if(b_httpd_started) {
+    JsonDocument jsonVU;
+    jsonVU["vu"] = i_vu;
+    jsonVU["pos"] = roundf(i_position / 255.0f * 1000.0f) / 1000.0f;
+    jsonVU["zone"] = i_zone;
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
+  }
+}
+
+// Send a motion event to connected clients via Server-Sent Events (SSE).
+void sendWandTelemetry() {
+  if(b_httpd_started) {
+    JsonDocument jsonTelemetry;
+    auto roundTelemetry = [](float value) { return roundf(value * 1000.0f) / 1000.0f; };
+    jsonTelemetry["roll"] = roundTelemetry(motionData.roll);
+    jsonTelemetry["pitch"] = roundTelemetry(motionData.pitch);
+    jsonTelemetry["yaw"] = roundTelemetry(motionData.yaw);
+    jsonTelemetry["qW"] = roundTelemetry(motionData.qW);
+    jsonTelemetry["qX"] = roundTelemetry(motionData.qX);
+    jsonTelemetry["qY"] = roundTelemetry(motionData.qY);
+    jsonTelemetry["qZ"] = roundTelemetry(motionData.qZ);
+    String telemetryData;
+    serializeJson(jsonTelemetry, telemetryData);
+    events.send(telemetryData.c_str(), "telemetry", millis());
+  }
+}
+
+void sendNetworkStatus() {
+  if(b_httpd_started) {
+    // Push network status via Server-Sent Events to all connected clients.
+    events.send(getNetworkStatus().c_str(), "network", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {
-    // Process DNS requests for captive portal detection via WirelessManager.
-    // This must be called frequently to handle incoming DNS queries.
-    wirelessMgr->handleDNS();
-
     if(ms_cleanup.remaining() < 1) {
       // Clean up oldest WebSocket connections.
       ws.cleanupClients();
@@ -630,7 +728,17 @@ void webLoops() {
 
     if(ms_apclient.remaining() < 1) {
       // Update the current count of AP clients.
+      static uint8_t prev_ap_count = 0;
+      static uint8_t prev_ws_count = 0;
+
       i_ap_client_count = WiFi.softAPgetStationNum();
+
+      // Detect if AP or WebSocket client counts changed, and push update if they did.
+      if(i_ap_client_count != prev_ap_count || i_ws_client_count != prev_ws_count) {
+        prev_ap_count = i_ap_client_count;
+        prev_ws_count = i_ws_client_count;
+        sendNetworkStatus();
+      }
 
       // Restart timer for next count.
       ms_apclient.start(i_apClientDelay);
@@ -644,11 +752,6 @@ void webLoops() {
       ms_otacheck.start(i_otaCheck);
     }
   }
-}
-
-// Send a debug event to connected clients via Server-Sent Events (SSE).
-void sendDebugEvent(const char* message) {
-  events.send(message, "debug", millis());
 }
 
 /**
@@ -782,7 +885,7 @@ void handleSwagger(AsyncWebServerRequest *request) {
 void handlePackSettings(AsyncWebServerRequest *request) {
   // Tell the pack that we'll need the latest pack EEPROM values.
   b_received_prefs_pack = false;
-  attenuatorSerialSend(A_REQUEST_PREFERENCES_PACK);
+  packSerialSend(A_REQUEST_PREFERENCES_PACK);
 
   // Used for the settings page from the web server.
   debugln(F("Sending -> Pack Settings HTML"));
@@ -796,7 +899,7 @@ void handlePackSettings(AsyncWebServerRequest *request) {
 void handleWandSettings(AsyncWebServerRequest *request) {
   // Tell the pack that we'll need the latest wand EEPROM values.
   b_received_prefs_wand = false;
-  attenuatorSerialSend(A_REQUEST_PREFERENCES_WAND);
+  packSerialSend(A_REQUEST_PREFERENCES_WAND);
 
   // Used for the settings page from the web server.
   debugln(F("Sending -> Wand Settings HTML"));
@@ -810,7 +913,7 @@ void handleWandSettings(AsyncWebServerRequest *request) {
 void handleSmokeSettings(AsyncWebServerRequest *request) {
   // Tell the pack that we'll need the latest smoke EEPROM values.
   b_received_prefs_smoke = false;
-  attenuatorSerialSend(A_REQUEST_PREFERENCES_SMOKE);
+  packSerialSend(A_REQUEST_PREFERENCES_SMOKE);
 
   // Used for the settings page from the web server.
   debugln(F("Sending -> Smoke Settings HTML"));
@@ -857,6 +960,16 @@ void handleGetStatus(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
+void handleRequestWandOrientation(AsyncWebServerRequest *request) {
+  if(PACK_CONN_STATE != PACK_CONNECTED || !b_wand_connected) {
+    request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Pack or wand is not connected."));
+    return;
+  }
+
+  packSerialSend(A_REQUEST_WAND_ORIENTATION);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Wand orientation requested."));
+}
+
 void handleGetWifi(AsyncWebServerRequest *request) {
   // Return current system status as a stringified JSON object.
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getWifiSettings());
@@ -887,22 +1000,8 @@ void handleGetSSIDs(AsyncWebServerRequest *request) {
 }
 
 void handleGetNetworkStatus(AsyncWebServerRequest *request) {
-  // Return network status and statistics including DNS request count and connected clients.
-  String statusJson;
-  JsonDocument jsonBody;
-  JsonObject statusObj = jsonBody.to<JsonObject>();
-
-  // Populate with current network configuration and statistics.
-  wirelessMgr->getNetworkStatus(statusObj);
-
-  // Add device-specific client connection counts.
-  statusObj["apClients"] = i_ap_client_count;  // WiFi AP clients
-  statusObj["wsClients"] = i_ws_client_count;  // WebSocket clients
-  statusObj["captivePortalRequests"] = captivePortalRequests;  // HTTP captive portal endpoint hits
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, statusJson);
-  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, statusJson);
+  // Return network status and statistics including client connection counts.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getNetworkStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -990,7 +1089,7 @@ void handlePackOn(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Turn Pack On"));
-  attenuatorSerialSend(A_TURN_PACK_ON);
+  packSerialSend(A_TURN_PACK_ON);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1001,7 +1100,19 @@ void handlePackOff(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Turn Pack Off"));
-  attenuatorSerialSend(A_TURN_PACK_OFF);
+  packSerialSend(A_TURN_PACK_OFF);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
+void handleEnablePackWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Requesting Pack WiFi enable"));
+  packSerialSend(A_ENABLE_PACK_WIFI);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
+void handleEnableWandWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Requesting Wand WiFi enable"));
+  packSerialSend(A_ENABLE_WAND_WIFI);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1009,7 +1120,7 @@ void handleAttenuatePack(AsyncWebServerRequest *request) {
   if(i_cyclotron_multiplier > 2) {
     // Only send command to pack if cyclotron is not "normal".
     debugln(F("Web: Cancel Overheat Warning"));
-    attenuatorSerialSend(A_WARNING_CANCELLED);
+    packSerialSend(A_WARNING_CANCELLED);
     request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
   }
   else {
@@ -1025,7 +1136,7 @@ void handleManualVent(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Manual Vent Triggered"));
-  attenuatorSerialSend(A_MANUAL_OVERHEAT);
+  packSerialSend(A_MANUAL_OVERHEAT);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1036,7 +1147,7 @@ void handleCableOn(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Ribbon Cable Attach Triggered"));
-  attenuatorSerialSend(A_ALARM_OFF);
+  packSerialSend(A_ALARM_OFF);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1047,7 +1158,7 @@ void handleCableOff(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Ribbon Cable Detach Triggered"));
-  attenuatorSerialSend(A_ALARM_ON);
+  packSerialSend(A_ALARM_ON);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1062,7 +1173,7 @@ void handleMashLockout(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Manual Button Mash Lockout Triggered"));
-  attenuatorSerialSend(A_SYSTEM_LOCKOUT);
+  packSerialSend(A_SYSTEM_LOCKOUT);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1073,7 +1184,7 @@ void handleCancelLockout(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Web: Button Mash Lockout Cancelled"));
-  attenuatorSerialSend(A_CANCEL_LOCKOUT);
+  packSerialSend(A_CANCEL_LOCKOUT);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1086,12 +1197,12 @@ void handleToggleSmoke(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "on") {
-        attenuatorSerialSend(A_TOGGLE_SMOKE, 2);
+        packSerialSend(A_TOGGLE_SMOKE, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "off") {
-        attenuatorSerialSend(A_TOGGLE_SMOKE, 1);
+        packSerialSend(A_TOGGLE_SMOKE, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1111,12 +1222,12 @@ void handleToggleVibration(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "on") {
-        attenuatorSerialSend(A_TOGGLE_VIBRATION, 2);
+        packSerialSend(A_TOGGLE_VIBRATION, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "off") {
-        attenuatorSerialSend(A_TOGGLE_VIBRATION, 1);
+        packSerialSend(A_TOGGLE_VIBRATION, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1136,12 +1247,12 @@ void handleCyclotronDirection(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "clockwise") {
-        attenuatorSerialSend(A_CYCLOTRON_DIRECTION_TOGGLE, 2);
+        packSerialSend(A_CYCLOTRON_DIRECTION_TOGGLE, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "counterclockwise") {
-        attenuatorSerialSend(A_CYCLOTRON_DIRECTION_TOGGLE, 1);
+        packSerialSend(A_CYCLOTRON_DIRECTION_TOGGLE, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1184,19 +1295,19 @@ void handleThemeChange(AsyncWebServerRequest *request) {
   switch(i_year) {
     case 1984:
       gpstarSystem.setSystemTheme(SYSTEM_1984);
-      attenuatorSerialSend(A_YEAR_1984);
+      packSerialSend(A_YEAR_1984);
     break;
     case 1989:
       gpstarSystem.setSystemTheme(SYSTEM_1989);
-      attenuatorSerialSend(A_YEAR_1989);
+      packSerialSend(A_YEAR_1989);
     break;
     case 2021:
       gpstarSystem.setSystemTheme(SYSTEM_AFTERLIFE);
-      attenuatorSerialSend(A_YEAR_AFTERLIFE);
+      packSerialSend(A_YEAR_AFTERLIFE);
     break;
     case 2024:
       gpstarSystem.setSystemTheme(SYSTEM_FROZEN_EMPIRE);
-      attenuatorSerialSend(A_YEAR_FROZEN_EMPIRE);
+      packSerialSend(A_YEAR_FROZEN_EMPIRE);
     break;
     default:
       debugln(F("Invalid Theme Year"));
@@ -1271,12 +1382,12 @@ void handleToggleMute(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "mute") {
-        attenuatorSerialSend(A_TOGGLE_MUTE, 2);
+        packSerialSend(A_TOGGLE_MUTE, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "unmute") {
-        attenuatorSerialSend(A_TOGGLE_MUTE, 1);
+        packSerialSend(A_TOGGLE_MUTE, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1289,13 +1400,13 @@ void handleToggleMute(AsyncWebServerRequest *request) {
 
 void handleMasterVolumeUp(AsyncWebServerRequest *request) {
   debugln(F("Web: Master Volume Up"));
-  attenuatorSerialSend(A_VOLUME_INCREASE);
+  packSerialSend(A_VOLUME_INCREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleMasterVolumeDown(AsyncWebServerRequest *request) {
   debugln(F("Web: Master Volume Down"));
-  attenuatorSerialSend(A_VOLUME_DECREASE);
+  packSerialSend(A_VOLUME_DECREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1314,7 +1425,7 @@ void handleMasterVolumeSet(AsyncWebServerRequest *request) {
 
         // Validate and constrain to 0-100 range
         if(volume <= 100) {
-          attenuatorSerialSend(A_VOLUME_SET, volume);
+          packSerialSend(A_VOLUME_SET, volume);
           request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
           return;
         }
@@ -1328,49 +1439,49 @@ void handleMasterVolumeSet(AsyncWebServerRequest *request) {
 
 void handleEffectsVolumeUp(AsyncWebServerRequest *request) {
   debugln(F("Web: Effects Volume Up"));
-  attenuatorSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
+  packSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleEffectsVolumeDown(AsyncWebServerRequest *request) {
   debugln(F("Web: Effects Volume Down"));
-  attenuatorSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
+  packSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleMusicVolumeUp(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Volume Up"));
-  attenuatorSerialSend(A_VOLUME_MUSIC_INCREASE);
+  packSerialSend(A_VOLUME_MUSIC_INCREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleMusicVolumeDown(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Volume Down"));
-  attenuatorSerialSend(A_VOLUME_MUSIC_DECREASE);
+  packSerialSend(A_VOLUME_MUSIC_DECREASE);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleMusicStartStop(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Start/Stop"));
-  attenuatorSerialSend(A_MUSIC_START_STOP);
+  packSerialSend(A_MUSIC_START_STOP);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleMusicPauseResume(AsyncWebServerRequest *request) {
   debugln(F("Web: Music Pause/Resume"));
-  attenuatorSerialSend(A_MUSIC_PAUSE_RESUME);
+  packSerialSend(A_MUSIC_PAUSE_RESUME);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleNextMusicTrack(AsyncWebServerRequest *request) {
   debugln(F("Web: Next Music Track"));
-  attenuatorSerialSend(A_MUSIC_NEXT_TRACK);
+  packSerialSend(A_MUSIC_NEXT_TRACK);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handlePrevMusicTrack(AsyncWebServerRequest *request) {
   debugln(F("Web: Prev Music Track"));
-  attenuatorSerialSend(A_MUSIC_PREV_TRACK);
+  packSerialSend(A_MUSIC_PREV_TRACK);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1383,12 +1494,12 @@ void handleLoopMusicTrack(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "one") {
-        attenuatorSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, 2);
+        packSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "all") {
-        attenuatorSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, 1);
+        packSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1408,12 +1519,12 @@ void handleShuffleMusicTracks(AsyncWebServerRequest *request) {
     if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
       String segment = s_path.substring(lastSlash + 1);
       if(segment == "on") {
-        attenuatorSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, 2);
+        packSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, 2);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
       else if(segment == "off") {
-        attenuatorSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, 1);
+        packSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, 1);
         request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
         return;
       }
@@ -1434,9 +1545,8 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
 
   if(c_music_track.toInt() != 0 && c_music_track.toInt() >= i_music_track_min) {
     uint16_t i_music_track = c_music_track.toInt();
-    debug(F("Web: Selected Music Track: "));
-    debugln(i_music_track);
-    attenuatorSerialSend(A_MUSIC_PLAY_TRACK, i_music_track); // Inform the pack of the new track.
+    debugln(String(F("Web: Selected Music Track: ")) + String(i_music_track));
+    packSerialSend(A_MUSIC_PLAY_TRACK, i_music_track); // Inform the pack of the new track.
     request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
   }
   else {
@@ -1447,32 +1557,32 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
 
 void handleSaveAllEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Save All EEPROM"));
-  attenuatorSerialSend(A_SAVE_EEPROM_SETTINGS_PACK);
-  attenuatorSerialSend(A_SAVE_EEPROM_SETTINGS_WAND);
+  packSerialSend(A_SAVE_EEPROM_SETTINGS_PACK);
+  packSerialSend(A_SAVE_EEPROM_SETTINGS_WAND);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleSavePackEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Save Pack EEPROM"));
-  attenuatorSerialSend(A_SAVE_EEPROM_SETTINGS_PACK);
+  packSerialSend(A_SAVE_EEPROM_SETTINGS_PACK);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleResetPackEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Reset Pack EEPROM"));
-  attenuatorSerialSend(A_RESET_EEPROM_SETTINGS_PACK);
+  packSerialSend(A_RESET_EEPROM_SETTINGS_PACK);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleSaveWandEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Save Wand EEPROM"));
-  attenuatorSerialSend(A_SAVE_EEPROM_SETTINGS_WAND);
+  packSerialSend(A_SAVE_EEPROM_SETTINGS_WAND);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
 void handleResetWandEEPROM(AsyncWebServerRequest *request) {
   debugln(F("Web: Reset Wand EEPROM"));
-  attenuatorSerialSend(A_RESET_EEPROM_SETTINGS_WAND);
+  packSerialSend(A_RESET_EEPROM_SETTINGS_WAND);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1495,12 +1605,12 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
     bool b_ssid_changed = false;
 
+    // Create Preferences object to handle non-volatile storage (NVS).
+    Preferences preferences;
+
     // Update the private network name ONLY if the new value differs from the current SSID.
     if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
       if(newSSID.length() >= 8 && newSSID.length() <= 32) {
-        // Create Preferences object to handle non-volatile storage (NVS).
-        Preferences preferences;
-
         // Accesses namespace in read/write mode.
         if(preferences.begin("credentials", false)) {
           #if defined(DEBUG_SEND_TO_CONSOLE)
@@ -1516,6 +1626,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       else {
         // Immediately return an error if the network name was invalid.
         request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
+        return;
       }
     }
 
@@ -1566,6 +1677,21 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       // Enable/disable bargraph display.
       b_enable_bargraph = jsonBody["bargraph"].as<bool>();
     }
+    if(jsonBody["numBargraphSegments"].is<uint8_t>()) {
+      // Set number of bargraph segments (28 or 30).
+      uint8_t newSegments = jsonBody["numBargraphSegments"].as<uint8_t>();
+      BARGRAPH_TYPE = (newSegments == 30) ? SEGMENTS_30 : SEGMENTS_28;
+      i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
+      i_bargraph_steps = i_bargraph_elements / 2;
+    }
+    if(jsonBody["bargraphInverted"].is<bool>()) {
+      // Set bargraph inversion.
+      b_bargraph_inverted = jsonBody["bargraphInverted"].as<bool>();
+    }
+
+    if(jsonBody["vuColorTheme"].is<uint8_t>()) {
+      vuMeter->setColorTheme(jsonBody["vuColorTheme"].as<uint8_t>());
+    }
 
     if(jsonBody["deviceLEDs"].is<bool>()) {
       // Enable/disable device LEDs display.
@@ -1585,13 +1711,11 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     if(jsonBody["radLensIdle"].is<unsigned char>()) {
       switch(jsonBody["radLensIdle"].as<unsigned char>()) {
         case 0:
+        default:
           RAD_LENS_IDLE = AMBER_PULSE;
         break;
         case 1:
           RAD_LENS_IDLE = ORANGE_FADE;
-        break;
-        case 2:
-          RAD_LENS_IDLE = RED_FADE;
         break;
       }
     }
@@ -1637,9 +1761,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     String songList = jsonBody["songList"].as<String>();
     bool b_list_err = false;
 
-    // Create Preferences object to handle non-volatile storage (NVS).
-    Preferences preferences;
-
     // Accesses namespace in read/write mode.
     if(preferences.begin("device", false)) {
       preferences.putBool("invert_dial", encoder.isRotationInverted());
@@ -1650,6 +1771,9 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       preferences.putBool("use_buzzer", b_enable_buzzer);
       preferences.putBool("use_vibration", b_enable_vibration);
       preferences.putBool("use_bargraph", b_enable_bargraph);
+      preferences.putUChar("bargraph_segments", i_bargraph_elements);
+      preferences.putBool("bargraph_inverted", b_bargraph_inverted);
+      preferences.putUChar("vu_color_theme", vuMeter->getColorTheme());
       preferences.putBool("use_leds", b_enable_device_leds);
       preferences.putBool("use_overheat", b_overheat_feedback);
       preferences.putBool("fire_feedback", b_firing_feedback);
@@ -1685,8 +1809,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
     } else if(b_ssid_changed) {
       request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required. Please use the new network name to connect to your device."));
-    }
-    else {
+    } else {
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated."));
     }
   }
@@ -1716,6 +1839,9 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       packConfig.packVibration = (VIBRATION_MODES)jsonBody["packVibration"].as<uint8_t>();
       packConfig.fadeoutIdleDelay = jsonBody["fadeoutIdleDelay"].as<uint8_t>();
       packConfig.defaultPackVolume = jsonBody["defaultPackVolume"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        packConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - Effect toggles
       packConfig.ribbonCableAlarm = extractBoolFromJson(jsonBody, "ribbonCableAlarm", packConfig.ribbonCableAlarm);
@@ -1744,6 +1870,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       }
 
       // GPStar II WiFi Toggles
+      packConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", packConfig.enableWiFiDefault);
       packConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", packConfig.isWiFiEnabled);
       packConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", packConfig.resetWifiPassword);
 
@@ -1776,6 +1903,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
 
       // Boolean fields - Inner Cyclotron toggles
       packConfig.ledCycCakeGRB = extractBoolFromJson(jsonBody, "ledCycCakeGRB", packConfig.ledCycCakeGRB);
+      packConfig.ledCycCakeInvert = extractBoolFromJson(jsonBody, "ledCycCakeInvert", packConfig.ledCycCakeInvert);
       packConfig.ledCycCavInvert = extractBoolFromJson(jsonBody, "ledCycCavInvert", packConfig.ledCycCavInvert);
 
       // Numeric fields - Power Cell options
@@ -1792,7 +1920,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
         request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Pack has lost sync, please try saving settings again."));
       }
       else {
-        attenuatorSerialSendData(A_SAVE_PREFERENCES_PACK); // Tell the pack to save the new settings.
+        packSerialSend(A_SAVE_PREFERENCES_PACK); // Tell the pack to save the new settings.
         request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, please test before saving to EEPROM."));
       }
     }
@@ -1811,8 +1939,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
   JsonDocument jsonBody;
   if(json.is<JsonObject>()) {
     jsonBody = json.as<JsonObject>();
-  }
-  else {
+  } else {
     debugln(F("Body was not a JSON object"));
     request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Body was not a JSON object.")); // 500 Server Error
     return;
@@ -1824,10 +1951,15 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - LED toggles
       wandConfig.rgbVentEnabled = extractBoolFromJson(jsonBody, "rgbVentEnabled", wandConfig.rgbVentEnabled);
       wandConfig.rgbVentColours = extractBoolFromJson(jsonBody, "rgbVentColours", wandConfig.rgbVentColours);
+      wandConfig.rgbClippardEnable = extractBoolFromJson(jsonBody, "rgbClippardEnable", wandConfig.rgbClippardEnable);
+      wandConfig.rgbTopHatEnable = extractBoolFromJson(jsonBody, "rgbTopHatEnable", wandConfig.rgbTopHatEnable);
       wandConfig.autoVentLight = extractBoolFromJson(jsonBody, "autoVentLight", wandConfig.autoVentLight);
 
       // Stream mode toggles - Update in the config object for the moment, and save back to the device's state object later.
@@ -1869,6 +2001,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.bargraphOverheatBlink = extractBoolFromJson(jsonBody, "bargraphOverheatBlink", wandConfig.bargraphOverheatBlink);
 
       // GPStar II WiFi Toggles
+      wandConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", wandConfig.enableWiFiDefault);
       wandConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", wandConfig.isWiFiEnabled);
       wandConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", wandConfig.resetWifiPassword);
 
@@ -1876,7 +2009,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
         request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Pack has lost sync, please try saving settings again."));
       }
       else {
-        attenuatorSerialSendData(A_SAVE_PREFERENCES_WAND); // Tell the wand (via pack) to save the new settings.
+        packSerialSend(A_SAVE_PREFERENCES_WAND); // Tell the wand (via pack) to save the new settings.
         request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, please test before saving to EEPROM."));
       }
     }
@@ -1937,7 +2070,7 @@ AsyncCallbackJsonWebHandler *handleSaveSmokeConfig = new AsyncCallbackJsonWebHan
         request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Pack has lost sync, please try saving settings again."));
       }
       else {
-        attenuatorSerialSendData(A_SAVE_PREFERENCES_SMOKE); // Tell the pack and wand to save the new settings.
+        packSerialSend(A_SAVE_PREFERENCES_SMOKE); // Tell the pack and wand to save the new settings.
         request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, please test before saving to EEPROM."));
       }
     }
@@ -2017,14 +2150,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

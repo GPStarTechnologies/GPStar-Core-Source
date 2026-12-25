@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Wand Settings</h1>
     <div class="block left">
       <p>
@@ -22,34 +22,28 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>
-          &nbsp;&nbsp;&nbsp;Current System Mode:
-          <span id="systemMode">...</span>
-        </b>
+        <b>&nbsp;&nbsp;&nbsp;Current System Mode:</b>
+        <span id="systemMode">...</span>
       </div>
       <div class="setting">
-        <b>
-          &nbsp;Current System Theme:
-          <span id="systemTheme">...</span>
-        </b>
+        <b>&nbsp;Current System Theme:</b>
+        <span id="systemTheme">...</span>
       </div>
       <div class="setting">
-        <b>
-          &nbsp;&nbsp;&nbsp;Current Stream Mode:
-          <span id="currentStreamMode">...</span>
-        </b>
+        <b>&nbsp;&nbsp;&nbsp;Current Stream Mode:</b>
+        <span id="currentStreamMode">...</span>
       </div>
-      <div class="setting">
-        <b>&nbsp;Stream/Firing Mode:</b>
-        <select id="defaultFiringMode" name="defaultFiringMode" style="width: 170px" onchange="updateStreamModeToggles()">
+      <div class="setting select-row">
+        <label for="defaultFiringMode">Stream/Firing Mode:</label>
+        <select id="defaultFiringMode" name="defaultFiringMode" onchange="updateStreamModeToggles()">
           <option value="0">Video Game</option>
           <option value="1">CTS</option>
           <option value="3">CTS Mix</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Wand Year Theme:</b>
-        <select id="defaultYearModeWand" name="defaultYearModeWand" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultYearModeWand">Wand Year Theme:</label>
+        <select id="defaultYearModeWand" name="defaultYearModeWand">
           <option value="1">Via System</option>
           <option value="2">1984</option>
           <option value="3">1989</option>
@@ -57,25 +51,25 @@
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Default CTS Mode:</b>
-        <select id="defaultYearModeCTS" name="defaultYearModeCTS" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultYearModeCTS">Default CTS Mode:</label>
+        <select id="defaultYearModeCTS" name="defaultYearModeCTS">
           <option value="1">Via System</option>
           <option value="2">1984</option>
           <option value="4">Afterlife</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;Use Wand Vibration:</b>
-        <select id="wandVibration" name="wandVibration" style="width: 170px">
+      <div class="setting select-row">
+        <label for="wandVibration">Use Wand Vibration:</label>
+        <select id="wandVibration" name="wandVibration">
           <option value="4">Via Toggle</option>
           <option value="3">Never</option>
           <option value="2">When Firing</option>
           <option value="1">Always</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Barrel Safety Switch:</b>
+      <div class="setting select-row">
+        <label for="barrelSwitchPolarity">Barrel Safety Switch:</label>
         <select id="barrelSwitchPolarity" name="barrelSwitchPolarity">
           <option value="1">Default</option>
           <option value="2">Inverted</option>
@@ -90,6 +84,24 @@
             <span class="switch"></span>
           </span>
           <span class="label">Vent Light Stream Colours:</span>
+        </label>
+      </div>
+      <div class="setting">
+        <label class="toggle-switchy" data-label="left">
+          <input id="rgbClippardEnable" name="rgbClippardEnable" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">RGB Clippard Light:</span>
+        </label>
+      </div>
+      <div class="setting">
+        <label class="toggle-switchy" data-label="left">
+          <input id="rgbTopHatEnable" name="rgbTopHatEnable" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">RGB Top Hat Light:</span>
         </label>
       </div>
       <div class="setting">
@@ -136,9 +148,9 @@
         <b>Note:</b>
         Stream Modes are only available when using "Super Hero" system mode and "Video Game" firing mode.
       </small>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Default Stream:</b>
-        <select id="defaultStreamMode" name="defaultStreamMode" style="width: 170px">
+      <div class="setting select-row">
+        <label for="defaultStreamMode">Default Stream:</label>
+        <select id="defaultStreamMode" name="defaultStreamMode">
           <option value="0">Proton Stream</option>
           <option value="1">Dark Matter Gen.</option>
           <option value="2">Plasm System</option>
@@ -267,28 +279,36 @@
           <span class="label">GPStar Audio Status LED:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="vuColorTheme">VU Color Theme:</label>
+        <select id="vuColorTheme" name="vuColorTheme">
+          <option value="0">Default</option>
+          <option value="1">Flames</option>
+          <option value="2">Frost</option>
+        </select>
+      </div>
     </div>
 
     <h1>Bargraph Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Num Segments:</b>
-        <select id="numBargraphSegments" name="numBargraphSegments" style="width: 180px">
+      <div class="setting select-row">
+        <label for="numBargraphSegments">Num Segments:</label>
+        <select id="numBargraphSegments" name="numBargraphSegments">
           <option value="28">28 Segments</option>
           <option value="30">30 Segments</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Idle Animation:</b>
-        <select id="bargraphIdleAnimation" name="bargraphIdleAnimation" style="width: 180px">
+      <div class="setting select-row">
+        <label for="bargraphIdleAnimation">Idle Animation:</label>
+        <select id="bargraphIdleAnimation" name="bargraphIdleAnimation">
           <option value="1">Default</option>
           <option value="2">Super Hero</option>
           <option value="3">Mode Original</option>
         </select>
       </div>
-      <div class="setting">
-        <b>Firing Animation:</b>
-        <select id="bargraphFireAnimation" name="bargraphFireAnimation" style="width: 180px">
+      <div class="setting select-row">
+        <label for="bargraphFireAnimation">Firing Animation:</label>
+        <select id="bargraphFireAnimation" name="bargraphFireAnimation">
           <option value="1">Default</option>
           <option value="2">Super Hero</option>
           <option value="3">Mode Original</option>
@@ -316,8 +336,8 @@
 
     <h1>Barrel LEDs</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledWandCount">LED Count:</label>
         <select id="ledWandCount" name="ledWandCount">
           <option value="1">Hasbro Barrel (5)</option>
           <option value="2">Frutto Barrel (49)</option>
@@ -367,6 +387,15 @@
           WiFi is automatically enabled on the GPStar II Neutrona Wand except when a Proton Pack is attached. It is advised to keep WiFi disabled to save power, unless needed to
           perform firmware updates or sensor calibration.
         </p>
+        <div class="setting">
+          <label class="toggle-switchy" data-text="yesno" data-label="left">
+            <input id="enableWiFiDefault" name="enableWiFiDefault" type="checkbox" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+            <span class="label">Enable WiFi by Default:</span>
+          </label>
+        </div>
         <div class="setting">
           <label class="toggle-switchy" data-text="yesno" data-label="left">
             <input id="isWiFiEnabled" name="isWiFiEnabled" type="checkbox" />
@@ -447,12 +476,15 @@
         setToggle("wandSoundsToPack", settings.wandSoundsToPack);
         setToggle("quickVenting", settings.quickVenting);
         setToggle("rgbVentColours", settings.rgbVentColours);
+        setToggle("rgbClippardEnable", settings.rgbClippardEnable);
+        setToggle("rgbTopHatEnable", settings.rgbTopHatEnable);
         setToggle("autoVentLight", settings.autoVentLight);
         setToggle("wandBeepLoop", settings.wandBeepLoop);
         setToggle("wandBootError", settings.wandBootError);
         setToggle("extraProtonSounds", settings.extraProtonSounds);
         setToggle("audioVolumeBoosted", settings.audioVolumeBoosted);
         setToggle("gpstarAudioLed", settings.gpstarAudioLed);
+        setValue("vuColorTheme", settings.vuColorTheme || 0);
         setValue("defaultYearModeWand", settings.defaultYearModeWand ?? 1);
         setValue("defaultYearModeCTS", settings.defaultYearModeCTS ?? 1);
         setValue("defaultWandVolume", settings.defaultWandVolume || 100);
@@ -462,6 +494,7 @@
         setToggle("bargraphOverheatBlink", settings.bargraphOverheatBlink);
         setValue("bargraphIdleAnimation", settings.bargraphIdleAnimation ?? 1);
         setValue("bargraphFireAnimation", settings.bargraphFireAnimation ?? 1);
+        setToggle("enableWiFiDefault", settings.enableWiFiDefault);
         setToggle("isWiFiEnabled", settings.isWiFiEnabled);
         setToggle("resetWifiPassword", settings.resetWifiPassword);
 
@@ -542,25 +575,29 @@
                 // Enable all WiFi controls.
                 showEl("gpstar2");
                 setToggle("isWiFiEnabled", settings.isWiFiEnabled);
+                enableEl("enableWiFiDefault");
                 enableEl("isWiFiEnabled");
                 enableEl("resetWifiPassword");
               } else {
                 // Hide any GPStar II options when not available.
                 hideEl("gpstar2");
+                disableEl("enableWiFiDefault");
+                disableEl("isWiFiEnabled");
                 disableEl("resetWifiPassword");
               }
 
               if (!settings.gpstarAudio) {
-                // Hide the GPStar Audio LED Status toggle if wand is not using GPStar Audio.
+                // Hide the GPStar Audio toggles if wand is not using GPStar Audio.
                 hideEl("gpstarAudioLedToggle");
                 disableEl("gpstarAudioLed");
+                disableEl("vuColorTheme");
               }
 
               // Valid settings were received and both the pack and wand are off, so allow updating settings.
               enableEl("btnSave");
 
               /**
-               * Note: Colour (hue) value range for FastLED uses the following scale, though CSS uses 0-360 for HSL colour.
+               * Note: Colour (hue) value range uses the following scale, though CSS uses 0-360 for HSL colour.
                *  0 = Red
                *  32 = Orange
                *  64 = Yellow
@@ -606,12 +643,15 @@
           wandSoundsToPack: getToggle("wandSoundsToPack"),
           quickVenting: getToggle("quickVenting"),
           rgbVentColours: getToggle("rgbVentColours"),
+          rgbClippardEnable: getToggle("rgbClippardEnable"),
+          rgbTopHatEnable: getToggle("rgbTopHatEnable"),
           autoVentLight: getToggle("autoVentLight"),
           wandBeepLoop: getToggle("wandBeepLoop"),
           wandBootError: getToggle("wandBootError"),
           extraProtonSounds: getToggle("extraProtonSounds"),
           audioVolumeBoosted: getToggle("audioVolumeBoosted"),
           gpstarAudioLed: getToggle("gpstarAudioLed"),
+          vuColorTheme: getInt("vuColorTheme") || 0,
           defaultYearModeWand: getInt("defaultYearModeWand") ?? 1,
           defaultYearModeCTS: getInt("defaultYearModeCTS") ?? 1,
           defaultWandVolume: getInt("defaultWandVolume") || 100,
@@ -620,6 +660,7 @@
           bargraphOverheatBlink: getToggle("bargraphOverheatBlink"),
           bargraphIdleAnimation: getInt("bargraphIdleAnimation") ?? 1,
           bargraphFireAnimation: getInt("bargraphFireAnimation") ?? 1,
+          enableWiFiDefault: getToggle("enableWiFiDefault"),
           isWiFiEnabled: getToggle("isWiFiEnabled"),
           resetWifiPassword: getToggle("resetWifiPassword"),
         };

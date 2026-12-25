@@ -20,6 +20,31 @@ protected:
     }
 };
 
+TEST_F(DeviceStateOriginalFixture, DecodesAndClearsWandControls) {
+    WandControlState controls{};
+
+    // 25 combines Activate (1), Intensify (8), and Barrel Wing (16).
+    deserializeWandControlState(25, controls);
+
+    // Only the three corresponding fields should be true.
+    EXPECT_TRUE(controls.activateUp);
+    EXPECT_FALSE(controls.lowerToggleUp);
+    EXPECT_FALSE(controls.upperToggleUp);
+    EXPECT_TRUE(controls.intensifyPressed);
+    EXPECT_TRUE(controls.barrelWingPressed);
+    EXPECT_EQ(serializeWandControlState(controls), 25);
+
+    // A subsequent zero must clear all fields, including previously set ones.
+    deserializeWandControlState(0, controls);
+
+    EXPECT_FALSE(controls.activateUp);
+    EXPECT_FALSE(controls.lowerToggleUp);
+    EXPECT_FALSE(controls.upperToggleUp);
+    EXPECT_FALSE(controls.intensifyPressed);
+    EXPECT_FALSE(controls.barrelWingPressed);
+    EXPECT_EQ(serializeWandControlState(controls), 0);
+}
+
 TEST_F(DeviceStateOriginalFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }
@@ -146,18 +171,21 @@ TEST_F(DeviceStateOriginalFixture, ImportFromWandSyncData) {
     syncData.systemMode = MODE_ORIGINAL;
     syncData.systemTheme = SYSTEM_1989;
     syncData.streamMode = PROTON;
-    syncData.ionArmSwitch = false;
+    syncData.ionArmSwitch = true;
     syncData.powerLevel = LEVEL_2;
     syncData.vibrationToggle = true;
 
     // Import into DeviceState
     state.importData(syncData);
 
+    // Wand handles setting ion arm with a dedicated function; simulate this here
+    state.setIonArmSwitch(syncData.ionArmSwitch ? RED_SWITCH_ON : RED_SWITCH_OFF);
+
     // Verify imported values
     EXPECT_EQ(state.getSystemMode(), MODE_ORIGINAL);
     EXPECT_EQ(state.getSystemTheme(), SYSTEM_1989);
     EXPECT_EQ(state.getStreamMode(), PROTON);
-    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_OFF); // Should convert false to RED_SWITCH_OFF
+    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_ON); // Should convert true to RED_SWITCH_ON
     EXPECT_EQ(state.getPowerLevel(), LEVEL_2);
     EXPECT_EQ(state.getVibrationMode(), VIBRATION_NEVER); // Expect the default for the state
 }

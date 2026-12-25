@@ -6,6 +6,8 @@ All web-enabled devices expose behavior which can be managed via RESTful API end
 
 As of the v6.1.1 release, all devices will now directly self-report their available API's in a standard format called [OpenAPI](https://swagger.io/specification/) which is widely understood by many services across the internet, meaning the data can be integrated easily with a large variety of services and tools, if desired. The specification for the APIs is produced using the OpenAPI 3.x specification and can be obtained directly via `GET /openapi.json`
 
+The pack, Wand, and Attenuator include a shared `/status` response schema. Fields unavailable on a device are `null`; the Attenuator returns `null` for the whole response while disconnected from the pack.
+
 A new HTML page has also been added to every device which can display the API's, along with a description of their purpose, and a means to directly run the API from your web browser. To access this special page you will need to navigate to this location for your device: `GET /swaggerui`
 
 **Note:** This page uses a CDN to download the necessary SwaggerUI stylesheets and JavaScript libraries from the internet, meaning it may be necessary to switch between the private WiFi of the device and a network interface that allows access to the internet at least to download the contents. Ideally this is best done using a computer which may have both a wired and WiFi interface, so that you can connect wirelessly to your device while handling internet downloads via the wired interface.
@@ -19,6 +21,11 @@ By convention, all of the API endpoints work on a "pull" basis--you only get dat
 Our built-in web server allows us to offer a special URI endpoint `/ws` to support [WebSockets](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API). This is much more efficient as it 1) only sends data as the system changes states, and 2) is meant to report only the information necessary for interactions. Basically, instead of calling `/status` repeatedly and hoping you pick up a recent change (for example, due to user input like firing the wand) we can notify all connected clients in real-time when updates occur.
 
 All devices support the WebSocket output, which primarily reports the current device status and is updated after specific system actions occur. Note that while this data will always be in the form of a JSON object, some events may send a plain string, so always check the contents of the text data carefully before usage to ensure you are working with the expected data format. The main benefit of using WebSockets is that this data stream is bi-directional! So while a device can immediately notify clients when something happens, clients could potentially communicate over the same socket they're already connected to. Currently this is limited to only keeping a heartbeat from clients to know they're still attached, but could be expanded in the future.
+
+Pack and Attenuator status JSON includes five Boolean wand controls:
+`wandActivate`, `wandLowerToggle`, and `wandUpperToggle` are true when the
+corresponding toggle is up; `wandIntensify` and `wandBarrelWing`
+are true while the corresponding button is pressed.
 
 ### Server-Sent Events
 

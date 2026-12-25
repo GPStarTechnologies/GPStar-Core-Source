@@ -9,28 +9,27 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Pack Settings</h1>
     <div class="block left">
       <p>
         Change system configuration options using the available toggles and selectors. Options may only be changed when the pack and wand are not powered and running. Use the
         "Update Settings" button to save values to your equipment.
       </p>
-      <br />
     </div>
 
     <h1>General Options</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Operation Mode:</b>
-        <select id="defaultSystemModePack" name="defaultSystemModePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="defaultSystemModePack">Operation Mode:</label>
+        <select id="defaultSystemModePack" name="defaultSystemModePack">
           <option value="1">Super Hero</option>
           <option value="2">Mode Original</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;Default Theme:</b>
-        <select id="defaultYearThemePack" name="defaultYearThemePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="defaultYearThemePack">Default Theme:</label>
+        <select id="defaultYearThemePack" name="defaultYearThemePack">
           <option value="1">System Toggle</option>
           <option value="2">1984</option>
           <option value="3">1989</option>
@@ -38,17 +37,17 @@
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;Current Theme:</b>
-        <select id="currentYearThemePack" name="currentYearThemePack" style="width: 180px">
+      <div class="setting select-row">
+        <label for="currentYearThemePack">Current Theme:</label>
+        <select id="currentYearThemePack" name="currentYearThemePack">
           <option value="2">1984</option>
           <option value="3">1989</option>
           <option selected value="4">Afterlife</option>
           <option value="5">Frozen Empire</option>
         </select>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;&nbsp;Use Vibration:</b>
+      <div class="setting select-row">
+        <label for="packVibration">Use Vibration:</label>
         <select id="packVibration" name="packVibration">
           <option value="1">Always</option>
           <option value="2">When Firing</option>
@@ -163,13 +162,21 @@
           <span class="label">GPStar Audio Status LED:</span>
         </label>
       </div>
+      <div class="setting select-row">
+        <label for="vuColorTheme">VU Color Theme:</label>
+        <select id="vuColorTheme" name="vuColorTheme">
+          <option value="0">Default</option>
+          <option value="1">Flames</option>
+          <option value="2">Frost</option>
+        </select>
+      </div>
     </div>
 
     <h1>Cyclotron Lid</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
-        <select id="ledCycLidCount" name="ledCycLidCount" style="width: 200px">
+      <div class="setting select-row">
+        <label for="ledCycLidCount">LED Count:</label>
+        <select id="ledCycLidCount" name="ledCycLidCount">
           <option value="12">12 - Stock</option>
           <option value="20">20 - Frutto (4x5)</option>
           <option selected value="36">36 - GPStar (4x9)</option>
@@ -223,8 +230,8 @@
           <span class="label">Spin Direction:</span>
         </label>
       </div>
-      <div class="setting">
-        <b>&nbsp;&nbsp;&nbsp;Center LEDs:</b>
+      <div class="setting select-row">
+        <label for="ledCycLidCenter">Center LEDs:</label>
         <select id="ledCycLidCenter" name="ledCycLidCenter">
           <option value="1">1 LED</option>
           <option value="0">3 LED</option>
@@ -270,9 +277,9 @@
 
     <h1>Inner Cyclotron</h1>
     <div class="block left">
-      <div class="setting">
-        <b>Inner Panel RGB LEDs:</b>
-        <select id="ledCycInnerPanel" name="ledCycInnerPanel" style="width: 180px">
+      <div class="setting select-row">
+        <label for="ledCycInnerPanel">Inner Panel RGB LEDs:</label>
+        <select id="ledCycInnerPanel" name="ledCycInnerPanel">
           <option value="1">Disabled</option>
           <option value="2">Static Colours</option>
           <option selected value="3">Dynamic Colours</option>
@@ -284,10 +291,10 @@
         <input type="range" id="ledCycPanLum" name="ledCycPanLum" min="20" max="100" value="100" step="5" oninput="panLumOut.value = ledCycPanLum.value" />
         <output class="labelSlider" id="panLumOut" for="ledCycPanLum"></output>
       </div>
-      <div class="setting">
-        <b>Ring LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledCycCakeCount">Ring LED Count:</label>
         <select id="ledCycCakeCount" name="ledCycCakeCount">
-          <option selected value="36">36 (GPStar)</option>
+          <option selected value="36">36</option>
           <option value="35">35</option>
           <option value="26">26</option>
           <option value="24">24</option>
@@ -301,7 +308,16 @@
           <span class="toggle">
             <span class="switch"></span>
           </span>
-          <span class="label">Swap Red/Green LEDs (GRB):</span>
+          <span class="label">Swap Ring Red/Green LEDs:</span>
+        </label>
+      </div>
+      <div class="setting">
+        <label class="toggle-switchy" data-text="yesno" data-label="left">
+          <input id="ledCycCakeInvert" name="ledCycCakeInvert" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">Invert Ring Animation:</span>
         </label>
       </div>
       <div class="setting">
@@ -345,11 +361,11 @@
       <div class="setting">
         <b>Cyclotron Cavity Lights:</b>
         <br />
-        <input type="range" id="ledCycCavCount" name="ledCycCavCount" min="0" max="20" value="0" step="2" oninput="ledCycCavCountOut.value = ledCycCavCount.value" />
+        <input type="range" id="ledCycCavCount" name="ledCycCavCount" min="0" max="20" value="0" step="1" oninput="ledCycCavCountOut.value = ledCycCavCount.value" />
         <output class="labelSlider" id="ledCycCavCountOut" for="ledCycCavCount"></output>
       </div>
-      <div class="setting">
-        <b>Cavity LED Type:</b>
+      <div class="setting select-row">
+        <label for="ledCycCavType">Cavity LED Type:</label>
         <select id="ledCycCavType" name="ledCycCavType">
           <option value="1">RGB</option>
           <option value="2">GRB</option>
@@ -369,8 +385,8 @@
 
     <h1>Power Cell</h1>
     <div class="block left">
-      <div class="setting">
-        <b>LED Count:</b>
+      <div class="setting select-row">
+        <label for="ledPowercellCount">LED Count:</label>
         <select id="ledPowercellCount" name="ledPowercellCount">
           <option value="13">13 - Stock</option>
           <option selected value="15">15 - GPStar</option>
@@ -437,6 +453,15 @@
     <div id="gpstar2">
       <h1>GPStar II Options</h1>
       <div class="block left">
+        <div class="setting">
+          <label class="toggle-switchy" data-text="yesno" data-label="left">
+            <input id="enableWiFiDefault" name="enableWiFiDefault" type="checkbox" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+            <span class="label">Enable WiFi by Default:</span>
+          </label>
+        </div>
         <div class="setting">
           <label class="toggle-switchy" data-text="yesno" data-label="left">
             <input id="resetWifiPassword" name="resetWifiPassword" type="checkbox" />
@@ -522,6 +547,7 @@
         setToggle("demoLightMode", settings.demoLightMode);
         setToggle("audioVolumeBoosted", settings.audioVolumeBoosted);
         setToggle("gpstarAudioLed", settings.gpstarAudioLed);
+        setValue("vuColorTheme", settings.vuColorTheme || 0);
 
         setValue("ledCycLidCount", settings.ledCycLidCount || 36);
         setValue("ledCycLidHue", convertRange(settings.ledCycLidHue || 254, [1, 254], [0, 360]));
@@ -544,6 +570,7 @@
         setValue("ledCycPanLum", settings.ledCycPanLum || 100);
         setHtml("panLumOut", getValue("ledCycPanLum"));
         setToggle("ledCycCakeGRB", settings.ledCycCakeGRB);
+        setToggle("ledCycCakeInvert", settings.ledCycCakeInvert);
         setValue("ledCycCavCount", settings.ledCycCavCount ?? 0);
         setHtml("ledCycCavCountOut", getValue("ledCycCavCount"));
         setValue("ledCycCavType", settings.ledCycCavType ?? 3);
@@ -557,6 +584,7 @@
         setHtml("pcLumOut", getValue("ledPowercellLum"));
         setToggle("ledVGPowercell", settings.ledVGPowercell);
 
+        setToggle("enableWiFiDefault", settings.enableWiFiDefault);
         setToggle("isWiFiEnabled", settings.isWiFiEnabled);
         setToggle("resetWifiPassword", settings.resetWifiPassword);
 
@@ -598,16 +626,17 @@
               }
 
               if (!settings.gpstarAudio) {
-                // Hide the GPStar Audio LED Status toggle if pack is not using GPStar Audio.
+                // Hide the GPStar Audio toggles if pack is not using GPStar Audio.
                 hideEl("gpstarAudioLedToggle");
                 disableEl("gpstarAudioLed");
+                disableEl("vuColorTheme");
               }
 
               // Valid settings were received and both the pack and wand are off, so allow updating settings.
               enableEl("btnSave");
 
               /**
-               * Note: Colour (hue) value range for FastLED uses the following scale, though CSS uses 0-360 for HSL colour.
+               * Note: Colour (hue) value range uses the following scale, though CSS uses 0-360 for HSL colour.
                *  0 = Red
                *  32 = Orange
                *  64 = Yellow
@@ -651,6 +680,7 @@
           demoLightMode: getToggle("demoLightMode"),
           audioVolumeBoosted: getToggle("audioVolumeBoosted"),
           gpstarAudioLed: getToggle("gpstarAudioLed"),
+          vuColorTheme: getInt("vuColorTheme") || 0,
 
           ledCycLidCount: getInt("ledCycLidCount") || 12,
           ledCycLidHue: convertRange(getInt("ledCycLidHue"), [0, 360], [1, 254]) || 254,
@@ -670,6 +700,7 @@
           ledCycInnerPanel: getInt("ledCycInnerPanel") || 3,
           ledCycPanLum: getInt("ledCycPanLum") || 100,
           ledCycCakeGRB: getToggle("ledCycCakeGRB"),
+          ledCycCakeInvert: getToggle("ledCycCakeInvert"),
           ledCycCavCount: getInt("ledCycCavCount") ?? 0,
           ledCycCavType: getInt("ledCycCavType") ?? 3,
           ledCycCavInvert: getToggle("ledCycCavInvert"),
@@ -681,6 +712,7 @@
           ledPowercellLum: getInt("ledPowercellLum") || 100,
           ledVGPowercell: getToggle("ledVGPowercell"),
 
+          enableWiFiDefault: getToggle("enableWiFiDefault"),
           isWiFiEnabled: true,
           resetWifiPassword: getToggle("resetWifiPassword"),
         };

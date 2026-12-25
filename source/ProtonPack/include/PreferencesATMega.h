@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -68,15 +68,18 @@ struct objLEDEEPROM {
   uint8_t cyclotron_brightness;
   uint8_t inner_cyclotron_brightness;
   uint8_t inner_panel_brightness;
+  uint8_t inner_cyclotron_inverted;
   uint8_t cyclotron_cavity_count;
   uint8_t cyclotron_cavity_type;
   uint8_t cyclotron_cavity_inverted;
   uint8_t inner_cyclotron_led_panel;
   uint8_t powercell_inverted;
   uint8_t cyclotron_single_center_led;
+  uint8_t center_led_fade; // Used for the 1984/1989 themes.
   uint8_t vg_powercell;
   uint8_t vg_cyclotron;
   uint8_t gpstar_audio_led;
+  uint8_t vu_color_theme;
 };
 
 /*
@@ -85,7 +88,6 @@ struct objLEDEEPROM {
 struct objConfigEEPROM {
   uint8_t brass_startup_loop;
   uint8_t cyclotron_direction;
-  uint8_t center_led_fade; // Used for the 1984/1989 themes.
   uint8_t simulate_ring; // Used for the Afterlife/Frozen Empire themes.
   uint8_t smoke_setting;
   uint8_t overheat_strobe;
@@ -224,6 +226,10 @@ void readEEPROM() {
       }
     }
 
+    if(obj_led_eeprom.inner_cyclotron_inverted > 0 && obj_led_eeprom.inner_cyclotron_inverted < 3) {
+      b_inner_cyclotron_inverted = (obj_led_eeprom.inner_cyclotron_inverted > 1);
+    }
+
     if(obj_led_eeprom.cyclotron_cavity_inverted > 0 && obj_led_eeprom.cyclotron_cavity_inverted < 3) {
       b_inner_cavity_inverted = (obj_led_eeprom.cyclotron_cavity_inverted > 1);
     }
@@ -234,6 +240,11 @@ void readEEPROM() {
 
     if(obj_led_eeprom.cyclotron_single_center_led > 0 && obj_led_eeprom.cyclotron_single_center_led < 3) {
       b_cyclotron_single_led = (obj_led_eeprom.cyclotron_single_center_led > 1);
+    }
+
+    if(obj_led_eeprom.center_led_fade > 0 && obj_led_eeprom.center_led_fade < 3) {
+      b_fade_cyclotron_led = (obj_led_eeprom.center_led_fade > 1);
+      i_1984_delay = b_fade_cyclotron_led ? CYCLOTRON_DELAY_TVG : CYCLOTRON_DELAY_1984;
     }
 
     if(obj_led_eeprom.vg_powercell > 0 && obj_led_eeprom.vg_powercell < 3) {
@@ -313,6 +324,8 @@ void readEEPROM() {
       setAudioLED(b_gpstar_audio_led_enabled);
     }
 
+    setVUColorTheme(obj_led_eeprom.vu_color_theme);
+
     // Update the LED counts for the Proton Pack.
     resetCyclotronLEDs();
     resetInnerCyclotronLEDs();
@@ -330,11 +343,6 @@ void readEEPROM() {
 
     if(obj_config_eeprom.cyclotron_direction > 0 && obj_config_eeprom.cyclotron_direction < 3) {
       b_clockwise = (obj_config_eeprom.cyclotron_direction > 1);
-    }
-
-    if(obj_config_eeprom.center_led_fade > 0 && obj_config_eeprom.center_led_fade < 3) {
-      b_fade_cyclotron_led = (obj_config_eeprom.center_led_fade > 1);
-      i_1984_delay = b_fade_cyclotron_led ? CYCLOTRON_DELAY_TVG : CYCLOTRON_DELAY_1984;
     }
 
     if(obj_config_eeprom.simulate_ring > 0 && obj_config_eeprom.simulate_ring < 3) {
@@ -422,7 +430,7 @@ void readEEPROM() {
     if(obj_config_eeprom.default_system_volume > 0 && obj_config_eeprom.default_system_volume < 102) {
       // EEPROM value is from 1 to 101; subtract 1 to get the correct percentage.
       i_volume_master_percentage = obj_config_eeprom.default_system_volume - 1;
-      i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+      i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
       i_volume_revert = i_volume_master_eeprom;
       i_volume_master = i_volume_master_eeprom;
     }
@@ -566,11 +574,17 @@ void saveLEDEEPROM() {
   // Power Cell inverted toggle flag.
   uint8_t i_powercell_inverted = b_powercell_invert ? 2 : 1;
 
+  // Inner Cyclotron inverted toggle flag.
+  uint8_t i_inner_cyclotron_inverted = b_inner_cyclotron_inverted ? 2 : 1;
+
   // Cyclotron Cavity inverted toggle flag.
   uint8_t i_inner_cyclotron_cavity_inverted = b_inner_cavity_inverted ? 2 : 1;
 
   // Cyclotron 1/3-LED setting for 84/89 modes.
   uint8_t i_cyclotron_single_center_led = b_cyclotron_single_led ? 2 : 1;
+
+  // Cyclotron fade setting for 84/89 modes.
+  uint8_t i_center_led_fade = b_fade_cyclotron_led ? 2 : 1;
 
   // Power Cell and Cyclotron VG colour flags.
   uint8_t i_vg_powercell = b_powercell_colour_toggle ? 2 : 1;
@@ -595,15 +609,18 @@ void saveLEDEEPROM() {
     i_cyclotron_brightness,
     i_cyclotron_inner_brightness,
     i_cyclotron_panel_brightness,
+    i_inner_cyclotron_inverted,
     i_inner_cyclotron_cavity_num_leds,
     i_inner_cyclotron_cavity_led_type,
     i_inner_cyclotron_cavity_inverted,
     i_inner_cyclotron_led_panel,
     i_powercell_inverted,
     i_cyclotron_single_center_led,
+    i_center_led_fade,
     i_vg_powercell,
     i_vg_cyclotron,
-    i_gpstar_audio_led
+    i_gpstar_audio_led,
+    vuMeter->getColorTheme()
   };
 
   // Save and update our object in the EEPROM.
@@ -626,12 +643,11 @@ void clearConfigEEPROM() {
 
 void saveConfigEEPROM() {
   // Convert the current EEPROM volume value into a percentage.
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // 1 = false, 2 = true.
   uint8_t i_brass_startup_loop = b_brass_startup_loop ? 2 : 1;
   uint8_t i_cyclotron_direction = b_clockwise ? 2 : 1; // 1 = counter-clockwise, 2 = clockwise.
-  uint8_t i_center_led_fade = b_fade_cyclotron_led ? 2 : 1;
   uint8_t i_simulate_ring = b_cyclotron_simulate_ring ? 2 : 1;
   uint8_t i_smoke_settings = b_smoke_enabled ? 2 : 1;
 
@@ -696,7 +712,6 @@ void saveConfigEEPROM() {
   objConfigEEPROM obj_config_eeprom = {
     i_brass_startup_loop,
     i_cyclotron_direction,
-    i_center_led_fade,
     i_simulate_ring,
     i_smoke_settings,
     i_overheat_strobe,

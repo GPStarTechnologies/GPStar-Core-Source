@@ -4,6 +4,12 @@
 }
 
 /* 3D Visualizations and Calibration Displays */
+#vizTelemetry,
+#vizCalibration {
+  width: 100%;
+  height: 400px;
+}
+
 .viz-content {
   height: 400px;
   margin: auto;
@@ -182,4 +188,18 @@
   width: 400px;
   margin-left: 5px;
   margin-top: 10px;
+}
+
+.ir-byte-select {
+  min-width: 80px;
+  width: 80px;
+}
+
+.ir-timing-input {
+  width: 100%;
+}
+
+.ir-clear-button,
+.ir-test-button {
+  padding: 7px 2px;
 }

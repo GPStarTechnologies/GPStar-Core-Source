@@ -1,6 +1,6 @@
 /**
  *   GPStar Ghost Trap - Ghostbusters Props, Mods, and Kits.
- *   Copyright (C) 2025 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2025 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Nomake Wan <nomake_wan@yahoo.co.jp>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
@@ -33,7 +33,7 @@ const uint8_t NOGHOST_SWITCH_PIN = 2; // PA6
 const uint8_t PATTERN_SWITCH_PIN = 3; // PA7
 
 // Pin definition for the IR receiver
-const uint8_t IR_RECEIVER_PIN = 4; // PB5
+#define IR_RECEIVER_PIN = 4; // PB5
 
 // Pin definition for the yellow bargraph LED
 const uint8_t YELLOW_LED_PIN = 10; // PC0
@@ -42,7 +42,7 @@ const uint8_t YELLOW_LED_PIN = 10; // PC0
 const uint8_t STOCK_TOP_LED_PIN = 12; // PC2
 
 // Pin definition for addressable LEDs
-const uint8_t FASTLED_PIN = 13; // PC3
+const uint8_t LED_PIN = 13; // PC3
 
 // Pin definitions for smoke machine
 const uint8_t SMOKE_PIN = 5; // PB4

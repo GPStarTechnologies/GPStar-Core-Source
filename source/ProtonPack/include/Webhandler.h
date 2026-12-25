@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -23,20 +23,17 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Declare the external binary data markers for embedded files.
-// common.js
-extern const uint8_t _binary_assets_common_js_gz_start[];
-extern const uint8_t _binary_assets_common_js_gz_end[];
+// Common Assets
+#include "../../SharedLib/WebAssets/CommonAssets.h"
 // equipment.svg
 extern const uint8_t _binary_assets_equipment_svg_gz_start[];
 extern const uint8_t _binary_assets_equipment_svg_gz_end[];
-// favicon.ico
-extern const uint8_t _binary_assets_favicon_ico_gz_start[];
-extern const uint8_t _binary_assets_favicon_ico_gz_end[];
-// favicon.svg
-extern const uint8_t _binary_assets_favicon_svg_gz_start[];
-extern const uint8_t _binary_assets_favicon_svg_gz_end[];
+// common.js
+extern const uint8_t _binary_assets_common_js_gz_start[];
+extern const uint8_t _binary_assets_common_js_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -64,12 +61,6 @@ extern const uint8_t _binary_assets_wand_html_gz_end[];
 // smoke.html
 extern const uint8_t _binary_assets_smoke_html_gz_start[];
 extern const uint8_t _binary_assets_smoke_html_gz_end[];
-// swaggerui.html
-extern const uint8_t _binary_assets_swaggerui_html_gz_start[];
-extern const uint8_t _binary_assets_swaggerui_html_gz_end[];
-// help.json
-extern const uint8_t _binary_assets_help_json_gz_start[];
-extern const uint8_t _binary_assets_help_json_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -154,6 +145,17 @@ String getDeviceConfig() {
   jsonBody["audioVersion"] = i_audio_version;
   jsonBody["audioCorrupt"] = b_microsd_corrupt;
   jsonBody["audioOutdated"] = b_microsd_outdated;
+  jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
+  jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
+
+  // Refresh external WiFi info when/if connected and get the values.
+  if(wirelessMgr->getExtWifiNetworkInfo()) {
+    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
+    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
+  } else {
+    jsonBody["extAddr"] = "";
+    jsonBody["extMask"] = "";
+  }
 
   // Report the Attenuator connection state (when available).
   switch(ATTENUATOR_CONN_STATE) {
@@ -204,18 +206,6 @@ String getDeviceConfig() {
     }
   }
 
-  jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
-  jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
-
-  // Refresh external WiFi info when/if connected and get the values.
-  if(wirelessMgr->getExtWifiNetworkInfo()) {
-    jsonBody["extAddr"] = wirelessMgr->getExtWifiAddress().toString();
-    jsonBody["extMask"] = wirelessMgr->getExtWifiSubnet().toString();
-  } else {
-    jsonBody["extAddr"] = "";
-    jsonBody["extMask"] = "";
-  }
-
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipSettings);
   return equipSettings;
@@ -232,6 +222,7 @@ String getPackConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Pack"] = packConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = packConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = packConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_audio_version > 1);
@@ -274,6 +265,7 @@ String getPackConfig() {
     jsonBody["ledCycCakeSat"] = packConfig.ledCycCakeSat; // Spectral custom saturation 2-254
     jsonBody["ledCycCakeLum"] = packConfig.ledCycCakeLum; // Brightness 20-100
     jsonBody["ledCycCakeGRB"] = packConfig.ledCycCakeGRB; // Use GRB for cake LEDs true|false
+    jsonBody["ledCycCakeInvert"] = packConfig.ledCycCakeInvert; // true|false
     jsonBody["ledCycCavCount"] = packConfig.ledCycCavCount; // Cyclotron cavity LEDs (0-20)
     jsonBody["ledCycCavType"] = packConfig.ledCycCavType; // Cyclotron cavity LED Type
     jsonBody["ledCycCavInvert"] = packConfig.ledCycCavInvert; // true|false
@@ -285,6 +277,7 @@ String getPackConfig() {
     jsonBody["ledVGPowercell"] = packConfig.ledVGPowercell; // true|false
     jsonBody["audioVolumeBoosted"] = packConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = packConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = packConfig.vuColorTheme;
   }
   catch (...) {
   }
@@ -305,6 +298,7 @@ String getWandConfig() {
 
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Wand"] = wandConfig.isESP32;
+    jsonBody["enableWiFiDefault"] = wandConfig.enableWiFiDefault;
     jsonBody["isWiFiEnabled"] = wandConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_wand_audio_version > 1);
@@ -341,9 +335,12 @@ String getWandConfig() {
     jsonBody["quickVenting"] = wandConfig.quickVenting; // true|false (Super-Hero Mode Only)
     jsonBody["rgbVentEnabled"] = wandConfig.rgbVentEnabled; // true|false
     jsonBody["rgbVentColours"] = wandConfig.rgbVentColours; // true|false
+    jsonBody["rgbClippardEnable"] = wandConfig.rgbClippardEnable; // true|false
+    jsonBody["rgbTopHatEnable"] = wandConfig.rgbTopHatEnable; // true|false
     jsonBody["autoVentLight"] = wandConfig.autoVentLight; // true|false
     jsonBody["audioVolumeBoosted"] = wandConfig.audioVolumeBoosted; // true|false
     jsonBody["gpstarAudioLed"] = wandConfig.gpstarAudioLed; // true|false
+    jsonBody["vuColorTheme"] = wandConfig.vuColorTheme;
     jsonBody["extraProtonSounds"] = wandConfig.extraProtonSounds; // true|false
     jsonBody["wandBeepLoop"] = wandConfig.wandBeepLoop; // true|false (Afterlife/Frozen Empire Only)
     jsonBody["wandBootError"] = wandConfig.wandBootError; // true|false (Super-Hero Mode Only)
@@ -438,22 +435,24 @@ String getEquipmentStatus() {
   }
 
   try {
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarPack.getModeName();
     jsonBody["modeID"] = gpstarPack.getSystemMode();
     jsonBody["theme"] = gpstarPack.getThemeName();
     jsonBody["themeID"] = gpstarPack.getSystemTheme();
-    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || WAND_CONN_STATE != WAND_CONNECTED);
-    jsonBody["smoke"] = b_smoke_enabled;
-    jsonBody["vibration"] = b_vibration_switch_on;
-    jsonBody["direction"] = b_clockwise;
     jsonBody["switch"] = gpstarPack.getIonArmSwitchState();
     jsonBody["pack"] = (PACK_STATE == MODE_ON ? "Powered" : "Idle");
-    jsonBody["ramping"] = b_pack_shutting_down;
     jsonBody["power"] = gpstarPack.getPowerLevelName();
     jsonBody["safety"] = gpstarPack.getBarrelStateName();
-    jsonBody["wand"] = (WAND_CONN_STATE == WAND_CONNECTED ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarPack.getStreamModeName();
+    jsonBody["wandActivate"] = bool(wandControlState.activateUp);
+    jsonBody["wandLowerToggle"] = bool(wandControlState.lowerToggleUp);
+    jsonBody["wandUpperToggle"] = bool(wandControlState.upperToggleUp);
+    jsonBody["wandIntensify"] = bool(wandControlState.intensifyPressed);
+    jsonBody["wandBarrelWing"] = bool(wandControlState.barrelWingPressed);
     jsonBody["firing"] = (b_wand_firing ? "Firing" : "Idle");
     jsonBody["crossedStreams"] = (b_wand_firing && b_wand_firing_cts);
     jsonBody["lockout"] = b_wand_mash_lockout;
@@ -466,17 +465,27 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = s_song_title;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Pack-Specific
+    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || WAND_CONN_STATE != WAND_CONNECTED);
+    jsonBody["smoke"] = b_smoke_enabled;
+    jsonBody["vibration"] = b_vibration_switch_on;
+    jsonBody["direction"] = b_clockwise;
+    jsonBody["ramping"] = b_pack_shutting_down;
+    jsonBody["wand"] = (WAND_CONN_STATE == WAND_CONNECTED ? "Connected" : "Not Connected");
     jsonBody["battVoltage"] = roundFloat(f_batt_volts);
     jsonBody["packTempC"] = roundFloat(f_temperature_c);
     jsonBody["packTempF"] = roundFloat(f_temperature_f);
     jsonBody["wandAmps"] = roundFloat(f_wand_amps);
     jsonBody["canChangeStream"] = canChangeStreamMode();
+
   }
   catch (...) {
   }
@@ -484,6 +493,29 @@ String getEquipmentStatus() {
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipStatus);
   return equipStatus;
+}
+
+String getNetworkStatus() {
+  // Prepare a JSON object with network configuration and client statistics.
+  String networkStatus;
+  JsonDocument jsonBody;
+
+  try {
+    // Populate with current network configuration and statistics.
+    JsonObject statusObj = jsonBody.to<JsonObject>();
+    wirelessMgr->getNetworkStatus(statusObj);
+
+    // Add device-specific client connection counts.
+    statusObj["apClients"] = i_ap_client_count; // WiFi AP clients
+    statusObj["wsClients"] = i_ws_client_count; // WebSocket clients
+    statusObj["captivePortalRequests"] = captivePortalRequests; // HTTP captive portal endpoint hits
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, networkStatus);
+  return networkStatus;
 }
 
 String getWifiSettings() {
@@ -561,6 +593,14 @@ void onWebSocketEventHandler(AsyncWebSocket *server, AsyncWebSocketClient *clien
       #if defined(DEBUG_SEND_TO_CONSOLE)
         debugf("WebSocket[%s][C:%lu] Data[L:%u]: %s\n", server->url(), client->id(), len, (len)?(char*)data:"");
       #endif
+      // Handle heartbeat request from browser client
+      if(len > 0 && data) {
+        String message((char*)data, len);
+        if(message == "heartbeat") {
+          // Send heartbeat acknowledgment
+          client->text("pong");
+        }
+      }
     break;
   }
 }
@@ -613,7 +653,7 @@ void startWebServer() {
   ws.onEvent(onWebSocketEventHandler);
   httpServer.addHandler(&ws);
 
-  // Handle web server Events for telemetry data.
+  // Configure the Server-Sent Events endpoint.
   events.onConnect([](AsyncEventSourceClient *client){
     if(client->lastId()){
       debugf("Client reconnected! Last message ID that it got is: %u\n", client->lastId());
@@ -640,6 +680,52 @@ void startWebServer() {
   #endif
 }
 
+// Send a debug event to connected clients via Server-Sent Events (SSE).
+void sendDebugEvent(const char* message) {
+  if(b_httpd_started) {
+    events.send(message, "debug", millis());
+  }
+}
+
+// Send a VU level event to connected clients via Server-Sent Events (SSE).
+void sendMusicVU() {
+  if(b_httpd_started) {
+    const VUData& vuData = vuMeter->getData();
+    JsonDocument jsonVU;
+    jsonVU["vu"] = vuData.vu; // Raw VU value from the sound card.
+    jsonVU["pos"] = roundf(vuData.position * 1000.0f) / 1000.0f; // Position within the running peak/floor range, including kick (0.0-1.0).
+    jsonVU["zone"] = vuData.zone; // Indicates a relative intensity (0-7).
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
+  }
+}
+
+// Send a motion event to connected clients via Server-Sent Events (SSE).
+void sendWandTelemetry() {
+  if(b_httpd_started) {
+    JsonDocument jsonTelemetry;
+    auto roundTelemetry = [](float value) { return roundf(value * 1000.0f) / 1000.0f; };
+    jsonTelemetry["roll"] = roundTelemetry(motionData.roll);
+    jsonTelemetry["pitch"] = roundTelemetry(motionData.pitch);
+    jsonTelemetry["yaw"] = roundTelemetry(motionData.yaw);
+    jsonTelemetry["qW"] = roundTelemetry(motionData.qW);
+    jsonTelemetry["qX"] = roundTelemetry(motionData.qX);
+    jsonTelemetry["qY"] = roundTelemetry(motionData.qY);
+    jsonTelemetry["qZ"] = roundTelemetry(motionData.qZ);
+    String telemetryData;
+    serializeJson(jsonTelemetry, telemetryData);
+    events.send(telemetryData.c_str(), "telemetry", millis());
+  }
+}
+
+void sendNetworkStatus() {
+  if(b_httpd_started) {
+    // Push network status via Server-Sent Events to all connected clients.
+    events.send(getNetworkStatus().c_str(), "network", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {
@@ -653,7 +739,17 @@ void webLoops() {
 
     if(ms_apclient.remaining() < 1) {
       // Update the current count of AP clients.
+      static uint8_t prev_ap_count = 0;
+      static uint8_t prev_ws_count = 0;
+
       i_ap_client_count = WiFi.softAPgetStationNum();
+
+      // Detect if AP or WebSocket client counts changed, and push update if they did.
+      if(i_ap_client_count != prev_ap_count || i_ws_client_count != prev_ws_count) {
+        prev_ap_count = i_ap_client_count;
+        prev_ws_count = i_ws_client_count;
+        sendNetworkStatus();
+      }
 
       // Restart timer for next count.
       ms_apclient.start(i_apClientDelay);
@@ -708,11 +804,6 @@ void restartWireless() {
       #endif
     }
   }
-}
-
-// Send a debug event to connected clients via Server-Sent Events (SSE).
-void sendDebugEvent(const char* message) {
-  events.send(message, "debug", millis());
 }
 
 void handleConnectivityCheck(AsyncWebServerRequest *request) {
@@ -818,10 +909,8 @@ void handleEquipSvg(AsyncWebServerRequest *request) {
 }
 
 void handleContextHelp(AsyncWebServerRequest *request) {
-  // Used for serving the help.json file from the web server.
+  // Serves the contextual help JSON file for web UI field descriptions.
   debugln(F("Sending -> Help JSON"));
-
-  // Calculate file size from the embedded binary data and serve the file to the requesting client.
   size_t i_file_len = embeddedFileSize(_binary_assets_help_json_gz_start, _binary_assets_help_json_gz_end);
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, _binary_assets_help_json_gz_start, i_file_len);
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
@@ -950,6 +1039,16 @@ void handleGetStatus(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
+void handleRequestWandOrientation(AsyncWebServerRequest *request) {
+  if(WAND_CONN_STATE != WAND_CONNECTED) {
+    request->send(HTTP_STATUS_503, MIME_JSON, returnJsonStatus("Wand is not connected."));
+    return;
+  }
+
+  wandSerialSend(A_REQUEST_WAND_ORIENTATION);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Wand orientation requested."));
+}
+
 void handleGetWifi(AsyncWebServerRequest *request) {
   // Return current system status as a stringified JSON object.
   AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getWifiSettings());
@@ -980,22 +1079,8 @@ void handleGetSSIDs(AsyncWebServerRequest *request) {
 }
 
 void handleGetNetworkStatus(AsyncWebServerRequest *request) {
-  // Return network status and statistics including DNS request count and connected clients.
-  String statusJson;
-  JsonDocument jsonBody;
-  JsonObject statusObj = jsonBody.to<JsonObject>();
-
-  // Populate with current network configuration and statistics.
-  wirelessMgr->getNetworkStatus(statusObj);
-
-  // Add device-specific client connection counts.
-  statusObj["apClients"] = i_ap_client_count;  // WiFi AP clients
-  statusObj["wsClients"] = i_ws_client_count;  // WebSocket clients
-  statusObj["captivePortalRequests"] = captivePortalRequests;  // HTTP captive portal endpoint hits
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, statusJson);
-  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, statusJson);
+  // Return network status and statistics including client connection counts.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getNetworkStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -1060,6 +1145,18 @@ void handlePackOff(AsyncWebServerRequest *request) {
 
   debugln(F("Web: Turn Pack Off"));
   executeCommand(A_TURN_PACK_OFF);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
+void handleEnablePackWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Enabling Pack WiFi"));
+  executeCommand(A_ENABLE_PACK_WIFI);
+  request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+}
+
+void handleEnableWandWifi(AsyncWebServerRequest *request) {
+  debugln(F("Web: Requesting Wand WiFi enable"));
+  executeCommand(A_ENABLE_WAND_WIFI);
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
 }
 
@@ -1568,12 +1665,12 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
     bool b_ssid_changed = false;
 
+    // Create Preferences object to handle non-volatile storage (NVS).
+    Preferences preferences;
+
     // Update the private network name ONLY if the new value differs from the current SSID.
     if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
       if(newSSID.length() >= 8 && newSSID.length() <= 32) {
-        // Create Preferences object to handle non-volatile storage (NVS).
-        Preferences preferences;
-
         // Accesses namespace in read/write mode.
         if(preferences.begin("credentials", false)) {
           #if defined(DEBUG_SEND_TO_CONSOLE)
@@ -1589,6 +1686,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       else {
         // Immediately return an error if the network name was invalid.
         request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
+        return;
       }
     }
 
@@ -1615,9 +1713,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     // Get the track listing from the text field.
     String songList = jsonBody["songList"].as<String>();
     bool b_list_err = false;
-
-    // Create Preferences object to handle non-volatile storage (NVS).
-    Preferences preferences;
 
     // Accesses namespace in read/write mode.
     if(preferences.begin("device", false)) {
@@ -1651,8 +1746,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
     } else if(b_ssid_changed) {
       request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required. Please use the new network name to connect to your device."));
-    }
-    else {
+    } else {
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated."));
     }
   }
@@ -1682,6 +1776,9 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       packConfig.packVibration = (VIBRATION_MODES)jsonBody["packVibration"].as<uint8_t>();
       packConfig.fadeoutIdleDelay = jsonBody["fadeoutIdleDelay"].as<uint8_t>();
       packConfig.defaultPackVolume = jsonBody["defaultPackVolume"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        packConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - Effect toggles
       packConfig.ribbonCableAlarm = extractBoolFromJson(jsonBody, "ribbonCableAlarm", packConfig.ribbonCableAlarm);
@@ -1710,6 +1807,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       }
 
       // GPStar II WiFi Toggles
+      packConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", packConfig.enableWiFiDefault);
       packConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", packConfig.isWiFiEnabled);
       packConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", packConfig.resetWifiPassword);
 
@@ -1742,6 +1840,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
 
       // Boolean fields - Inner Cyclotron toggles
       packConfig.ledCycCakeGRB = extractBoolFromJson(jsonBody, "ledCycCakeGRB", packConfig.ledCycCakeGRB);
+      packConfig.ledCycCakeInvert = extractBoolFromJson(jsonBody, "ledCycCakeInvert", packConfig.ledCycCakeInvert);
       packConfig.ledCycCavInvert = extractBoolFromJson(jsonBody, "ledCycCavInvert", packConfig.ledCycCavInvert);
 
       // Numeric fields - Power Cell options
@@ -1772,8 +1871,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
   JsonDocument jsonBody;
   if(json.is<JsonObject>()) {
     jsonBody = json.as<JsonObject>();
-  }
-  else {
+  } else {
     debugln(F("Body was not a JSON object"));
     request->send(HTTP_STATUS_500, MIME_JSON, returnJsonStatus("Body was not a JSON object.")); // 500 Server Error
     return;
@@ -1785,10 +1883,15 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.ledWandCount = jsonBody["ledWandCount"].as<uint8_t>();
       wandConfig.ledWandHue = jsonBody["ledWandHue"].as<uint8_t>();
       wandConfig.ledWandSat = jsonBody["ledWandSat"].as<uint8_t>();
+      if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
+        wandConfig.vuColorTheme = jsonBody["vuColorTheme"].as<uint8_t>();
+      }
 
       // Boolean fields - LED toggles
       wandConfig.rgbVentEnabled = extractBoolFromJson(jsonBody, "rgbVentEnabled", wandConfig.rgbVentEnabled);
       wandConfig.rgbVentColours = extractBoolFromJson(jsonBody, "rgbVentColours", wandConfig.rgbVentColours);
+      wandConfig.rgbClippardEnable = extractBoolFromJson(jsonBody, "rgbClippardEnable", wandConfig.rgbClippardEnable);
+      wandConfig.rgbTopHatEnable = extractBoolFromJson(jsonBody, "rgbTopHatEnable", wandConfig.rgbTopHatEnable);
       wandConfig.autoVentLight = extractBoolFromJson(jsonBody, "autoVentLight", wandConfig.autoVentLight);
 
       // Stream mode toggles - Update in the config object for the moment, and save back to the device's state object later.
@@ -1830,6 +1933,7 @@ AsyncCallbackJsonWebHandler *handleSaveWandConfig = new AsyncCallbackJsonWebHand
       wandConfig.bargraphOverheatBlink = extractBoolFromJson(jsonBody, "bargraphOverheatBlink", wandConfig.bargraphOverheatBlink);
 
       // GPStar II WiFi Toggles
+      wandConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", wandConfig.enableWiFiDefault);
       wandConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", wandConfig.isWiFiEnabled);
       wandConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", wandConfig.resetWifiPassword);
 
@@ -1968,14 +2072,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

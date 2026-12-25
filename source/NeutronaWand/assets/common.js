@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -21,9 +21,9 @@
 /** Common JavaScript - Device Specific **/
 
 /**
- * NOTICE: Some required functions exist in shared JS files:
- * - api.js
- * - dom.js
- * - help.js
- * - utils.js
+ * Appended shared JavaScript functions from SharedLib/WebAssets/*.js below:
+ *  - api.js
+ *  - dom.js
+ *  - help.js
+ *  - utils.js
  */

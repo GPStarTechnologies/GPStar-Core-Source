@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -56,6 +56,13 @@
  * Only available on the ESP32 builds.
  */
 #define MOTION_OFFSETS
+
+/*
+ * When set to true, the IR transmitter will be active while firing.
+ * Used to trigger the PSTT and Ghost Trap.
+ * Only available on the ESP32 builds.
+ */
+bool b_ir_while_firing = false;
 #endif
 
 /*
@@ -86,37 +93,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
  * 100 = loudest
  */
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
-
-/*
- * Minimum volume that the Single-Shot Blaster can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest.
- * Volume changes are based on percentages.
- */
-const int8_t MINIMUM_VOLUME = -35;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the music volume change..
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
- * Set to false to disable the onboard amplifier on the WAV Trigger.
- * Turning off the onboard amp draws less power.
- * If using the AUX cable jack, the amp can be disabled to save power.
- * If you use the output pins directly on the WAV Trigger board to your speakers, you will need to enable the onboard amp.
- * NOTE: The onboard mono audio amplifier and speaker connector specifications: 2W into 4 Ohms, 1.25W into 8 Ohms
- */
-const bool b_onboard_amp_enabled = true;
 
 /*
  * Enables the optional addressable RGB vent/top light board.

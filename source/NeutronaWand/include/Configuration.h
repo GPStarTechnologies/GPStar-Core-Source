@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -97,30 +97,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
 
 /*
- * Minimum volume that the Neutrona Wand can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest.
- * Volume changes are based on percentages.
- * If your pack is overpowering the wand at lower volumes, you can either increase the minimum value in the wand,
- * or decrease the minimum value for the pack.
- */
-const int8_t MINIMUM_VOLUME = -35;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the music volume change..
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
-
-/*
  * Set to false to disable the onboard amplifier on the WAV Trigger.
  * Turning off the onboard amp draws less power.
  * If using the AUX cable jack, the amp can be disabled to save power.
@@ -153,6 +129,13 @@ bool b_bargraph_invert = false;
  * If false, the vent/top light will only display the appropriate shades of white for the current year setting.
  */
 bool b_vent_light_stream_colours = true;
+
+/*
+ * Enables the optional addressable RGB Clippart/Hat lights when using the extensible RGB Vent/Top Light board.
+ * Both require b_rgb_vent_light to be true, otherwise falls back to devices on the respective GPIO pins.
+ */
+bool b_rgb_clippard = false;
+bool b_rgb_top_hat = false;
 
 /*
  * Enables special brightness controls during idle and firing modes if set to true.

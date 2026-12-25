@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   Adapted for ESP32 Preferences API.
  */
@@ -52,6 +52,9 @@ struct objLEDEEPROM {
   // Note there is no RGB Vent Light setting for ESP32 as it must always be enabled
   uint8_t ventLightStreamColours;
   uint8_t gpstarAudioLed;
+  uint8_t rgbClippardEnable;
+  uint8_t rgbTopHatEnable;
+  uint8_t vuColorTheme;
 } gObjLEDEEPROM;
 
 // Data structure for configuration settings (stored in Preferences)
@@ -87,6 +90,7 @@ struct objConfigEEPROM {
   uint8_t overheatLevel1;
   uint8_t barrelSwitchPolarity;
   uint8_t wandVibration;
+  uint8_t wifi_on_boot;
 } gObjConfigEEPROM;
 
 // Save LED settings to Preferences using the global instance
@@ -98,6 +102,9 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.numBarrelLeds = WAND_BARREL_LED;
   gObjLEDEEPROM.numBargraphLeds = BARGRAPH_TYPE_EEPROM;
   gObjLEDEEPROM.gpstarAudioLed = b_gpstar_audio_led_enabled ? 2 : 1;
+  gObjLEDEEPROM.rgbClippardEnable = b_rgb_clippard ? 2 : 1;
+  gObjLEDEEPROM.rgbTopHatEnable = b_rgb_top_hat ? 2 : 1;
+  gObjLEDEEPROM.vuColorTheme = vuMeter->getColorTheme();
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;
@@ -141,7 +148,7 @@ void clearLEDEEPROM() {
 // Save config settings to Preferences
 void saveConfigEEPROM() {
   // Convert the current EEPROM volume value into a percentage.
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   uint8_t i_bargraph_mode = 1; // 1 = default, 2 = super hero, 3 = original.
   switch(BARGRAPH_MODE_EEPROM) {
@@ -288,6 +295,7 @@ void saveConfigEEPROM() {
   gObjConfigEEPROM.overheatLevel1 = b_overheat_level_1 ? 2 : 1;
   gObjConfigEEPROM.barrelSwitchPolarity = i_barrel_switch_polarity;
   gObjConfigEEPROM.wandVibration = i_wand_vibration;
+  gObjConfigEEPROM.wifi_on_boot = WIFI_BOOT_MODE == WIFI_ENABLED;
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;
@@ -324,6 +332,7 @@ void clearConfigEEPROM() {
   }
 
   gObjConfigEEPROM = {};
+  WIFI_BOOT_MODE = WIFI_DISABLED;
 
   updateCRCEEPROM(eepromCRC());
 }
@@ -368,6 +377,8 @@ void readEEPROM() {
   uint32_t storedCrc = getCRCEEPROM();
   uint32_t calcCrc = eepromCRC();
   if(storedCrc == calcCrc) {
+    WIFI_BOOT_MODE = gObjConfigEEPROM.wifi_on_boot ? WIFI_ENABLED : WIFI_DISABLED;
+
     // Map loaded values to runtime variables as needed
     if(gObjConfigEEPROM.crossTheStreams == 2) {
       gpstarWand.setFiringModeCTS(); // At least the CTS mode is enabled.
@@ -400,7 +411,7 @@ void readEEPROM() {
       gpstarWand.setStreamMode(DEFAULT_STREAM_MODE);
 
       if(gpstarWand.inStreamMode(MESON)) {
-        if(AUDIO_DEVICE == A_GPSTAR_AUDIO || AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+        if(AUDIO_DEVICE == AUDIO_GPSTAR || AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
           // Tell GPStar Audio we need short audio mode.
           audio.gpstarShortTrackOverload(false);
         }
@@ -513,39 +524,29 @@ void readEEPROM() {
     if(gObjConfigEEPROM.defaultWandVolume > 0 && gObjConfigEEPROM.defaultWandVolume < 102) {
       // EEPROM value is from 1 to 101; subtract 1 to get the correct percentage.
       i_volume_master_percentage = gObjConfigEEPROM.defaultWandVolume - 1;
-      i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+      i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
       i_volume_revert = i_volume_master_eeprom;
       i_volume_master = i_volume_master_eeprom;
     }
 
     if(gObjConfigEEPROM.overheatStartTimerLevel5 > 0 && gObjConfigEEPROM.overheatStartTimerLevel5 < 61) {
       i_ms_overheat_initiate_level_5 = gObjConfigEEPROM.overheatStartTimerLevel5 * 1000;
-
-      i_ms_overheat_initiate[4] = i_ms_overheat_initiate_level_5;
     }
 
     if(gObjConfigEEPROM.overheatStartTimerLevel4 > 0 && gObjConfigEEPROM.overheatStartTimerLevel4 < 61) {
       i_ms_overheat_initiate_level_4 = gObjConfigEEPROM.overheatStartTimerLevel4 * 1000;
-
-      i_ms_overheat_initiate[3] = i_ms_overheat_initiate_level_4;
     }
 
     if(gObjConfigEEPROM.overheatStartTimerLevel3 > 0 && gObjConfigEEPROM.overheatStartTimerLevel3 < 61) {
       i_ms_overheat_initiate_level_3 = gObjConfigEEPROM.overheatStartTimerLevel3 * 1000;
-
-      i_ms_overheat_initiate[2] = i_ms_overheat_initiate_level_3;
     }
 
     if(gObjConfigEEPROM.overheatStartTimerLevel2 > 0 && gObjConfigEEPROM.overheatStartTimerLevel2 < 61) {
       i_ms_overheat_initiate_level_2 = gObjConfigEEPROM.overheatStartTimerLevel2 * 1000;
-
-      i_ms_overheat_initiate[1] = i_ms_overheat_initiate_level_2;
     }
 
     if(gObjConfigEEPROM.overheatStartTimerLevel1 > 0 && gObjConfigEEPROM.overheatStartTimerLevel1 < 61) {
       i_ms_overheat_initiate_level_1 = gObjConfigEEPROM.overheatStartTimerLevel1 * 1000;
-
-      i_ms_overheat_initiate[0] = i_ms_overheat_initiate_level_1;
     }
 
     if(gObjConfigEEPROM.overheatLevel5 > 0 && gObjConfigEEPROM.overheatLevel5 < 3) {
@@ -632,6 +633,11 @@ void readEEPROM() {
       i_spectral_wand_custom_saturation = gObjLEDEEPROM.barrelSpectralSaturationCustom;
     }
 
+    // Transfer custom color values to the Lighting library so they're available when rendering
+    LED_HSV barrelCustom = {i_spectral_wand_custom_colour, i_spectral_wand_custom_saturation, 255};
+    LightingManager::getInstance(CHAIN_BARREL).setCustomColorHSV(barrelCustom);
+    LightingManager::getInstance(CHAIN_VENT).setCustomColorHSV(barrelCustom);
+
     if(gObjLEDEEPROM.ventLightAutoIntensity > 0 && gObjLEDEEPROM.ventLightAutoIntensity < 3) {
       b_vent_light_control = (gObjLEDEEPROM.ventLightAutoIntensity > 1);
     }
@@ -666,6 +672,16 @@ void readEEPROM() {
       b_gpstar_audio_led_enabled = (gObjLEDEEPROM.gpstarAudioLed > 1);
       setAudioLED(b_gpstar_audio_led_enabled);
     }
+
+    if(gObjLEDEEPROM.rgbClippardEnable > 0 && gObjLEDEEPROM.rgbClippardEnable < 3) {
+      b_rgb_clippard = (gObjLEDEEPROM.rgbClippardEnable > 1);
+    }
+
+    if(gObjLEDEEPROM.rgbTopHatEnable > 0 && gObjLEDEEPROM.rgbTopHatEnable < 3) {
+      b_rgb_top_hat = (gObjLEDEEPROM.rgbTopHatEnable > 1);
+    }
+
+    setVUColorTheme(gObjLEDEEPROM.vuColorTheme);
   }
   else {
     // CRC mismatch; clear preferences
@@ -735,18 +751,22 @@ void getSpecialPreferences() {
     if(preferences.isKey("mag_cal")) {
       preferences.getBytes("mag_cal", &magCalData, sizeof(magCalData));
 
-      size_t readA = preferences.getBytes("accel_cal", &accelOffsets, sizeof(accelOffsets));
-      if(readA == sizeof(accelOffsets)) {
-        calibratedOffsets.accelX = accelOffsets.x;
-        calibratedOffsets.accelY = accelOffsets.y;
-        calibratedOffsets.accelZ = accelOffsets.z;
+      if(preferences.isKey("accel_cal")) {
+        size_t readA = preferences.getBytes("accel_cal", &accelOffsets, sizeof(accelOffsets));
+        if(readA == sizeof(accelOffsets)) {
+          calibratedOffsets.accelX = accelOffsets.x;
+          calibratedOffsets.accelY = accelOffsets.y;
+          calibratedOffsets.accelZ = accelOffsets.z;
+        }
       }
 
-      size_t readG = preferences.getBytes("gyro_cal", &gyroOffsets, sizeof(gyroOffsets));
-      if(readG == sizeof(gyroOffsets)) {
-        calibratedOffsets.gyroX = gyroOffsets.x;
-        calibratedOffsets.gyroY = gyroOffsets.y;
-        calibratedOffsets.gyroZ = gyroOffsets.z;
+      if(preferences.isKey("gyro_cal")) {
+        size_t readG = preferences.getBytes("gyro_cal", &gyroOffsets, sizeof(gyroOffsets));
+        if(readG == sizeof(gyroOffsets)) {
+          calibratedOffsets.gyroX = gyroOffsets.x;
+          calibratedOffsets.gyroY = gyroOffsets.y;
+          calibratedOffsets.gyroZ = gyroOffsets.z;
+        }
       }
     }
 
@@ -767,5 +787,119 @@ void getSpecialPreferences() {
   // Fallback to the HasLab as default if not set.
   if(INSTALL_ORIENTATION == COMPONENTS_NOT_ORIENTED) {
     INSTALL_ORIENTATION = COMPONENTS_DOWN_USB_FRONT;
+  }
+}
+
+void saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG (&settings)[IR_TRIGGER_EVENT_COUNT]);
+
+/**
+ * Load and validate saved trigger settings before applying them to IR_TRIGGERS.
+ * If the key is absent, save the disabled defaults. Errors leave the initialized defaults in place.
+ */
+void loadInfraredTriggerSettings() {
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex] = {IR_NULL_COMMAND, 0, false};
+  }
+
+  uint8_t storedSettings[IR_TRIGGER_EVENT_COUNT + 8] = {};
+  Preferences preferences;
+  // Open or create the namespace before checking or creating its key.
+  if(!preferences.begin("infrared", false)) {
+    sendDebug("Unable to open infrared preferences.");
+    return;
+  }
+
+  // Persist the disabled defaults from Header.h on first use.
+  if(!preferences.isKey("triggers")) {
+    preferences.end();
+    saveInfraredTriggerSettings(IR_TRIGGERS);
+    return;
+  }
+  // Require the exact size and a complete read before decoding.
+  if(preferences.getBytesLength("triggers") != sizeof(storedSettings) ||
+     preferences.getBytes("triggers", storedSettings, sizeof(storedSettings)) != sizeof(storedSettings)) {
+    preferences.end();
+    sendDebug("Unable to read valid infrared trigger settings; defaults remain active.");
+    return;
+  }
+  preferences.end();
+
+  // Decode six indexes followed by two little-endian delay values.
+  IR_TRIGGER_CONFIG loadedSettings[IR_TRIGGER_EVENT_COUNT] = {};
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    loadedSettings[eventIndex].entryIndex = storedSettings[eventIndex];
+  }
+
+  uint8_t delayOffset = IR_TRIGGER_EVENT_COUNT;
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      uint32_t delayMs = 0;
+      for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
+        delayMs |= static_cast<uint32_t>(storedSettings[delayOffset++]) << (byteIndex * 8);
+      }
+      loadedSettings[eventIndex].delayMs = delayMs;
+    }
+  }
+
+  // Reject invalid slots before replacing the live settings.
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    const IR_TRIGGER_CONFIG& trigger = loadedSettings[eventIndex];
+    bool isTimedEvent = eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY;
+    if((trigger.entryIndex == IR_NULL_COMMAND && trigger.delayMs != 0) ||
+       (trigger.entryIndex != IR_NULL_COMMAND &&
+        ((isTimedEvent && (trigger.delayMs == 0 || trigger.delayMs > IR_TRIGGER_DELAY_MAX_MS)) ||
+         (!isTimedEvent && trigger.delayMs != 0)))) {
+      sendDebug("Invalid infrared trigger settings; defaults remain active.");
+      return;
+    }
+
+    if(trigger.entryIndex != IR_NULL_COMMAND) {
+      IR_COMMAND_ENTRY commandEntry = {};
+      if(trigger.entryIndex < IR_TRIGGER_MIN_ENTRY_INDEX ||
+         irManager == nullptr) {
+        sendDebug("Infrared trigger references an unavailable command; defaults remain active.");
+        return;
+      }
+      irManager->getCommandEntry(trigger.entryIndex, commandEntry);
+      if(commandEntry.name[0] == '\0') {
+        sendDebug("Infrared trigger references an unavailable command; defaults remain active.");
+        return;
+      }
+    }
+  }
+
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex] = loadedSettings[eventIndex];
+  }
+}
+
+/**
+ * Save validated trigger settings to the "triggers" key.
+ */
+void saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG (&settings)[IR_TRIGGER_EVENT_COUNT]) {
+  uint8_t storedSettings[IR_TRIGGER_EVENT_COUNT + 8] = {};
+  // Store six indexes followed by two little-endian 32-bit delay values.
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    storedSettings[eventIndex] = settings[eventIndex].entryIndex;
+  }
+
+  uint8_t delayOffset = IR_TRIGGER_EVENT_COUNT;
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    if(eventIndex == IR_TRIGGER_FIRING_DELAY || eventIndex == IR_TRIGGER_CTS_DELAY) {
+      for(uint8_t byteIndex = 0; byteIndex < 4; byteIndex++) {
+        storedSettings[delayOffset++] = static_cast<uint8_t>(settings[eventIndex].delayMs >> (byteIndex * 8));
+      }
+    }
+  }
+
+  Preferences preferences;
+  if(!preferences.begin("infrared", false)) {
+    sendDebug("Unable to open infrared preferences to save trigger settings.");
+    return;
+  }
+  size_t bytesWritten = preferences.putBytes("triggers", storedSettings, sizeof(storedSettings));
+  preferences.end();
+  if(bytesWritten != sizeof(storedSettings)) {
+    sendDebug("Unable to save infrared trigger settings.");
   }
 }

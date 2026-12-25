@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,6 +19,18 @@
 
 // Required for PlatformIO
 #include <Arduino.h>
+
+// Specify all #define statements for task scheduler first
+// See: https://github.com/arkhipenko/TaskScheduler/tree/master/examples
+#define _TASK_SCHEDULING_OPTIONS
+#ifndef ESP32
+  // This only works on ATMEGA; it will crash wifi on ESP32
+  #define _TASK_SLEEP_ON_IDLE_RUN
+#endif
+#define _TASK_TIMECRITICAL
+
+// See: https://github.com/arkhipenko/TaskScheduler/wiki/API-Documentation
+#include <TaskScheduler.h>
 
 // Set to 1 to enable built-in debug messages via Serial device output.
 // Use with DEBUG_SEND_TO_CONSOLE and other DEBUG_'s in Configuration.h
@@ -45,9 +57,7 @@
 #include <CRC32.h>
 #include <digitalWriteFast.h>
 #include <millisDelay.h>
-#include <FastLED.h>
 #include <ezButton.h>
-#include <Ramp.h>
 #include <SerialTransfer.h>
 #include <Wire.h>
 #ifdef ESP32
@@ -61,9 +71,17 @@
 // Forward declaration for use in all includes.
 void sendDebug(const String& message);
 
+// Forward declaration of scheduler task callback(s).
+void animateTaskCallback();
+void musicTaskCallback();
+
+// Create the primary task scheduler.
+Scheduler schedule;
+
 // Shared Libraries
 #include <DeviceState.h>
 #include <Communication.h>
+#include <Sounds/PackWandUnified.h>
 #ifdef ESP32
   #include <WirelessManager.h>
   #include <WebRouter.h>
@@ -74,7 +92,8 @@ void sendDebug(const String& message);
 #endif
 
 // Global instance of DeviceState class for the Proton Pack.
-DeviceState gpstarPack;
+DeviceState gpstarPack; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates user inputs.
 
 // References to global instances of all preference/sync structs.
 extern PackPrefs packConfig;
@@ -84,11 +103,11 @@ extern WandSyncData wandSyncData;
 extern AttenuatorSyncData attenuatorSyncData;
 
 // Local Files
+#include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
-#include "Colours.h"
 #include "Audio.h"
+#include "VU.h"
 #include "PowerMeter.h"
 #ifdef ESP32
   #include "PreferencesESP.h"
@@ -119,26 +138,32 @@ void sendDebug(const String& message) {
   #endif
 }
 
+// Create a task to handle all updates for LED animations.
+// 6ms reflects a refresh rate equivalent to ~167fps.
+Task animateTask(6, TASK_FOREVER, &animateTaskCallback);
+
+// Create a task to handle checks for music playback every 250ms.
+Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
+
 void setup() {
+  // Create the VU Meter before any task or loop uses it.
+  vuMeter = new LocalVUMeter();
+
+  // Initialize LED driver for each hardware chain
 #ifdef ESP32
-  // Force RMT driver exclusively (requires FastLED 3.10.4 at a minimum, not yet released).
-  // This avoids issues with WiFi/networking on ESP32 when using the default bit-banging method.
-  //FastLED.setExclusiveDriver("RMT");
+  // ESP32: Single shared NeoPXL8 driver manages all pins - initialize once
+  LightingManager::getInstance(DEVICE_POWERCELL).initializeDriver();
+#else
+  // ATMega: Separate NeoPixel instance per chain - initialize each
+  // Uses a representative segment from each chain to initialize hardware.
+  LightingManager::getInstance(DEVICE_POWERCELL).initializeDriver();  // for CHAIN_PACK
+  LightingManager::getInstance(DEVICE_INNER_CAKE).initializeDriver(); // for CHAIN_CYCLOTRON
 #endif
-
-  // Power Cell, Cyclotron Lid, and N-Filter.
-  FastLED.addLeds<NEOPIXEL, PACK_LED_PIN>(pack_leds, MAX_POWERCELL_LED_COUNT + OUTER_CYCLOTRON_LED_MAX + JEWEL_NFILTER_LED_COUNT).setCorrection(TypicalLEDStrip);
-  FastLED.setMaxRefreshRate(0); // Disable FastLED's blocking 2.5ms delay.
-
-  // Inner Cyclotron LEDs (Inner Panel + Cyclotron + Cavity).
-  FastLED.addLeds<NEOPIXEL, CYCLOTRON_LED_PIN>(cyclotron_leds, INNER_CYCLOTRON_LED_PANEL_MAX + INNER_CYCLOTRON_CAKE_LED_MAX + INNER_CYCLOTRON_CAVITY_LED_MAX).setCorrection(TypicalLEDStrip);
-
-  // Update all addressable LEDs to prevent stale LED states.
-  FastLED.show();
 
 #ifdef ESP32
   // Reduce CPU frequency to 160 MHz to save ~33% power compared to 240 MHz.
-  // Do not set below 80 MHz as it will affect WiFi and other peripherals.
+  // Due to the higher serial device count it is not advised to use 80 MHz.
+  // NEVER set below 80 MHz as it will affect WiFi and other peripherals.
   setCpuFrequencyMhz(160);
 
   // This is required in order to make sure the board boots successfully.
@@ -265,11 +290,7 @@ void setup() {
   pinModeFast(NFILTER_LED_PIN, OUTPUT);
 
 #ifdef ESP32
-  // Reserved for future expansion.
-  // FastLED.addLeds<NEOPIXEL, EXPANSION1_LED_PIN>(tvg_leds, 64).setCorrection(TypicalLEDStrip);
-
-  // Reserved for future expansion.
-  // FastLED.addLeds<NEOPIXEL, EXPANSION2_LED_PIN>(expansion_leds, 64).setCorrection(TypicalLEDStrip);
+  // Reserved.
 #else
   // Cyclotron Switch Panel LEDs [Deprecated for the PackII board]
   pinModeFast(CYCLOTRON_SWITCH_LED_R1_PIN, OUTPUT);
@@ -334,8 +355,6 @@ void setup() {
   packOffReset();
 
   // Start some timers
-  ms_fast_led.start(i_fast_led_delay);
-  ms_check_music.start(i_music_check_delay);
   ms_attenuator_check.start(i_attenuator_disconnect_delay);
   ms_cyclotron_switch_plate_leds.start(i_cyclotron_switch_plate_leds_delay);
 
@@ -358,19 +377,51 @@ void setup() {
 #ifdef ESP32
   debugf("Setup complete, free heap: %u bytes\n", ESP.getFreeHeap());
 #endif
+
+  // Set the options for the tasks so that it "catches up" if there is a delay.
+  animateTask.setSchedulingOption(TASK_SCHEDULE);
+  musicTask.setSchedulingOption(TASK_SCHEDULE);
+
+  // Initialize the task scheduler and enable the core tasks.
+  schedule.init();
+  schedule.addTask(animateTask);
+  schedule.addTask(musicTask);
+  animateTask.enable();
+  musicTask.enable();
 }
 
-void updateLEDs() {
-  // Update all LED's when the FastLED timer has finished.
-  if(ms_fast_led.justFinished()) {
-    FastLED.show();
+// Task callback for handling animations.
+void animateTaskCallback() {
+  if(b_pack_post_finish) {
+    if(!b_demo_light_mode || !b_first_boot || 
+       (b_demo_light_mode && WAND_CONN_STATE == WAND_CONNECTED) || 
+       (b_demo_light_mode && WAND_CONN_STATE != WAND_CONNECTED && WAND_CONN_STATE != WAND_SYNCING && ms_wand_check.remaining() < 1)) {
+      // Update all LED's when the task runs.
+    #ifdef ESP32
+      // Call show() on any segment to cause all to update (parallel update to all HW pins).
+      LightingManager::getInstance(DEVICE_POWERCELL).show(); // CHAIN_PACK
+    #else
+      // Call show() on a representative segment from each chain.
+      LightingManager::getInstance(DEVICE_POWERCELL).show();  // CHAIN_PACK
+      LightingManager::getInstance(DEVICE_INNER_CAKE).show(); // CHAIN_CYCLOTRON
+    #endif
 
-    // Restart the FastLED timer.
-    ms_fast_led.start(i_fast_led_delay);
-
-    if(b_powercell_updating) {
-      b_powercell_updating = false;
+      if(b_powercell_updating) {
+        b_powercell_updating = false;
+      }
     }
+  }
+}
+
+// Task callback for handling music playback.
+void musicTaskCallback() {
+  checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
+
+  // Pick up the current track title once the audio board has returned it.
+  if(checkTrackTitle()) {
+  #ifdef ESP32
+    notifyWSClients(); // Push the new title to the web UI.
+  #endif
   }
 }
 
@@ -379,10 +430,9 @@ void mainLoop() {
   // If we haven't told the wand we're done booting yet, do that now.
   if(!b_wand_setup_finished) {
     b_wand_setup_finished = true;
-    packSerialSend(P_POST_FINISH);
+    wandSerialSend(A_POST_FINISH);
   }
 
-  checkMusic();
   checkSwitches();
   checkRotaryEncoder();
   checkMenuVibration();
@@ -438,6 +488,14 @@ void mainLoop() {
           }
         }
       }
+
+      /**
+       * Update the visualizations during music playback when the pack is OFF.
+       * These methods should handle confirming that any ramp-down has completed.
+       */
+      vuMeter->drawPowercell();
+      vuMeter->drawCyclotron();
+      vuMeter->drawInnerCake();
     break;
 
     case MODE_ON:
@@ -606,11 +664,23 @@ void mainLoop() {
 
 // The main loop of the program which manages all system operations which must occur on every loop.
 void loop() {
-  #ifdef ESP32
+#ifdef ESP32
   if(b_initial_wifi_setup_finished) {
-  #endif
+#endif
+
   // Update the available audio device.
   updateAudio();
+
+  // Obtain the latest VU data from music, if playing and available.
+  if(vuMeter->pollMusicVU()) {
+  #ifdef ESP32
+    sendMusicVU(); // Emit an event for changed VU data.
+  #endif
+
+    // Mirror the same change to the Attenuator and Wand.
+    attenuatorSerialSend(A_MUSIC_VU);
+    wandSerialSend(A_MUSIC_VU);
+  }
 
   // Check for any new serial commands were received from the Neutrona Wand.
   checkWand();
@@ -628,9 +698,6 @@ void loop() {
     if(!b_demo_light_mode || !b_first_boot || (b_demo_light_mode && WAND_CONN_STATE == WAND_CONNECTED) || (b_demo_light_mode && WAND_CONN_STATE != WAND_CONNECTED && WAND_CONN_STATE != WAND_SYNCING && ms_wand_check.remaining() < 1)) {
       // Handle any actions after POST event.
       mainLoop();
-
-      // Update the LEDs.
-      updateLEDs();
     }
   }
   else {
@@ -639,6 +706,7 @@ void loop() {
   }
 #ifdef ESP32
   }
+
   // The ESP32 uses a dual-core CPU with the loop() executing in Core0 by default.
   // Using vTaskDelay even without core-pinning will allow other tasks to run on Core1.
   // Features such as networking, WiFi, and OTA updates can benefit from this delay.
@@ -650,36 +718,48 @@ void loop() {
   // Get the current temperature from the HDC1080 sensor.
   readTemperature();
 
-  // Take action with Wifi based on user preference and presence of the Attenuator.
-  switch(WIFI_USER_MODE) {
-    case WIFI_DISABLED:
-      shutdownWireless(); // Keep the WiFi off (function will only take action if WiFi is still on).
-    break;
+  // Keep WiFi enabled when requested, regardless of the Attenuator connection.
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
+    WIFI_USER_MODE = WIFI_ENABLED;
+    if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+      restartWireless();
+    }
+  }
+  else {
+    // Take action with Wifi based on user preference and presence of the Attenuator.
+    switch(WIFI_USER_MODE) {
+      case WIFI_DISABLED:
+        shutdownWireless(); // Keep the WiFi off (function will only take action if WiFi is still on).
+      break;
 
-    case WIFI_ENABLED:
-      // Force the WiFi to remain on, disregarding any Attenuator connection.
-      if(!b_httpd_started && b_pack_post_finish) {
-        // Begin by setting up WiFi as a prerequisite to all else.
-        restartWireless();
-      }
-    break;
+      case WIFI_ENABLED:
+        // Force the WiFi to remain on, disregarding any Attenuator connection.
+        if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+          // Begin by setting up WiFi as a prerequisite to all else.
+          restartWireless();
+        }
+      break;
 
-    case WIFI_DEFAULT:
-    default:
-      // Take action based solely on the presence of the Attenuator (Connected = WiFi Off, Disconnected = WiFi On).
-      if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
-        // Turn off WiFi and the web server if the Attenuator is connected.
-        shutdownWireless();
-      }
-      else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !b_httpd_started && b_pack_post_finish) {
-        // Begin by setting up WiFi as a prerequisite to all else when either disconnected or there was a known a protocol mismatch.
-        restartWireless();
-      }
-    break;
+      case WIFI_DEFAULT:
+      default:
+        // Take action based solely on the presence of the Attenuator (Connected = WiFi Off, Disconnected = WiFi On).
+        if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
+          // Turn off WiFi and the web server if the Attenuator is connected.
+          shutdownWireless();
+        }
+        else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !wirelessMgr->isWifiActive() && b_pack_post_finish) {
+          // Begin by setting up WiFi as a prerequisite to all else when either disconnected or there was a known a protocol mismatch.
+          restartWireless();
+        }
+      break;
+    }
   }
 
   if(!b_initial_wifi_setup_finished) {
     b_initial_wifi_setup_finished = true;
   }
 #endif
+
+  // Task execution via the scheduler.
+  schedule.execute();
 }

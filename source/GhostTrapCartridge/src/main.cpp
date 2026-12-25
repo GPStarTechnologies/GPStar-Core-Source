@@ -1,6 +1,6 @@
 /**
  *   GPStar Ghost Trap - Ghostbusters Props, Mods, and Kits.
- *   Copyright (C) 2025 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2025 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Nomake Wan <nomake_wan@yahoo.co.jp>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
@@ -21,10 +21,6 @@
 
 // Required for PlatformIO
 #include <Arduino.h>
-
-// Suppress warning about SPI hardware pins
-// Define this before including <FastLED.h>
-#define FASTLED_INTERNAL
 
 // PROGMEM macro
 #define PROGMEM_READU32(x) pgm_read_dword_near(&(x))
@@ -51,6 +47,10 @@
 #include <SoftwareSerial.h>
 #include <SerialTransfer.h>
 #include <Wire.h>
+
+// Shared Libraries
+#define GPSTAR_IR_RX_ONLY
+#include <InfraredManager.hpp>
 
 // Local Files
 #include "Configuration.h"

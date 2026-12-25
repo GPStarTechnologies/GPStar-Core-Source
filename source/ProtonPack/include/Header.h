@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,8 +30,6 @@
   #define TEMP_SDA 21
 
   #define NFILTER_SMOKE_PIN 3 // Primary smoke machine output, usually in the N-Filter.
-  #define CYCLOTRON_LED_PIN 4 // Data pin for Cyclotron LED panel and LED ring in the cake (+cavity LEDs).
-  #define PACK_LED_PIN 5 // Data pin for the Power Cell and Outer Cyclotron (lid) addressable LEDs.
   #define NFILTER_FAN_PIN 6 // Fan for the primary smoke machine.
   #define ION_ARM_SWITCH_PIN 7 // Switch underneath the Ion Arm.
   #define PACK_STATUS_LED_PIN 8 // V1.5 GPStar Proton Pack onboard LED pin.
@@ -42,8 +40,6 @@
   #define VIBRATION_TOGGLE_PIN 17 // Master switch to turn all vibration features on or off.
   #define YEAR_TOGGLE_PIN 18 // Switch to toggle between system year modes on the fly.
   #define CYCLOTRON_LID_SWITCH_PIN 38 // Pin used for Cyclotron lid detection capability.
-  #define EXPANSION1_LED_PIN 41 // Data pin for addressable LEDs as future expansion.
-  #define EXPANSION2_LED_PIN 42 // Data pin for addressable LEDs as future expansion.
   #define VIBRATION_PIN 45 // Pin for the vibration motor.
   #define BOOSTER_TUBE_FAN_PIN 46 // Fan for the secondary smoke machine.
   #define BOOSTER_TUBE_SMOKE_PIN 48 // Secondary smoke machine output, usually in the booster tube.
@@ -58,7 +54,6 @@
   #define CYCLOTRON_SWITCH_LED_G2_PIN 9 // Decorative green LED 2.
   #define YEAR_TOGGLE_LED_PIN 10 // Year mode switch LED (Green).
   #define VIBRATION_TOGGLE_LED_PIN 11 // Vibration on/off switch LED (Yellow).
-  #define CYCLOTRON_LED_PIN 13 // Data pin for Cyclotron LED panel and LED ring in the cake (+cavity LEDs).
   #define RIBBON_CABLE_SWITCH_PIN 23 // Switch to detect if the ribbon cable has been removed.
   #define PACK_STATUS_LED_PIN 24 // V1.5 GPStar Proton Pack onboard LED pin.
   #define YEAR_TOGGLE_PIN 25 // Switch to toggle between system year modes on the fly.
@@ -74,144 +69,7 @@
   #define VIBRATION_PIN 45 // Pin for the vibration motor.
   #define NFILTER_LED_PIN 46 // (Optional) Use a white LED with a forward voltage of 3.0-3.2 and up to 20mA forward current.
   #define CYCLOTRON_LID_SWITCH_PIN_DIY 51 // Legacy pin used for some DIY pack builds.
-  #define PACK_LED_PIN 53 // Data pin for the Power Cell and Outer Cyclotron addressable LEDs.
 #endif
-
-/*
- * The HasLab Power Cell has 13 LEDs.
- */
-#define HASLAB_POWERCELL_LED_COUNT 13
-
-/*
- * The GPStar and Frutto Power Cell has 15 LEDs.
- */
-#define MAX_POWERCELL_LED_COUNT 15
-
-/*
- * Support for 4-LED DIY packs.
- */
- #define QUAD_CYCLOTRON_LED_COUNT 4
-
-/*
- * The HasLab Cyclotron Lid has 12 LEDs (4x3)
- * However, configuration is subject to the stock pack type:
- * - Afterlife: Each of the 4 lenses has 3 LEDs in an arc.
- * - 1984: Each of the 4 lenses has 3 LEDs in a triangle.
- */
-#define HASLAB_CYCLOTRON_LED_COUNT 12
-
-/*
- * The Frutto Cyclotron Lid has 20 LEDs.
- */
-#define FRUTTO_CYCLOTRON_LED_COUNT 20
-
-/*
- * The GPStar and Frutto Max Cyclotron Lid has 36 LEDs.
- */
-#define MAX_CYCLOTRON_LED_COUNT 36
-
-/*
- * Set the number of steps for the Outer Cyclotron (lid).
- */
-#define OUTER_CYCLOTRON_LED_MAX 40
-
-/*
- * Set the number of LEDs for the optional Inner Cyclotron panel board.
- * This is not the single traditional LEDs, but the optional board with 8 pixels instead.
- */
-#define INNER_CYCLOTRON_LED_PANEL_MAX 8
-
-/*
- * Set the number of steps for the Inner Cyclotron (cake).
- */
-#define INNER_CYCLOTRON_CAKE_LED_MAX 36
-
-/*
- * Set the number of steps for the Inner Cyclotron (cavity).
- */
-#define INNER_CYCLOTRON_CAVITY_LED_MAX 20
-
-/*
- * The gpstar N-Filter expects 7 LEDs.
- */
-#define JEWEL_NFILTER_LED_COUNT 7
-
-/*
- * The FastLED library disables interrupts when it changes values on addressable LEDs.
- * This takes ~30μs (about 30 microseconds) per LED for changes for common 3-wire circuits,
- * such as the WS281* type LEDs which are commonly used across this kit. Essentially this
- * means "mo' lights, mo' problems" in terms of disrupting things like serial data.
- * https://github.com/FastLED/FastLED/wiki/Interrupt-problems
- *
- * In the case of the Proton Pack we have 2 chains of addressable LEDs:
- *  1) The "pack" lights which consist of the Powercell, Cyclotron, and N-Filter.
- *  2) The inner cyclotron "cake" plus anything beyond that point.
- *
- * So for every 100 LEDs at 30μs each to update, that's 3ms of interrupt disruption. For
- * a microcontroller that's a lot of time so we need to keep those updates to a minimum.
- * The best way to do that while still providing all of the lights desired is to keep those
- * chains of lights to a minimum where possible. Thus, we only support a certain # of LEDs.
- */
-
-/*
- * Total number of LEDs in the standard Proton Pack configuration.
- * Power Cell and Cyclotron Lid LEDs + optional N-Filter NeoPixel.
- *    25 LEDs in the stock HasLab kit: 13 in the Power Cell and 12 in the Cyclotron lid.
- *    Add 7 (now 32 in total) for a NeoPixel jewel that you can put into the N-Filter (optional)
- *    That jewel chains off Cyclotron lens assembly #4 in the lid (top left lens).
- * Max 62 LEDs: 15 for the Power Cell, 40 for the Cyclotron lid, and 7 for the jewel.
- */
-const uint8_t i_max_pack_leds = MAX_POWERCELL_LED_COUNT + OUTER_CYCLOTRON_LED_MAX;
-const uint8_t i_nfilter_jewel_leds = JEWEL_NFILTER_LED_COUNT;
-
-/*
- * Total number of LEDs in the optional inner cyclotron configuration.
- * Max 64 LEDs is possible before degradation of serial communications!
- * - Up to 8 LEDs for the inner panel by Frutto Technology.
- * - Up to 36 LEDs for the largest ring provided by GPStar kits.
- * - Optionally, up to 20 LEDs for the "sparking" effect in the cavity.
- */
-const uint8_t i_max_inner_cyclotron_leds = INNER_CYCLOTRON_LED_PANEL_MAX + INNER_CYCLOTRON_CAKE_LED_MAX + INNER_CYCLOTRON_CAVITY_LED_MAX;
-
-/*
- * Updated count of all the LEDs plus the N-Filter jewel.
- * This gets updated by the system if the wand changes the led count in the EEPROM menu system.
- */
-uint8_t i_pack_num_leds = i_powercell_num_leds + i_cyclotron_num_leds + i_nfilter_jewel_leds;
-
-/*
- * Which LED the N-Filter jewel LEDs start.
- * This gets updated by the system if the wand changes the LED count in the EEPROM menu system.
- */
-uint8_t i_vent_light_start = i_powercell_num_leds + i_cyclotron_num_leds;
-
-/*
- * Proton Pack Power Cell and Cyclotron lid LED pin.
- */
-CRGB pack_leds[MAX_POWERCELL_LED_COUNT + OUTER_CYCLOTRON_LED_MAX + JEWEL_NFILTER_LED_COUNT];
-
-/*
- * Inner Cyclotron LEDs (optional).
- * Max number of LEDs supported = 64.
- * Maximum expected LEDs for the Inner Switch Panel is 8.
- * Maximum allowed LEDs for the Inner Cyclotron Cake is 36.
- * Maximum allowed LEDs for the Inner Cyclotron Cavity is 20.
- */
-CRGB cyclotron_leds[INNER_CYCLOTRON_LED_PANEL_MAX + INNER_CYCLOTRON_CAKE_LED_MAX + INNER_CYCLOTRON_CAVITY_LED_MAX];
-
-/*
- * Delay for fastled to update the addressable LEDs.
- * We have up to 126 addressable LEDs if using NeoPixel jewel in the N-Filter, a ring
- * for the Inner Cyclotron, and the optional "sparking" cyclotron cavity LEDs.
- * 0.0312 ms to update each LED, then a 0.05 ms resting period once all are updated.
- * So 4 ms should be okay. Let's bump it up to 5 just in case.
- * For cyclotrons with high density LEDs, increase this based on the cyclotron speed multiplier to simulate a faster spinning cyclotron.
- * This works by "skipping frames" in the animation, which can be done up until about 15 ms.
- * After 15ms it will become painfully obvious to most people that the animation is not smooth.
- */
-#define FAST_LED_UPDATE_MS 5
-uint8_t i_fast_led_delay = FAST_LED_UPDATE_MS;
-millisDelay ms_fast_led;
 
 /*
  * Power Cell LEDs control.
@@ -222,8 +80,8 @@ millisDelay ms_powercell;
 bool b_powercell_updating = false;
 uint8_t i_powercell_multiplier = 1;
 bool b_powercell_sound_loop = false;
-const uint8_t powercell_15_invert[15] PROGMEM = { 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
 const uint8_t powercell_15[15] PROGMEM = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+const uint8_t powercell_15_invert[15] PROGMEM = { 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
 const uint8_t powercell_13[13] PROGMEM = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
 const uint8_t powercell_13_invert[13] PROGMEM = { 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
 
@@ -275,10 +133,10 @@ bool b_1984_led_start = true;
 millisDelay ms_cyclotron;
 millisDelay ms_cyclotron_slime_effect;
 millisDelay ms_fadeout;
-rampUnsignedInt r_outer_cyclotron_ramp;
+SpeedRamp r_outer_cyclotron_ramp;
 bool b_cyclotron_led_fading_in[OUTER_CYCLOTRON_LED_MAX] = {false};
-ramp r_cyclotron_led_fade_out[OUTER_CYCLOTRON_LED_MAX] = {};
-ramp r_cyclotron_led_fade_in[OUTER_CYCLOTRON_LED_MAX] = {};
+FadeRamp r_cyclotron_led_fade_out[OUTER_CYCLOTRON_LED_MAX] = {};
+FadeRamp r_cyclotron_led_fade_in[OUTER_CYCLOTRON_LED_MAX] = {};
 uint8_t i_cyclotron_led_value[OUTER_CYCLOTRON_LED_MAX] = {0};
 uint8_t i_cyclotron_fake_ring_counter = 0; // Counter used by the ring simulation code to count how many times we have processed the "0" value in the matrix.
 bool b_cyclotron_lid_on = true; // Tracks actual state of cyclotron lid (on = covered/attached).
@@ -305,14 +163,13 @@ enum INNER_CYC_PANEL_MODES INNER_CYC_PANEL_MODE = PANEL_RGB_DYNAMIC;
  * Inner Cyclotron NeoPixel ring ramp control.
  */
 millisDelay ms_cyclotron_ring;
-rampUnsignedInt r_inner_cyclotron_ramp;
+SpeedRamp r_inner_cyclotron_ramp;
 const uint16_t i_inner_ramp_delay = 300;
 int8_t i_led_cyclotron_ring = 0; // Current LED for the inner cyclotron ring.
 int8_t i_led_cyclotron_cavity = 0; // Current LED for the cyclotron cavity.
 bool b_inner_ramp_up = true; // Gotta start up before you can wind down.
 bool b_inner_ramp_down = false; // Opposite of the ramp_up value, naturally.
 bool b_fading_out_frozen = false; // Used in Frozen Empire to flag that we should be fading out.
-bool b_inner_cavity_inverted = false; // Used in case the user installed their inner cavity LEDs in reverse.
 uint16_t i_inner_current_ramp_speed = i_inner_ramp_delay; // Begin by defaulting to the inner ramp delay (this will be adjusted by the cyclotron multiplier at runtime).
 uint8_t i_inner_cyclotron_panel_num_leds = INNER_CYCLOTRON_LED_PANEL_MAX; // Addressable RGB LEDs on the optional inner cyclotron LED switch plate panel PCB, not the individual LEDs.
 const uint8_t i_ic_panel_start = 0; // Will always be 0 no matter what configuration is in use.
@@ -366,6 +223,7 @@ const uint8_t i_vibration_idle_level_1984 = 38; // 1984/1989 idle level is 15%.
 const uint8_t i_vibration_level_min = 30; // Minimum vibration level is 11.7%.
 uint8_t i_vibration_level = i_vibration_level_min;
 uint8_t i_vibration_level_prev = i_vibration_level_min;
+uint8_t i_pack_vibration_level = 0;
 millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing in the vibration menu.
 
 /*
@@ -378,7 +236,8 @@ bool b_vibration_switch_on = true;
  * Overheating and smoke timers for NFILTER_SMOKE_PIN.
  */
 millisDelay ms_overheating;
-const uint16_t i_overheating_delay = 4000;
+const uint16_t i_overheating_delay = 4000; // Delay for Lite kit behavior.
+uint16_t i_overheat_remaining = 0; // Remaining time in tenths of a second.
 bool b_overheating = false;
 bool b_venting = false;
 millisDelay ms_smoke_timer;
@@ -507,18 +366,6 @@ enum pack_led_dim_control {
 uint8_t pack_dim_toggle = DIM_POWERCELL;
 
 /*
- * LED Devices.
- */
-enum device {
-  POWERCELL,
-  CYCLOTRON_OUTER,
-  CYCLOTRON_INNER,
-  CYCLOTRON_CAVITY,
-  CYCLOTRON_PANEL,
-  VENT_LIGHT
-};
-
-/*
  * System preference ENUM holders.
  * Stores temporary or last-saved theme (year) the Proton Pack operates in.
  */
@@ -562,12 +409,10 @@ bool b_received_prefs_wand = false;
 /*
  * Function prototypes.
  */
-void packSerialSend(uint8_t i_command, uint16_t i_value);
-void packSerialSend(uint8_t i_command);
-void packSerialSendData(uint8_t i_message);
-void attenuatorSerialSend(uint8_t i_command, uint16_t i_value);
-void attenuatorSerialSend(uint8_t i_command);
-void attenuatorSendData(uint8_t i_message);
+void wandSerialSend(uint16_t i_command, uint16_t i_value);
+void wandSerialSend(uint16_t i_command);
+void attenuatorSerialSend(uint16_t i_command, uint16_t i_value);
+void attenuatorSerialSend(uint16_t i_command);
 void checkAttenuator();
 void checkWand();
 void powercellDraw(uint8_t i_start = 0);
@@ -581,6 +426,7 @@ void powercellDraw(uint8_t i_start = 0);
 #ifdef ESP32
   enum WIFI_USER_MODES { WIFI_DEFAULT, WIFI_ENABLED, WIFI_DISABLED };
   enum WIFI_USER_MODES WIFI_USER_MODE = WIFI_DEFAULT;
+  enum WIFI_USER_MODES WIFI_BOOT_MODE = WIFI_DISABLED;
   bool b_initial_wifi_setup_finished = false; // Used to offset demo light mode startup by 1 loop.
 #endif
 

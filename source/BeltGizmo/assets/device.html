@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body class="settings-page">
     <h1 id="top">Device Settings</h1>
     <div class="block left">
       <p>
@@ -24,7 +24,7 @@
     <h1>General Options</h1>
     <div class="block left">
       <div class="setting">
-        <b>Private Network:</b>
+        <label for="wifiName">Private Network:</label>
         <input
           type="text"
           id="wifiName"
@@ -34,21 +34,55 @@
           title="Only letters, numbers, hyphens, and underscores are allowed, up to 32 characters."
         />
       </div>
-      <div class="setting">
-        <b>Nixie Tube Count:</b>
+      <div class="setting select-row">
+        <label for="nixieCount">Nixie Tube Count:</label>
         <select id="nixieCount" name="nixieCount">
           <option value="7">7 (MrKiou)</option>
           <option value="8">8 (Prop)</option>
           <option value="10">10 (Stunt)</option>
         </select>
       </div>
-      <div class="setting">
-        <b>LED Color Type:</b>
+      <div class="setting select-row">
+        <label for="ledType">LED Color Type:</label>
         <select id="ledType" name="ledType">
-          <option value="1">RGB</option>
-          <option value="2">GRB</option>
-          <option selected value="3">GBR</option>
+          <option value="0">RGB</option>
+          <option value="1">GRB</option>
+          <option selected value="2">GBR</option>
         </select>
+      </div>
+      <div class="setting select-row">
+        <label for="maxBrightness">Max Brightness:</label>
+        <select id="maxBrightness" name="maxBrightness">
+          <option value="26">10%</option>
+          <option value="51">20%</option>
+          <option value="77">30%</option>
+          <option value="102">40%</option>
+          <option value="128">50%</option>
+          <option value="153">60%</option>
+          <option value="179">70%</option>
+          <option value="204">80%</option>
+          <option value="230">90%</option>
+          <option value="255">100%</option>
+        </select>
+      </div>
+      <div class="setting select-row">
+        <label for="defaultWandPower">Default Power Level:</label>
+        <select id="defaultWandPower" name="defaultWandPower">
+          <option value="1">1 (Slow)</option>
+          <option value="2">2 (Slower)</option>
+          <option value="3">3 (Medium)</option>
+          <option value="4">4 (Faster)</option>
+          <option value="5">5 (Fast)</option>
+        </select>
+      </div>
+      <div class="setting">
+        <label class="toggle-switchy" data-text="yesno" data-label="left">
+          <input id="invertDirection" name="invertDirection" type="checkbox" />
+          <span class="toggle">
+            <span class="switch"></span>
+          </span>
+          <span class="label">Invert Direction:</span>
+        </label>
       </div>
     </div>
 
@@ -68,6 +102,9 @@
       function onLoad(event) {
         // Wait 0.1s for page to fully load.
         setTimeout(getSettings, 100);
+
+        // Initialize contextual help system
+        initializeHelp("device");
       }
 
       function getSettings() {
@@ -79,7 +116,10 @@
               // Update fields with the current values, or supply an expected default as necessary.
               setValue("wifiName", settings.wifiName || "");
               setValue("nixieCount", settings.nixieCount || 7); // Default: 7 Nixie Tubes (MrKiou)
-              setValue("ledType", settings.ledType || 3); // Default: GBR
+              setValue("ledType", settings.ledType ?? 2); // Default: GBR
+              setValue("maxBrightness", settings.maxBrightness || 255); // Default to 100%
+              setValue("defaultWandPower", settings.defaultWandPower || 1); // Default to 1
+              setToggle("invertDirection", settings.invertDirection || false); // Default to false
             }
           } else if (this.readyState == 4) {
             // Handle error responses
@@ -91,29 +131,34 @@
       }
 
       function saveSettings() {
-        // Do not allow saving if the new SSID is too short/long, or illegal.
+        // Do not allow saving if the new SSID is too short/long, or illegal (only validate if a value is provided).
         var wifiName = getText("wifiName");
-        if (wifiName.length < 8) {
-          alert("Error: Network name must be more than 8 characters.");
-          return;
-        }
-        if (wifiName.length > 32) {
-          // Field input size should disallow this, but check just in case.
-          alert("Error: Network name cannot exceed 32 characters.");
-          return;
-        }
-        var ssidRegex = /^[a-zA-Z0-9-_]*$/;
-        if (!ssidRegex.test(wifiName)) {
-          // The name for the SSID must conform to RFC standards which limits the allowed characters.
-          alert("Error: Network name may only contain letters, numbers, hyphens, and underscores.");
-          return;
+        if (wifiName.length > 0) {
+          if (wifiName.length < 8) {
+            alert("Error: Network name must be more than 8 characters.");
+            return;
+          }
+          if (wifiName.length > 32) {
+            // Field input size should disallow this, but check just in case.
+            alert("Error: Network name cannot exceed 32 characters.");
+            return;
+          }
+          var ssidRegex = /^[a-zA-Z0-9-_]*$/;
+          if (!ssidRegex.test(wifiName)) {
+            // The name for the SSID must conform to RFC standards which limits the allowed characters.
+            alert("Error: Network name may only contain letters, numbers, hyphens, and underscores.");
+            return;
+          }
         }
 
         // Saves current settings to attenuator, updating runtime variables and making changes immediately effective.
         var settings = {
           wifiName: wifiName,
           nixieCount: getInt("nixieCount") || 7,
-          ledType: getInt("ledType") || 3,
+          ledType: getInt("ledType") ?? 2,
+          maxBrightness: getInt("maxBrightness") || 255,
+          defaultWandPower: getInt("defaultWandPower") || 1,
+          invertDirection: getToggle("invertDirection") || false,
         };
         var body = JSON.stringify(settings);
 

@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -429,12 +429,17 @@ void checkDeviceAction() {
       }
 
       // Top white light.
+      // This creates a blinking effect by toggling the physical vent light control,
+      // based on whether the addressable LED animation is currently lit or dark/off.
       if(ms_white_light.justFinished()) {
         ms_white_light.repeat();
-        if(vent_leds[1]) {
+        auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+        if(ventMgr.getPixelColor(1) != LED_RGB_BLACK) {
+          // LED is currently lit (has color), so turn off the physical control
           ventTopLightControl(false);
         }
         else {
+          // LED is currently off (black), so turn on the physical control
           ventTopLightControl(true);
         }
       }

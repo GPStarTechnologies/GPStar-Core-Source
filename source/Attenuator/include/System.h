@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -96,7 +96,7 @@ void sendStreamModeCommand(STREAM_MODES new_mode) {
   debugf("sendStreamModeCommand() called with mode: %d\n", new_mode);
 
   if(gpstarSystem.supportsStreamMode(new_mode)) {
-    attenuatorSerialSend(A_SET_STREAM_MODE, (uint8_t)new_mode);
+    packSerialSend(A_SET_STREAM_MODE, (uint8_t)new_mode);
   }
 }
 
@@ -171,11 +171,15 @@ bool changeStreamMode(ENCODER_STATES direction) {
  */
 void deviceBodyLightsOff() {
   // Turn off the body LEDs by setting to black.
-  if(device_leds[i_device_led[1]] != CRGB::Black) {
-    device_leds[i_device_led[1]] = getHueAsRGB(i_device_led[1], C_BLACK);
+  auto& mgr = LightingManager::getInstance();
+  uint8_t led_upper = mgr.getMappedIndex(UPPER_LED);
+  uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
+
+  if(mgr.getPixelColor(led_upper) != LED_RGB_BLACK) {
+    mgr.setPixelColor(led_upper, C_BLACK);
   }
-  if(device_leds[i_device_led[2]] != CRGB::Black) {
-    device_leds[i_device_led[2]] = getHueAsRGB(i_device_led[2], C_BLACK);
+  if(mgr.getPixelColor(led_lower) != LED_RGB_BLACK) {
+    mgr.setPixelColor(led_lower, C_BLACK);
   }
 }
 
@@ -238,7 +242,7 @@ void updateTopStatusLED() {
   // ESP - Change top LED colour based on wireless connections.
   if(i_ap_client_count > 0 || i_ws_client_count > 0) {
     // Change to green when clients are connected remotely.
-    i_top_led_colour = C_GREEN;
+    i_top_led_colour = C_DARK_GREEN;
   }
   else {
     // Return to red if no wireless clients are connected.
@@ -251,12 +255,15 @@ void updateTopStatusLED() {
   }
 
   // Update the top LED based on certain system statuses.
+  auto& mgr = LightingManager::getInstance();
+  uint8_t led_top = mgr.getMappedIndex(TOP_LED);
+
   switch(MENU_LEVEL) {
     case MENU_1:
       // Keep indicator solid when in this menu level (indicates default/stable).
       ms_top_blink.stop(); // Stop the blink timer which won't be used at this menu level.
       b_top_led_alt = false; // Denotes LED is not in an off (blinking) state, but solid.
-      device_leds[i_device_led[0]] = getHueAsRGB(i_device_led[0], i_top_led_colour, i_top_led_brightness, b_grb_leds);
+      mgr.setPixelColor(led_top, (ColorID)i_top_led_colour, i_top_led_brightness);
     break;
 
     case MENU_2:
@@ -268,11 +275,11 @@ void updateTopStatusLED() {
 
       if(b_top_led_alt) {
         // For an alternate state use yellow to indicate this menu mode.
-        device_leds[i_device_led[0]] = getHueAsRGB(i_device_led[0], C_YELLOW, i_top_led_brightness, b_grb_leds);
+        mgr.setPixelColor(led_top, (ColorID)C_YELLOW, i_top_led_brightness);
       }
       else {
         // Return to normal brightness for the current top LED colour.
-        device_leds[i_device_led[0]] = getHueAsRGB(i_device_led[0], i_top_led_colour, i_top_led_brightness, b_grb_leds);
+        mgr.setPixelColor(led_top, (ColorID)i_top_led_colour, i_top_led_brightness);
       }
     break;
 
@@ -285,11 +292,11 @@ void updateTopStatusLED() {
 
       if(b_top_led_alt) {
         // For an alternate state use white to indicate this menu mode.
-        device_leds[i_device_led[0]] = getHueAsRGB(i_device_led[0], C_WHITE, i_top_led_brightness, b_grb_leds);
+        mgr.setPixelColor(led_top, C_WHITE, i_top_led_brightness);
       }
       else {
         // Return to the normal, current top LED colour.
-        device_leds[i_device_led[0]] = getHueAsRGB(i_device_led[0], i_top_led_colour, i_top_led_brightness, b_grb_leds);
+        mgr.setPixelColor(led_top, (ColorID)i_top_led_colour, i_top_led_brightness);
       }
     break;
   }
@@ -301,17 +308,20 @@ void updateTopStatusLED() {
 void updateBodyLEDs() {
   // Set upper LED based on alarm or overheating state, when connected.
   // Otherwise, use the standard pattern/colour for illumination.
+  auto& mgr = LightingManager::getInstance();
+  uint8_t led_upper = mgr.getMappedIndex(UPPER_LED);
+
   if(b_pack_alarm || b_overheating) {
-    device_leds[i_device_led[1]] = getHueAsRGB(i_device_led[1], C_RED_FADE, 255, b_grb_leds);
+    mgr.setPixelColor(led_upper, C_RED_FADE);
   }
   else {
     switch(RAD_LENS_IDLE) {
       case ORANGE_FADE:
-        device_leds[i_device_led[1]] = getHueAsRGB(i_device_led[1], C_ORANGE_FADE, 255, b_grb_leds);
+        mgr.setPixelColor(led_upper, C_ORANGE_FADE);
       break;
       case AMBER_PULSE:
       default:
-        device_leds[i_device_led[1]] = getHueAsRGB(i_device_led[1], C_AMBER_PULSE, 255, b_grb_leds);
+        mgr.setPixelColor(led_upper, C_AMBER_PULSE);
       break;
     }
   }
@@ -353,7 +363,7 @@ void updateBodyLEDs() {
     break;
 
     case SPECTRAL_CUSTOM:
-      i_scheme = C_SPECTRAL_CUSTOM;
+      i_scheme = C_CUSTOM;
     break;
 
     default:
@@ -362,14 +372,15 @@ void updateBodyLEDs() {
   }
 
   // Update the lower LED based on the scheme determined above.
+  uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
   if(b_blink_blank) {
     // Turn off when in mid-blink state.
-    if(device_leds[i_device_led[2]] != CRGB::Black) {
-      device_leds[i_device_led[2]] = getHueAsRGB(i_device_led[2], C_BLACK);
+    if(mgr.getPixelColor(led_lower) != LED_RGB_BLACK) {
+      mgr.setPixelColor(led_lower, C_BLACK);
     }
   }
   else {
-    device_leds[i_device_led[2]] = getHueAsRGB(i_device_led[2], i_scheme, 255, b_grb_leds);
+    mgr.setPixelColor(led_lower, (ColorID)i_scheme);
   }
 }
 
@@ -440,21 +451,21 @@ void checkRotaryPress() {
       switch(MENU_LEVEL) {
         case MENU_1:
           // A short, single press should start or stop the music.
-          attenuatorSerialSend(A_MUSIC_START_STOP);
+          packSerialSend(A_MUSIC_START_STOP);
           useVibration(i_vibrate_min_time); // Give a quick nudge.
           sendDebug(F("Rotary: Music Start/Stop"));
         break;
 
         case MENU_2:
           // A short, single press should advance to the next track.
-          attenuatorSerialSend(A_MUSIC_NEXT_TRACK);
+          packSerialSend(A_MUSIC_NEXT_TRACK);
           useVibration(i_vibrate_min_time); // Give a quick nudge.
           sendDebug(F("Rotary: Next Track"));
         break;
 
         case MENU_STREAM:
           if(!b_overheating && !b_pack_alarm) {
-            attenuatorSerialSend(A_MANUAL_QUICK_VENT);
+            packSerialSend(A_MANUAL_QUICK_VENT);
             useVibration(i_vibrate_min_time); // Give a quick nudge.
             sendDebug(F("Rotary: Quick Vent"));
           }
@@ -467,14 +478,14 @@ void checkRotaryPress() {
       switch(MENU_LEVEL) {
         case MENU_1:
           // A double press should mute the pack and wand.
-          attenuatorSerialSend(A_TOGGLE_MUTE);
+          packSerialSend(A_TOGGLE_MUTE);
           useVibration(i_vibrate_min_time); // Give a quick nudge.
           sendDebug(F("Rotary: Toggle Mute"));
         break;
 
         case MENU_2:
           // A double press should move back to the previous track.
-          attenuatorSerialSend(A_MUSIC_PREV_TRACK);
+          packSerialSend(A_MUSIC_PREV_TRACK);
           useVibration(i_vibrate_min_time); // Give a quick nudge.
           sendDebug(F("Rotary: Previous Track"));
         break;
@@ -501,7 +512,7 @@ void checkRotaryPress() {
 
         case MENU_STREAM:
           if(!b_overheating && !b_pack_alarm) {
-            attenuatorSerialSend(A_MANUAL_OVERHEAT);
+            packSerialSend(A_MANUAL_OVERHEAT);
             useVibration(i_vibrate_min_time); // Give a quick nudge.
             sendDebug(F("Rotary: Forced Overheat"));
           }
@@ -533,7 +544,7 @@ void checkRotaryEncoder() {
         // Only do so after 5 turns of the dial (CW).
         i_rotary_count++;
         if(i_rotary_count % 5 == 0) {
-          attenuatorSerialSend(A_WARNING_CANCELLED);
+          packSerialSend(A_WARNING_CANCELLED);
           sendDebug(F("Rotary: Overheat Cancelled"));
           i_rotary_count = 0;
         }
@@ -543,13 +554,13 @@ void checkRotaryEncoder() {
         switch(MENU_LEVEL) {
           case MENU_1:
             // Tell pack to increase overall volume.
-            attenuatorSerialSend(A_VOLUME_INCREASE);
+            packSerialSend(A_VOLUME_INCREASE);
             sendDebug(F("Rotary: Master Volume+"));
           break;
 
           case MENU_2:
             // Tell pack to increase effects volume.
-            attenuatorSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
+            packSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
             sendDebug(F("Rotary: Effects Volume+"));
           break;
 
@@ -571,7 +582,7 @@ void checkRotaryEncoder() {
         // Only do so after 5 turns of the dial (CCW).
         i_rotary_count++;
         if(i_rotary_count % 5 == 0) {
-          attenuatorSerialSend(A_WARNING_CANCELLED);
+          packSerialSend(A_WARNING_CANCELLED);
           sendDebug(F("Rotary: Overheat Cancelled"));
           i_rotary_count = 0;
         }
@@ -581,13 +592,13 @@ void checkRotaryEncoder() {
         switch(MENU_LEVEL) {
           case MENU_1:
             // Tell pack to decrease overall volume.
-            attenuatorSerialSend(A_VOLUME_DECREASE);
+            packSerialSend(A_VOLUME_DECREASE);
             sendDebug(F("Rotary: Master Volume-"));
           break;
 
           case MENU_2:
             // Tell pack to decrease effects volume.
-            attenuatorSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
+            packSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
             sendDebug(F("Rotary: Effects Volume-"));
           break;
 
@@ -649,7 +660,7 @@ void checkUserInputs() {
 
     if(b_left_toggle_on) {
       if(!b_pack_on) {
-        attenuatorSerialSend(A_TURN_PACK_ON);
+        packSerialSend(A_TURN_PACK_ON);
 
         if(!b_comms_open && PACK_CONN_STATE == PACK_CONNECTED && !ms_packsync.isRunning()) {
           // Only force the pack bool to true if in standalone mode.
@@ -659,7 +670,7 @@ void checkUserInputs() {
     }
     else {
       if(b_pack_on) {
-        attenuatorSerialSend(A_TURN_PACK_OFF);
+        packSerialSend(A_TURN_PACK_OFF);
 
         if(!b_comms_open && PACK_CONN_STATE == PACK_CONNECTED && !ms_packsync.isRunning()) {
           // Only force the pack bool to false if in standalone mode.
@@ -678,7 +689,7 @@ void checkUserInputs() {
     }
   }
   else {
-    if(!b_left_toggle_on) {
+    if(!b_left_toggle_on && !(b_enable_bargraph && vuMeter->isVUActive())) {
       if(BARGRAPH_STATE != BG_OFF) {
         bargraphOff(); // Clear all bargraph elements and turn off the device.
       }

@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -142,7 +142,7 @@ PowerMeter packReading;
 
 // Forward function declarations.
 void packStartup(bool fullStartup);
-void wandFiring();
+void wandFiring(uint16_t i_firing_mode = 1);
 void wandStoppedFiring(bool playSounds = true);
 void cyclotronSpeedRevert();
 void packOverheatingStart();
@@ -165,7 +165,7 @@ void powerMeterInit() {
 
   uint8_t i_monitor_status = monitor.begin();
 
-  sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
+  //sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
 
   if(i_monitor_status == 0) {
     // Result of 0 indicates no problems from device detection.
@@ -437,7 +437,7 @@ void updateWandPowerState() {
         b_wand_overheated = false;
 
         // Fake a full-power proton stream setting to the Attenuator
-        attenuatorSerialSend(A_POWER_LEVEL_5);
+        attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
         attenuatorSerialSend(A_SET_STREAM_MODE, (uint8_t)PROTON);
 
         // Tell the Attenuator the pack is powered on
@@ -514,12 +514,12 @@ void updateWandPowerState() {
           if(gpstarPack.getSystemTheme() == SYSTEM_1989 && gpstarPack.getPowerLevel() != LEVEL_4) {
             // In GB2 mode, switch to PL4 for unique GB2 firing sound.
             gpstarPack.setPowerLevel(LEVEL_4);
-            attenuatorSerialSend(A_POWER_LEVEL_4);
+            attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_4);
           }
           else if(gpstarPack.getSystemTheme() != SYSTEM_1989 && gpstarPack.getPowerLevel() != MAX_POWER_LEVEL) {
             // Make sure we are back in PL5 otherwise.
             gpstarPack.setPowerLevel(LEVEL_5);
-            attenuatorSerialSend(A_POWER_LEVEL_5);
+            attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
           }
           f_idle_value = f_sliding_window[0];
           b_firing_intensify = true;
@@ -607,7 +607,7 @@ void checkPowerMeter() {
         b_pack_started_by_meter = false;
         PACK_ACTION_STATE = ACTION_OFF;
         attenuatorSerialSend(A_WAND_OFF);
-        attenuatorSerialSend(A_POWER_LEVEL_5);
+        attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
         attenuatorSerialSend(A_WAND_POWER_AMPS, 0);
       }
     }

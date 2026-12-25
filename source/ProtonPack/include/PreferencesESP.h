@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *   Adapted for ESP32 Preferences API.
  */
 
@@ -58,21 +58,23 @@ struct objLEDEEPROM {
   uint8_t cyclotron_brightness;
   uint8_t inner_cyclotron_brightness;
   uint8_t inner_panel_brightness;
+  uint8_t inner_cyclotron_inverted;
   uint8_t cyclotron_cavity_count;
   uint8_t cyclotron_cavity_type;
   uint8_t cyclotron_cavity_inverted;
   uint8_t inner_cyclotron_led_panel;
   uint8_t powercell_inverted;
   uint8_t cyclotron_single_center_led;
+  uint8_t center_led_fade;
   uint8_t vg_powercell;
   uint8_t vg_cyclotron;
   uint8_t gpstar_audio_led;
+  uint8_t vu_color_theme;
 } gObjLEDEEPROM;
 
 struct objConfigEEPROM {
   uint8_t brass_startup_loop;
   uint8_t cyclotron_direction;
-  uint8_t center_led_fade;
   uint8_t simulate_ring;
   uint8_t smoke_setting;
   uint8_t overheat_strobe;
@@ -99,6 +101,7 @@ struct objConfigEEPROM {
   uint8_t disable_lid_detection;
   uint8_t fadeout_idle_sounds;
   uint8_t fadeout_idle_delay;
+  uint8_t wifi_on_boot;
 } gObjConfigEEPROM;
 
 // Save LED settings to Preferences
@@ -151,15 +154,18 @@ void saveLEDEEPROM() {
   gObjLEDEEPROM.cyclotron_brightness = i_cyclotron_brightness;
   gObjLEDEEPROM.inner_cyclotron_brightness = i_cyclotron_inner_brightness;
   gObjLEDEEPROM.inner_panel_brightness = i_cyclotron_panel_brightness;
+  gObjLEDEEPROM.inner_cyclotron_inverted = b_inner_cyclotron_inverted ? 2 : 1;
   gObjLEDEEPROM.cyclotron_cavity_count = i_inner_cyclotron_cavity_num_leds;
   gObjLEDEEPROM.cyclotron_cavity_type = i_inner_cyclotron_cavity_led_type;
   gObjLEDEEPROM.cyclotron_cavity_inverted = b_inner_cavity_inverted ? 2 : 1;
   gObjLEDEEPROM.inner_cyclotron_led_panel = i_inner_cyclotron_led_panel;
   gObjLEDEEPROM.powercell_inverted = b_powercell_invert ? 2 : 1;
   gObjLEDEEPROM.cyclotron_single_center_led = b_cyclotron_single_led ? 2 : 1;
+  gObjLEDEEPROM.center_led_fade = b_fade_cyclotron_led ? 2 : 1;
   gObjLEDEEPROM.vg_powercell = b_powercell_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.vg_cyclotron = b_cyclotron_colour_toggle ? 2 : 1;
   gObjLEDEEPROM.gpstar_audio_led = b_gpstar_audio_led_enabled ? 2 : 1;
+  gObjLEDEEPROM.vu_color_theme = vuMeter->getColorTheme();
 
   if(preferences.begin("led", false)) {
     preferences.putBytes("led", &gObjLEDEEPROM, sizeof(gObjLEDEEPROM));
@@ -195,7 +201,7 @@ void clearLEDEEPROM() {
 // Save config settings to Preferences
 void saveConfigEEPROM() {
   // Convert the current EEPROM volume value into a percentage.
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   uint8_t i_pack_vibration = 4; // 1 = always, 2 = when firing, 3 = off, 4 = default.
   switch(VIBRATION_MODE_EEPROM) {
@@ -223,7 +229,6 @@ void saveConfigEEPROM() {
 
   gObjConfigEEPROM.brass_startup_loop = b_brass_startup_loop ? 2 : 1;
   gObjConfigEEPROM.cyclotron_direction = b_clockwise ? 2 : 1;
-  gObjConfigEEPROM.center_led_fade = b_fade_cyclotron_led ? 2 : 1;
   gObjConfigEEPROM.simulate_ring = b_cyclotron_simulate_ring ? 2 : 1;
   gObjConfigEEPROM.smoke_setting = b_smoke_enabled ? 2 : 1;
   gObjConfigEEPROM.overheat_strobe = b_overheat_strobe ? 2 : 1;
@@ -250,6 +255,7 @@ void saveConfigEEPROM() {
   gObjConfigEEPROM.disable_lid_detection = b_disable_lid_detection ? 2 : 1;
   gObjConfigEEPROM.fadeout_idle_sounds = b_fadeout_idle_sounds ? 2 : 1;
   gObjConfigEEPROM.fadeout_idle_delay = i_idle_fadeout_delay / 1000;
+  gObjConfigEEPROM.wifi_on_boot = WIFI_BOOT_MODE == WIFI_ENABLED;
 
   if(preferences.begin("config", false)) {
     preferences.putBytes("config", &gObjConfigEEPROM, sizeof(gObjConfigEEPROM));
@@ -278,6 +284,7 @@ void clearConfigEEPROM() {
   }
 
   gObjConfigEEPROM = {};
+  WIFI_BOOT_MODE = WIFI_DISABLED;
 
   updateCRCEEPROM(eepromCRC());
 }
@@ -287,6 +294,8 @@ void readEEPROM() {
   uint32_t storedCrc = getCRCEEPROM();
   uint32_t calcCrc = eepromCRC();
   if(storedCrc == calcCrc) {
+    WIFI_BOOT_MODE = gObjConfigEEPROM.wifi_on_boot ? WIFI_ENABLED : WIFI_DISABLED;
+
     if(gObjLEDEEPROM.powercell_count == HASLAB_POWERCELL_LED_COUNT || gObjLEDEEPROM.powercell_count == MAX_POWERCELL_LED_COUNT) {
       i_powercell_num_leds = gObjLEDEEPROM.powercell_count;
 
@@ -373,12 +382,21 @@ void readEEPROM() {
       }
     }
 
+    if(gObjLEDEEPROM.inner_cyclotron_inverted > 0 && gObjLEDEEPROM.inner_cyclotron_inverted < 3) {
+      b_inner_cyclotron_inverted = (gObjLEDEEPROM.inner_cyclotron_inverted > 1);
+    }
+
     if(gObjLEDEEPROM.cyclotron_cavity_inverted > 0 && gObjLEDEEPROM.cyclotron_cavity_inverted < 3) {
       b_inner_cavity_inverted = (gObjLEDEEPROM.cyclotron_cavity_inverted > 1);
     }
 
     if(gObjLEDEEPROM.powercell_inverted > 0 && gObjLEDEEPROM.powercell_inverted < 3) {
       b_powercell_invert = (gObjLEDEEPROM.powercell_inverted > 1);
+    }
+
+    if(gObjLEDEEPROM.center_led_fade > 0 && gObjLEDEEPROM.center_led_fade < 3) {
+      b_fade_cyclotron_led = (gObjLEDEEPROM.center_led_fade > 1);
+      i_1984_delay = b_fade_cyclotron_led ? CYCLOTRON_DELAY_TVG : CYCLOTRON_DELAY_1984;
     }
 
     if(gObjLEDEEPROM.cyclotron_single_center_led > 0 && gObjLEDEEPROM.cyclotron_single_center_led < 3) {
@@ -441,6 +459,14 @@ void readEEPROM() {
       i_spectral_cyclotron_inner_custom_saturation = gObjLEDEEPROM.cyclotron_inner_spectral_saturation_custom;
     }
 
+    // Transfer custom color values to the Lighting library so they're available when rendering
+    LED_HSV powercellCustom = {i_spectral_powercell_custom_colour, i_spectral_powercell_custom_saturation, 255};
+    LED_HSV cyclotronCustom = {i_spectral_cyclotron_custom_colour, i_spectral_cyclotron_custom_saturation, 255};
+    LED_HSV cyclotronInnerCustom = {i_spectral_cyclotron_inner_custom_colour, i_spectral_cyclotron_inner_custom_saturation, 255};
+    LightingManager::getInstance(DEVICE_POWERCELL).setCustomColorHSV(powercellCustom);
+    LightingManager::getInstance(DEVICE_CYCLOTRON_LID).setCustomColorHSV(cyclotronCustom);
+    LightingManager::getInstance(DEVICE_INNER_CAKE).setCustomColorHSV(cyclotronInnerCustom);
+
     if(gObjLEDEEPROM.powercell_brightness > 19 && gObjLEDEEPROM.powercell_brightness < 101) {
       i_powercell_brightness = gObjLEDEEPROM.powercell_brightness;
     }
@@ -462,6 +488,8 @@ void readEEPROM() {
       setAudioLED(b_gpstar_audio_led_enabled);
     }
 
+    setVUColorTheme(gObjLEDEEPROM.vu_color_theme);
+
     // Update the LED counts for the Proton Pack.
     resetCyclotronLEDs();
     resetInnerCyclotronLEDs();
@@ -473,11 +501,6 @@ void readEEPROM() {
 
     if(gObjConfigEEPROM.cyclotron_direction > 0 && gObjConfigEEPROM.cyclotron_direction < 3) {
       b_clockwise = (gObjConfigEEPROM.cyclotron_direction > 1);
-    }
-
-    if(gObjConfigEEPROM.center_led_fade > 0 && gObjConfigEEPROM.center_led_fade < 3) {
-      b_fade_cyclotron_led = (gObjConfigEEPROM.center_led_fade > 1);
-      i_1984_delay = b_fade_cyclotron_led ? CYCLOTRON_DELAY_TVG : CYCLOTRON_DELAY_1984;
     }
 
     if(gObjConfigEEPROM.simulate_ring > 0 && gObjConfigEEPROM.simulate_ring < 3) {
@@ -565,7 +588,7 @@ void readEEPROM() {
     if(gObjConfigEEPROM.default_system_volume > 0 && gObjConfigEEPROM.default_system_volume < 102) {
       // EEPROM value is from 1 to 101; subtract 1 to get the correct percentage.
       i_volume_master_percentage = gObjConfigEEPROM.default_system_volume - 1;
-      i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+      i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
       i_volume_revert = i_volume_master_eeprom;
       i_volume_master = i_volume_master_eeprom;
     }

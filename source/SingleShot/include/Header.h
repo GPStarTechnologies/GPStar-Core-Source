@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -31,10 +31,8 @@
 #endif
 
 /*
- * Addressable LEDs
- * The device contains 2 GPStar 7-LED jewel arrays: 1 for the barrel, 1 for the cyclotron.
- * The barrel will be the first in the addressable LED chain, while the cyclotron is last.
- * LED #1 is the "top" (near the DIN pin) while #7 is the dead center of the jewel itself.
+ * All input and output pin definitions go here.
+ * Only non-addressable LEDs are defined here.
  */
 #ifdef ESP32
   // For the i2c Bus
@@ -43,49 +41,23 @@
   #define IMU_SCL 47
   #define IMU_SDA 48
 
-  #define SYSTEM_LED_PIN 41
-  #define TOP_LED_PIN 42 // RGB Vent light only for ESP32.
-#else
-  #define SYSTEM_LED_PIN 10
-  #define TOP_LED_PIN 12
-#endif
-
-#define CYCLOTRON_LED_COUNT 7 // GPStar 7-LED Jewel
-#define BARREL_LED_COUNT 7 // GPStar 7-LED Jewel
-CRGB system_leds[CYCLOTRON_LED_COUNT + BARREL_LED_COUNT];
-const uint8_t i_barrel_led = 6; // This will be the index of the light (#7), not the count
-const uint8_t i_num_barrel_leds = BARREL_LED_COUNT; // This will be the number of barrel LEDs
-const uint8_t i_num_cyclotron_leds = CYCLOTRON_LED_COUNT; // This will be the number of cyclotron LEDs
-const uint8_t i_cyclotron_led_start = i_num_barrel_leds; // The first element (index) for the cyclotron.
-
-/*
- * RGB vent lights.
- */
-#define VENT_LEDS_MAX 2 // The maximum number of LEDs for the vent lights. Main vent + top Cliplite.
-CRGB vent_leds[VENT_LEDS_MAX]; // FastLED object array for the RGB top/vent LEDs.
-const uint16_t i_vent_light_update_interval = 150; // FastLED update interval specifically for the top/vent LEDs.
-bool b_vent_lights_changed = false; // Check for whether there was actually a change to prevent superfluous calls to showLeds().
-
-/*
- * Non-addressable LEDs
- * Uses a common object to define and set expected properties for all LEDs
- */
-#ifdef ESP32
-  #define SLO_BLO_LED_PIN 12 // SLO-BLO LED. (Red LED)
   #define CLIPPARD_LED_PIN 3 // LED underneath the Clippard valve. (Orange or White LED)
-  #define BARREL_LED_PIN 41 // Data pin for the addressable LEDs in the barrel.
-  #define BARREL_HAT_LED_PIN 10 // Hat light at front of the blaster near the barrel tip. (Orange LED)
-  #define TOP_HAT_LED_PIN 9 // Hat light at top of the blaster body near vent. (Orange or White LED)
-  #define BARREL_TIP_LED_PIN 46 // White LED at tip of the blaster barrel. (White LED)
+  #define TOP_HAT_LED_PIN 9 // Hat[2] light at top of the device body near vent. (Orange or White LED)
+  #define BARREL_HAT_LED_PIN 10 // Hat[1] light, not used but initialized to ensure it is turned off.
+  #define SLO_BLO_LED_PIN 12 // SLO-BLO LED. (Red LED)
   #define WAND_STATUS_LED_PIN 38 // V1.4 GPStar Neutrona Wand onboard LED pin.
+  // Pin 41 (BARREL_LED_PIN) is referenced in LightConfig.h
+  // Pin 42 (TOP_LED_PIN) is referenced in LightConfig.h
+  #define BARREL_TIP_LED_PIN 46 // LED at tip of the barrel. (White LED)
 #else
   #define SLO_BLO_LED_PIN 8 // SLO-BLO LED. (Red LED)
   #define CLIPPARD_LED_PIN 9 // LED underneath the Clippard valve. (Orange or White LED)
-  #define TOP_LED_PIN 12 // Blinking white light beside the vent on top of the blaster.
-  #define VENT_LED_PIN 13 // Vent light (either stock or RGB LED).
-  #define BARREL_HAT_LED_PIN 22 // Hat[1] light at front of the blaster near the barrel tip. (Orange LED)
-  #define TOP_HAT_LED_PIN 23 // Hat[2] light at top of the blaster body near vent. (Orange or White LED)
-  #define BARREL_TIP_LED_PIN 24 // White LED at tip of the blaster barrel. (White LED)
+  // Pin 10 (BARREL_LED_PIN) is referenced in LightConfig.h
+  // Pin 12 (TOP_LED_PIN) is referenced in LightConfig.h
+  #define VENT_LED_PIN 13 // Vent light (non-RGB).
+  #define BARREL_HAT_LED_PIN 22 // Hat[1] light at front of the device near the barrel tip. (Orange LED)
+  #define TOP_HAT_LED_PIN 23 // Hat[2] light at top of the device body near vent. (Orange or White LED)
+  #define BARREL_TIP_LED_PIN 24 // White LED at tip of the device barrel. (White LED)
   #define WAND_STATUS_LED_PIN 38 // V1.4 GPStar Neutrona Wand onboard LED pin.
 #endif
 
@@ -275,11 +247,11 @@ millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing 
   #define DEVICE_SWITCH_PIN A0
   #define GRIP_SWITCH_PIN A6
 #endif
-Switch switch_intensify(INTENSIFY_SWITCH_PIN); // Considered a primary firing button, though for this device will be an alt-fire.
-Switch switch_activate(ACTIVATE_SWITCH_PIN); // Considered the primary power toggle on the right of the gun box.
+Switch switch_intensify(INTENSIFY_SWITCH_PIN); // Alt-firing button and menu navigation/settings control while in the menu system.
+Switch switch_activate(ACTIVATE_SWITCH_PIN); // Primary power toggle on the right of the gun box.
 Switch switch_device(DEVICE_SWITCH_PIN); // Top right switch on the device. Enables device for firing.
 Switch switch_vent(VENT_SWITCH_PIN); // Bottom right switch on the device. Turns on the vent light.
-Switch switch_grip(GRIP_SWITCH_PIN); // Hand-grip button to be the primary fire and used in settings menus.
+Switch switch_grip(GRIP_SWITCH_PIN); // Primary firing button (hand grip) and menu entry/exit control.
 
 /*
  * Control for the primary blast sound effects.
@@ -361,6 +333,35 @@ millisDelay ms_settings_blink;
  */
 bool b_firing_semi_automatic = false; // Check for semi-automatic firing modes.
 bool b_device_boot_error_on = false;
+
+/*
+ * ESP32-only infrared actions associated with firing edges.
+ * These event values are used within an array of triggers based on configs.
+ */
+#ifdef ESP32
+const uint8_t IR_TRIGGER_EVENT_COUNT = 2; // Number of firing events with IR settings.
+const uint8_t IR_TRIGGER_MIN_ENTRY_INDEX = 2; // First selectable IR entry index; keep aligned with infrared.html.
+
+// Constant indexes for triggers, as used with firing boundary functions.
+enum IR_TRIGGER_EVENT : uint8_t {
+  IR_TRIGGER_FIRING_START = 0,
+  IR_TRIGGER_FIRING_END = 1
+};
+
+/**
+ * Settings for infrared actions triggered by firing events.
+ *
+ * IR_TRIGGERS contains 2 IR_TRIGGER_CONFIG instances, one per event.
+ * All events default to disabled and are replaced by valid stored settings.
+ */
+struct IR_TRIGGER_CONFIG {
+  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index (IR_NULL_COMMAND when disabled).
+};
+IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {
+  {IR_NULL_COMMAND}, // IR_TRIGGER_FIRING_START
+  {IR_NULL_COMMAND}  // IR_TRIGGER_FIRING_END
+};
+#endif
 
 /*
  * A timer to turn on some Single-Shot Blaster lights when the system is shut down after some inactivity, as a reminder you left your power on to the system.

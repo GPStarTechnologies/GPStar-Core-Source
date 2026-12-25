@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -57,7 +57,6 @@
 // 3rd-Party Libraries
 #include <CRC32.h>
 #include <millisDelay.h>
-#include <FastLED.h>
 #include <avdweb_Switch.h>
 #include <ht16k33.h>
 #include <Wire.h>
@@ -73,6 +72,7 @@ void sendDebug(const String& message);
 // Forward declaration of scheduler task callback(s).
 void animateTaskCallback();
 void inputTaskCallback();
+void musicTaskCallback();
 #ifdef ESP32
 void motionTaskCallback();
 void wifiSetupTaskCallback();
@@ -83,6 +83,7 @@ Scheduler schedule;
 
 // Shared Libraries
 #include <DeviceState.h>
+#include <Sounds/SingleShot.h>
 #ifdef ESP32
   #include <MagCalibration.h>
   MagCalibration magCal;
@@ -108,14 +109,14 @@ Scheduler schedule;
 DeviceState gpstarBlaster;
 
 // Local Files
+#include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
 #include "Delay.h"
-#include "Colours.h"
 #include "Bargraph.h"
 #include "Cyclotron.h"
 #include "Audio.h"
+#include "VU.h"
 #ifdef ESP32
   #include "Motion.h"
   #include "PreferencesESP.h"
@@ -150,11 +151,14 @@ void sendDebug(const String& message) {
 // 25ms reflects a refresh rate equivalent to 40fps.
 // 20ms reflects a refresh rate equivalent to 50fps.
 // 16ms reflects a refresh rate equivalent to 60fps.
-Task animateTask(20, TASK_FOREVER, &animateTaskCallback);
+Task animateTask(16, TASK_FOREVER, &animateTaskCallback);
 
 // Create a task to check for user inputs via switches/encoders.
 // Average visual reaction time to changes is 13-20ms.
 Task inputsTask(14, TASK_FOREVER, &inputTaskCallback);
+
+// Create a task to handle checks for music playback every 250ms.
+Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
 
 #ifdef ESP32
   // Create a task to check for motion via IMU/magnetometer.
@@ -166,15 +170,9 @@ Task inputsTask(14, TASK_FOREVER, &inputTaskCallback);
 #endif
 
 void setup() {
-  // System LEDs - Consists of the chain of cyclotron and barrel LEDs
-  FastLED.addLeds<NEOPIXEL, SYSTEM_LED_PIN>(system_leds, CYCLOTRON_LED_COUNT + BARREL_LED_COUNT).setCorrection(TypicalLEDStrip);
-  FastLED.setMaxRefreshRate(0); // Disable FastLED's blocking 2.5ms delay.
-
-  // RGB Vent Light.
-  FastLED.addLeds<NEOPIXEL, TOP_LED_PIN>(vent_leds, VENT_LEDS_MAX).setCorrection(TypicalLEDStrip);
-
-  // Update all addressable LEDs to prevent stale LED states.
-  FastLED.show();
+  // Initialize both LED chains
+  LightingManager::getInstance(CHAIN_SYSTEM).initializeDriver();
+  LightingManager::getInstance(CHAIN_VENT).initializeDriver();
 
 #ifdef ESP32
   // Reduce CPU frequency to 160 MHz to save ~33% power compared to 240 MHz.
@@ -216,6 +214,7 @@ void setup() {
     if(irManager == nullptr) {
       irManager = new InfraredManager(IR_DEVICE_SINGLE_SHOT, wirelessMgr->getDeviceID());
     }
+    loadInfraredTriggerSettings();
 
     #if defined(RESET_AP_SETTINGS)
       // Reset the WiFi password to the expected default on every startup.
@@ -229,6 +228,9 @@ void setup() {
 
   // Setup the audio device for this controller.
   setupAudioDevice();
+
+  // Initialize the VU Meter for music visualization
+  vuMeter = new LocalVUMeter();
 
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.
@@ -306,9 +308,6 @@ void setup() {
   // Then the EEPROM reads any settings if required, then we reset the volume.
   updateMasterVolume(true);
 
-  // Starts music track completion check timer.
-  ms_check_music.start(i_music_check_delay);
-
   // Make sure lights are off, including the bargraph.
   allLightsOff();
 
@@ -318,11 +317,13 @@ void setup() {
   // Set the options for the tasks so that it "catches up" if there is a delay.
   animateTask.setSchedulingOption(TASK_SCHEDULE);
   inputsTask.setSchedulingOption(TASK_SCHEDULE);
+  musicTask.setSchedulingOption(TASK_SCHEDULE);
 
   // Initialize the task scheduler and enable the core tasks.
   schedule.init();
   schedule.addTask(animateTask);
   schedule.addTask(inputsTask);
+  schedule.addTask(musicTask);
 #ifdef ESP32
   schedule.addTask(motionTask);
   schedule.addTask(wifiSetupTask);
@@ -331,12 +332,15 @@ void setup() {
 #endif
   animateTask.enable();
   inputsTask.enable();
+  musicTask.enable();
 }
 
 // Task callback for handling animations.
 void animateTaskCallback() {
-  // Update bargraph with latest state and pattern changes.
-  if(ms_firing_pulse.isRunning()) {
+  if(vuMeter->updateState()) {
+    vuMeter->draw();
+  }
+  else if(ms_firing_pulse.isRunning()) {
     // Increase the speed for updates while this timer is still running.
     bargraphUpdate(gpstarBlaster.getPowerLevel() - 1);
   }
@@ -348,16 +352,12 @@ void animateTaskCallback() {
   // Keep the cyclotron spinning as necessary.
   checkCyclotron();
 
-  // Update all addressable LEDs to reflect any changes.
-  FastLED[0].showLeds(255);
+  // Update all addressable LEDs (both chains) to reflect any changes.
+  LightingManager::getInstance(CHAIN_SYSTEM).show();
+  LightingManager::getInstance(CHAIN_VENT).show();
 
-  // Update the vent/top LEDs.
+  // Mark vent light update as complete
   if(b_vent_lights_changed) {
-    if(b_rgb_vent_light) {
-      // Only commit an update if the addressable LED panel is installed.
-      FastLED[1].showLeds(255);
-    }
-
     b_vent_lights_changed = false;
   }
 }
@@ -369,8 +369,7 @@ void inputTaskCallback() {
 #endif
 
   updateAudio(); // Update the state of the available sound board.
-
-  checkMusic(); // Perform music control here as this is a standalone device.
+  vuMeter->pollMusicVU();
 
   switchLoops(); // Standard polling for switch/button changes via user inputs.
 
@@ -383,6 +382,11 @@ void inputTaskCallback() {
 
   // Perform updates/actions based on timer events.
   checkGeneralTimers();
+}
+
+// Task callback for handling music playback.
+void musicTaskCallback() {
+  checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
 }
 
 #ifdef ESP32

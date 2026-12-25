@@ -1,6 +1,6 @@
 /**
- *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -51,6 +51,15 @@ void registerWebRoutes() {
   );
 
   addBodyRoute(
+    "/config/smoke/save",
+    handleSaveSmokeConfig,
+    "Save overheat configuration",
+    "Saves per-power-level overheat settings",
+    TAG_CONFIGURATION,
+    "JSON object containing overheat configuration fields"
+  );
+
+  addBodyRoute(
     "/password/update",
     passwordChangeHandler,
     "Update WiFi password",
@@ -68,6 +77,15 @@ void registerWebRoutes() {
     "JSON object with 'active' network and saved networks array"
   );
 
+  addBodyRoute(
+    "/infrared/update",
+    infraredChangeHandler,
+    "Update infrared settings",
+    "Updates the custom infrared address/command (NEC) signals and selections for special triggers",
+    TAG_DEVICE_CONTROL,
+    "JSON object with custom IR signals and related triggers"
+  );
+
   // Simple Routes - Standard HTTP methods
 
   // Static Pages
@@ -80,6 +98,8 @@ void registerWebRoutes() {
   addSimpleRoute("/network", HTTP_GET, handleNetwork, "Network page", "Serves the network configuration page", TAG_PAGES, RESP_HTML_PAGE);
   addSimpleRoute("/password", HTTP_GET, handlePassword, "Password page", "Serves the password change page", TAG_PAGES, RESP_HTML_PAGE);
   addSimpleRoute("/settings/device", HTTP_GET, handleDeviceSettings, "Device settings page", "Serves the device settings configuration page", TAG_PAGES, RESP_HTML_PAGE);
+  addSimpleRoute("/settings/infrared", HTTP_GET, handleInfraredSettings, "Infrared settings page", "Serves the infrared settings configuration page", TAG_PAGES, RESP_HTML_PAGE);
+  addSimpleRoute("/settings/smoke", HTTP_GET, handleSmokeSettings, "Overheat settings page", "Serves the overheat settings configuration page", TAG_PAGES, RESP_HTML_PAGE);
   addSimpleRoute("/settings/wand", HTTP_GET, handleWandSettings, "Wand settings page", "Serves the wand settings configuration page", TAG_PAGES, RESP_HTML_PAGE);
   addSimpleRoute("/geometry.stl", HTTP_GET, handleGeometry, "Equipment STL model", "Serves the equipment model as an STL file", TAG_ASSETS, RESP_STL_FILE);
   addSimpleRoute("/three.js", HTTP_GET, handleThreeJS, "3D visualization library", "Serves the 3D visualization JavaScript library", TAG_ASSETS, RESP_JAVASCRIPT_FILE);
@@ -87,6 +107,7 @@ void registerWebRoutes() {
 
   // Configuration Endpoints
   addSimpleRoute("/config/device", HTTP_GET, handleGetDeviceConfig, "Get device config", "Returns current device configuration as JSON", TAG_CONFIGURATION, RESP_CONFIG_OBJECT);
+  addSimpleRoute("/config/smoke", HTTP_GET, handleGetSmokeConfig, "Get overheat config", "Returns current overheat configuration as JSON", TAG_CONFIGURATION, RESP_CONFIG_OBJECT);
   addSimpleRoute("/config/wand", HTTP_GET, handleGetWandConfig, "Get wand config", "Returns current wand configuration as JSON", TAG_CONFIGURATION, RESP_CONFIG_OBJECT);
 
   // EEPROM Operations
@@ -94,10 +115,11 @@ void registerWebRoutes() {
   addSimpleRoute("/eeprom/wand", HTTP_DELETE, handleResetWandEEPROM, "Reset wand to factory defaults", "Resets wand settings to factory defaults", TAG_EEPROM);
 
   // System Status and Control
-  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS);
+  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS, buildEquipmentStatusSchema);
   addSimpleRoute("/restart", HTTP_DELETE, handleRestart, "Restart device", "Performs a restart of the device", TAG_SYSTEM, RESP_NO_CONTENT_RESTART);
 
   // Device Control
+  addSimpleRoute("/infrared/settings", HTTP_GET, handleGetInfrared, "Obtain all IR settings", "Obtain all custom IR settings", TAG_DEVICE_CONTROL);
   addSimpleRoute("/infrared/signal", HTTP_PUT, handleInfraredSignal, "Send an IR signal", "Send an encoded signal via the IR transmitter", TAG_DEVICE_CONTROL);
   addSimpleRoute("/power/set/*", HTTP_PUT, handlePowerLevelSet, "Set Power Level", "Set the wand power level to a specific value (1-5)", TAG_DEVICE_CONTROL);
 

@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,6 +18,19 @@
  */
 
 #pragma once
+
+/**
+ * getBarrelColor -  Determines the correct color ordering (RGB or GRB) as based
+ * on WAND_BARREL_LED type, then passes it to the manager's getColorRaw() method.
+ */
+inline LED_RGB getBarrelColor(ColorID colorName, uint8_t brightness = 255) {
+  ColorOrder colorOrder = (WAND_BARREL_LED == HASBRO_BARREL) ? ORDER_GRB : ORDER_RGB;
+  return LightingManager::getInstance(CHAIN_BARREL).getColorRaw(colorName, brightness, colorOrder);
+}
+
+// ============================================================================
+// EXTERN DECLARATIONS & HELPER FUNCTIONS
+// ============================================================================
 
 // Extern declarations for global handlers
 #ifdef ESP32
@@ -69,6 +82,45 @@ bool isBrassPack() {
  * Device Helper Functions
  */
 
+// Initiates a linear ramp from a starting value to a target value over some duration.
+void startVibrationRamp(uint8_t start, uint8_t target, uint16_t duration) {
+  // Set all of the necessary values for this new ramp.
+  vibeRamp.startLevel = start;
+  vibeRamp.targetLevel = target;
+  vibeRamp.currentLevel = start;
+  vibeRamp.duration = duration;
+  vibeRamp.startTime = millis();
+  vibeRamp.active = true;
+
+  // Start the timer using a constant 10ms for changes.
+  vibeRamp.timer.start(10);
+}
+
+// Checks the internal timer and returns an adjusted value.
+uint8_t updateVibrationRamp() {
+  if(!vibeRamp.active) {
+    return vibeRamp.currentLevel;
+  }
+
+  if(vibeRamp.duration == 0 || vibeRamp.timer.justFinished()) {
+    uint32_t elapsed = millis() - vibeRamp.startTime;
+
+    if(elapsed >= vibeRamp.duration) {
+      vibeRamp.currentLevel = vibeRamp.targetLevel;
+      vibeRamp.active = false;
+      vibeRamp.timer.stop();
+    }
+    else {
+      vibeRamp.currentLevel =
+        (static_cast<uint32_t>(vibeRamp.startLevel) * (vibeRamp.duration - elapsed) +
+         static_cast<uint32_t>(vibeRamp.targetLevel) * elapsed) / vibeRamp.duration;
+      vibeRamp.timer.start(10);
+    }
+  }
+
+  return vibeRamp.currentLevel;
+}
+
 void vibrationOff() {
   ms_menu_vibration.stop();
   i_vibration_level_current = 0;
@@ -94,6 +146,30 @@ void switchLoops() {
   switch_wand.poll();
   switch_mode.poll();
   switch_barrel.poll();
+}
+
+// Update the wand control state from the debounced switches.
+void checkWandControlState() {
+  wandControlState.activateUp = switch_activate.on();
+  wandControlState.lowerToggleUp = switch_vent.on();
+  wandControlState.upperToggleUp = switch_wand.on();
+  wandControlState.intensifyPressed = switch_intensify.on();
+  wandControlState.barrelWingPressed = switch_mode.on();
+}
+
+// Send the latest control state to the pack but only if any state has changed.
+void sendWandControlState() {
+  if(WAND_CONN_STATE != PACK_CONNECTED) {
+    return; // Nothing to send if not connected to a pack.
+  }
+
+  checkWandControlState();
+  uint16_t i_current_inputs = serializeWandControlState(wandControlState);
+
+  if(i_current_inputs != serializeWandControlState(lastWandControlState)) {
+    packSerialSend(A_WAND_CONTROL_STATE, i_current_inputs);
+    lastWandControlState = wandControlState;
+  }
 }
 
 void ventSwitched(void* n) {
@@ -175,14 +251,17 @@ void wandHeatUp() {
   wandBarrelPreHeatUp();
 }
 
-void streamModeCheck() {
-  wandSerialSend(W_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
+void streamModeCheck(bool reportChange = true) {
+  if(reportChange) {
+    // Only report back to the pack if the pack wasn't the one that told us to change stream modes.
+    packSerialSend(A_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
+  }
 
   if(WAND_ACTION_STATUS != ACTION_SETTINGS && WAND_ACTION_STATUS != ACTION_CONFIG_EEPROM_MENU && WAND_ACTION_STATUS != ACTION_LED_EEPROM_MENU && WAND_STATUS == MODE_ON) {
     wandHeatUp();
   }
 
-  if(AUDIO_DEVICE == A_GPSTAR_AUDIO || AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+  if(AUDIO_DEVICE == AUDIO_GPSTAR || AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
     if(gpstarWand.inStreamMode(MESON)) {
       // Tell GPStar Audio we need short audio mode.
       audio.gpstarShortTrackOverload(false);
@@ -207,7 +286,7 @@ bool vgModeCheck() {
     // MODE_ORIGINAL does not support VG modes, so make sure CTS is enabled and firing mode is PROTON.
     if(gpstarWand.isFiringModeVG()) {
       gpstarWand.setFiringModeCTS(); // At a minimum, set the firing mode to CTS for Mode Original.
-      wandSerialSend(W_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
+      packSerialSend(A_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
     }
 
     if(gpstarWand.setStreamMode(PROTON)) {
@@ -245,7 +324,7 @@ void soundBeepLoopStop() {
       stopEffectLoop(S_AFTERLIFE_BEEP_WAND_S5);
 
       if(b_extra_pack_sounds) {
-        wandSerialSend(W_WAND_BEEP_STOP_LOOP);
+        packSerialSend(A_WAND_BEEP_STOP_LOOP);
       }
     }
     else {
@@ -257,7 +336,7 @@ void soundBeepLoopStop() {
       stopEffect(S_AFTERLIFE_BEEP_WAND_S5);
 
       if(b_extra_pack_sounds) {
-        wandSerialSend(W_WAND_BEEP_STOP);
+        packSerialSend(A_WAND_BEEP_STOP);
       }
 
       ms_reset_sound_beep.start(0);
@@ -280,7 +359,7 @@ void soundBeepLoop() {
 
       if(b_next_gen && b_beep_loop) {
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_WAND_BEEP_START);
+          packSerialSend(A_WAND_BEEP_START);
         }
 
         switch(gpstarWand.getPowerLevel()) {
@@ -309,7 +388,7 @@ void soundBeepLoop() {
       else {
         if(switch_wand.switched()) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_WAND_BEEP);
+            packSerialSend(A_WAND_BEEP);
           }
 
           playEffect(S_AFTERLIFE_BEEP_WAND_S5);
@@ -324,13 +403,15 @@ void soundBeepLoop() {
 }
 
 void wandTipOn() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   switch(WAND_BARREL_LED) {
     case FRUTTO_BARREL:
     case GPSTAR_BARREL:
     case GPSTAR_BARREL_II:
     {
       // Initialize temporary colour variable to reduce code complexity.
-      colours c_temp = C_WHITE;
+      ColorID c_temp = C_WHITE;
 
       if(getSystemYearMode() == SYSTEM_FROZEN_EMPIRE) {
         if(isBrassPack()) {
@@ -361,14 +442,14 @@ void wandTipOn() {
       }
 
       if(WAND_BARREL_LED == FRUTTO_BARREL) {
-        barrel_leds[12] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(12, getBarrelColor(c_temp));
       }
       else if(WAND_BARREL_LED == GPSTAR_BARREL) {
-        barrel_leds[36] = getHueColour(c_temp, WAND_BARREL_LED);
-        barrel_leds[37] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(36, getBarrelColor(c_temp));
+        barrelMgr.setPixelColor(37, getBarrelColor(c_temp));
       }
       else {
-        barrel_leds[36] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(36, getBarrelColor(c_temp));
       }
     }
     break;
@@ -385,21 +466,23 @@ void wandTipOn() {
 }
 
 void wandTipOff() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   switch(WAND_BARREL_LED) {
     case FRUTTO_BARREL:
       // Turn off the Frutto tip LED.
-      barrel_leds[12] = getHueColour(C_BLACK, WAND_BARREL_LED);
+      barrelMgr.setPixelColor(12, LED_RGB_BLACK);
     break;
 
     case GPSTAR_BARREL:
       // Turn off the GPStar Barrel tip LEDs.
-      barrel_leds[36] = getHueColour(C_BLACK, WAND_BARREL_LED);
-      barrel_leds[37] = getHueColour(C_BLACK, WAND_BARREL_LED);
+      barrelMgr.setPixelColor(36, LED_RGB_BLACK);
+      barrelMgr.setPixelColor(37, LED_RGB_BLACK);
     break;
 
     case GPSTAR_BARREL_II:
       // Turn off the GPStar Barrel II tip LED.
-      barrel_leds[36] = getHueColour(C_BLACK, WAND_BARREL_LED);
+      barrelMgr.setPixelColor(36, LED_RGB_BLACK);
     break;
 
     default:
@@ -418,6 +501,30 @@ void wandTipSpark() {
   ms_wand_heatup_fade.start(i_delay_heatup);
 }
 
+// Helper function for Clippard LED control (index 2 in CHAIN_VENT, or GPIO pin)
+void setClippardLED(bool b_on, ColorID colorEnum = C_WARM_WHITE) {
+  if(b_rgb_vent_light && b_rgb_clippard) {
+    // Use RGB addressable LED with color support
+    auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+    ventMgr.setPixelColor(2, b_on ? colorEnum : C_BLACK);
+  }
+
+  // Always use simple GPIO on/off
+  digitalWriteFast(CLIPPARD_LED_PIN, b_on ? HIGH : LOW);
+}
+
+// Helper function for top Hat LED control (index 3 in CHAIN_VENT, or GPIO pin)
+void setTopHatLED(bool b_on, ColorID colorEnum = C_ORANGE) {
+  if(b_rgb_vent_light && b_rgb_top_hat) {
+    // Use RGB addressable LED with color support
+    auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+    ventMgr.setPixelColor(3, b_on ? colorEnum : C_BLACK);
+  }
+
+  // Always use simple GPIO on/off
+  digitalWriteFast(TOP_HAT_LED_PIN, b_on ? HIGH : LOW);
+}
+
 // Main control of hat light functions.
 void hatLightControl() {
   switch(WAND_STATUS) {
@@ -427,7 +534,7 @@ void hatLightControl() {
         if(gpstarWand.getIonArmSwitch() == RED_SWITCH_OFF) {
           // Keep the hat lights turned off.
           digitalWriteFast(BARREL_HAT_LED_PIN, LOW);
-          digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+          setTopHatLED(false);
         }
       }
     break;
@@ -435,38 +542,38 @@ void hatLightControl() {
     case MODE_ERROR:
       if(ms_error_blink.remaining() < i_error_blink_delay / 2) {
         digitalWriteFast(SLO_BLO_LED_PIN, LOW);
-        digitalWriteFast(TOP_HAT_LED_PIN, LOW);
-        digitalWriteFast(CLIPPARD_LED_PIN, LOW);
+        setTopHatLED(false);
+        setClippardLED(false);
       }
       else {
         digitalWriteFast(SLO_BLO_LED_PIN, HIGH);
-        digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
-        digitalWriteFast(CLIPPARD_LED_PIN, HIGH);
+        setTopHatLED(true);
+        setClippardLED(true);
       }
     break;
 
     case MODE_ON:
       // Clippard LED is linked to the wand switch; check to see if it needs to be on.
-      digitalWriteFast(CLIPPARD_LED_PIN, switch_wand.on() ? HIGH : LOW);
+      setClippardLED(switch_wand.on());
 
       if(b_pack_alarm) {
         if(ms_error_blink.remaining() < i_error_blink_delay / 2) {
-          digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+          setTopHatLED(false);
         }
         else {
-          digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
+          setTopHatLED(true);
         }
       }
       else {
         if(!ms_warning_blink.isRunning() && !ms_error_blink.isRunning() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
           if(getNeutronaWandYearMode() == SYSTEM_AFTERLIFE || getNeutronaWandYearMode() == SYSTEM_FROZEN_EMPIRE) {
             // In Afterlife and Frozen Empire, both hat lights are on once the wand is activated.
-            digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
+            setTopHatLED(true);
             digitalWriteFast(BARREL_HAT_LED_PIN, HIGH);
           }
           else {
             // In 1984 and 1989 the top hat light never comes on, and the barrel hat light comes on when firing.
-            digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+            setTopHatLED(false);
 
             if(b_firing) {
               digitalWriteFast(BARREL_HAT_LED_PIN, HIGH);
@@ -478,11 +585,11 @@ void hatLightControl() {
         }
         else if(ms_warning_blink.isRunning() && WAND_ACTION_STATUS == ACTION_FIRING) {
           if(ms_warning_blink.remaining() < i_warning_blink_delay / 2) {
-            digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
+            setTopHatLED(true);
             digitalWriteFast(BARREL_HAT_LED_PIN, HIGH);
           }
           else {
-            digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+            setTopHatLED(false);
             digitalWriteFast(BARREL_HAT_LED_PIN, LOW);
           }
         }
@@ -492,10 +599,10 @@ void hatLightControl() {
 
           // Turn on hat light 2 in 1984/1989 as overheat indicator; turn off in Afterlife/Frozen Empire.
           if(getNeutronaWandYearMode() == SYSTEM_1984 || getNeutronaWandYearMode() == SYSTEM_1989) {
-            digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
+            setTopHatLED(true);
           }
           else {
-            digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+            setTopHatLED(false);
           }
         }
       }
@@ -519,10 +626,10 @@ void resetHatLights() {
 
   // Reset wand body top hat light.
   if(((getNeutronaWandYearMode() == SYSTEM_AFTERLIFE || getNeutronaWandYearMode() == SYSTEM_FROZEN_EMPIRE) && WAND_STATUS == MODE_ON)) {
-    digitalWriteFast(TOP_HAT_LED_PIN, HIGH);
+    setTopHatLED(true);
   }
   else {
-    digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+    setTopHatLED(false);
   }
 }
 
@@ -540,24 +647,24 @@ void toggleWandModes() {
     // Turn off crossing the streams mix and switch back to video game mode.
     // Only supported when the System Mode is not Mode Original.
     gpstarWand.setFiringModeVG();
-    wandSerialSend(W_SET_FIRING_MODE, FLAG_VG_MODE); // Tell the pack about the change.
+    packSerialSend(A_SET_FIRING_MODE, FLAG_VG_MODE); // Tell the pack about the change.
 
     playEffect(S_VOICE_VIDEO_GAME_MODES);
 
-    wandSerialSend(W_VIDEO_GAME_MODE);
+    packSerialSend(A_VIDEO_GAME_MODE);
   }
   else if(gpstarWand.isFiringModeCTS()) {
     gpstarWand.setFiringModeCTSMix();
-    wandSerialSend(W_SET_FIRING_MODE, FLAG_CTS_MIX_MODE); // Tell the pack about the change.
+    packSerialSend(A_SET_FIRING_MODE, FLAG_CTS_MIX_MODE); // Tell the pack about the change.
     playEffect(S_VOICE_CROSS_THE_STREAMS_MIX);
-    wandSerialSend(W_CROSS_THE_STREAMS_MIX);
+    packSerialSend(A_CROSS_THE_STREAMS_MIX);
   }
   else {
     // Turn on crossing the streams mode to turn off video game mode.
     gpstarWand.setFiringModeCTS();
-    wandSerialSend(W_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
+    packSerialSend(A_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
     playEffect(S_VOICE_CROSS_THE_STREAMS);
-    wandSerialSend(W_CROSS_THE_STREAMS);
+    packSerialSend(A_CROSS_THE_STREAMS);
   }
 
   // Reset to proton stream.
@@ -578,7 +685,7 @@ void toggleOverheating() {
     playEffect(S_VOICE_OVERHEAT_DISABLED);
 
     // Tell the Proton Pack that overheating is disabled.
-    wandSerialSend(W_OVERHEATING_DISABLED);
+    packSerialSend(A_SET_OVERHEATING, 0);
   }
   else {
     b_overheat_enabled = true;
@@ -590,7 +697,7 @@ void toggleOverheating() {
     playEffect(S_VOICE_OVERHEAT_ENABLED);
 
     // Tell the Proton Pack that overheating is enabled.
-    wandSerialSend(W_OVERHEATING_ENABLED);
+    packSerialSend(A_SET_OVERHEATING, 1);
   }
 }
 
@@ -688,8 +795,7 @@ void vibrationSetting() {
       case SYSTEM_1989:
         if(b_1984_vibration_ramp) {
           // Start the 1984/1989 vibration rampdown.
-          r_vibration_ramp.go(i_vibration_ramp_1984);
-          r_vibration_ramp.go(i_vibration_base_level + i_power_level_offset, i_vibration_ramp_1984_length, LINEAR);
+          startVibrationRamp(i_vibration_ramp_1984, i_vibration_base_level + i_power_level_offset, i_vibration_ramp_1984_length);
           b_1984_vibration_ramp = false;
         }
       break;
@@ -699,13 +805,13 @@ void vibrationSetting() {
     }
 
     // All non-firing-related vibration goes here.
-    if(!r_vibration_ramp.isRunning()) {
+    if(!vibeRamp.active) {
       // Non-ramping-related idle vibration goes here.
       vibrationWand(i_vibration_base_level + i_power_level_offset);
     }
     else {
       // Ramping-related vibration goes here.
-      vibrationWand(r_vibration_ramp.update());
+      vibrationWand(updateVibrationRamp());
     }
   }
   else {
@@ -778,552 +884,6 @@ void vibrationSetting() {
       }
     }
   }
-}
-
-// This function handles returning all bargraph lookup table values.
-uint8_t bargraphLookupTable(uint8_t index) {
-  if(BARGRAPH_TYPE == SEGMENTS_28) {
-    if(b_bargraph_invert) {
-      return PROGMEM_READU8(i_bargraph_invert[index]);
-    }
-    else {
-      return PROGMEM_READU8(i_bargraph_normal[index]);
-    }
-  }
-  else if(BARGRAPH_TYPE == SEGMENTS_30) {
-    if(b_bargraph_invert) {
-      return PROGMEM_READU8(i_bargraph_wamco_invert[index]);
-    }
-    else {
-      return PROGMEM_READU8(i_bargraph_wamco_normal[index]);
-    }
-  }
-  else {
-  #ifndef ESP32
-    if(b_bargraph_invert) {
-      return PROGMEM_READU8(i_bargraph_5_led_invert[index]);
-    }
-    else {
-      return PROGMEM_READU8(i_bargraph_5_led_normal[index]);
-    }
-  #else
-    return 0; // Return 0 if in error.
-  #endif
-  }
-}
-
-void bargraphClearAlt() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    ht_bargraph.clearAll();
-
-    i_bargraph_status_alt = 0;
-  }
-}
-
-void resetBargraphSpeed() {
-  // Sets the bargraph speed based on the bargraph animation type.
-  switch(BARGRAPH_MODE) {
-    case BARGRAPH_ORIGINAL:
-      i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021;
-    break;
-
-    case BARGRAPH_SUPER_HERO:
-    default:
-      i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_1984;
-
-      if(WAND_ACTION_STATUS == ACTION_OVERHEATING || (gpstarWand.getSystemMode() == MODE_ORIGINAL && WAND_STATUS == MODE_OFF)) {
-        // Under these special conditions we need a faster ramp.
-        i_bargraph_multiplier_current *= 2;
-      }
-    break;
-  }
-}
-
-void wandBargraphControl(uint8_t i_t_level) {
-#ifndef ESP32
-  if(i_t_level > 4) {
-    // On
-    digitalWriteFast(bargraphLookupTable(5-1), LOW);
-  }
-  else {
-    // Off
-    digitalWriteFast(bargraphLookupTable(5-1), HIGH);
-  }
-
-  if(i_t_level > 3) {
-    digitalWriteFast(bargraphLookupTable(4-1), LOW);
-  }
-  else {
-    digitalWriteFast(bargraphLookupTable(4-1), HIGH);
-  }
-
-  if(i_t_level > 2) {
-    digitalWriteFast(bargraphLookupTable(3-1), LOW);
-  }
-  else {
-    digitalWriteFast(bargraphLookupTable(3-1), HIGH);
-  }
-
-  if(i_t_level > 1) {
-    digitalWriteFast(bargraphLookupTable(2-1), LOW);
-  }
-  else {
-    digitalWriteFast(bargraphLookupTable(2-1), HIGH);
-  }
-
-  if(i_t_level > 0) {
-    digitalWriteFast(bargraphLookupTable(1-1), LOW);
-  }
-  else {
-    digitalWriteFast(bargraphLookupTable(1-1), HIGH);
-  }
-#endif
-}
-
-void bargraphRamp() {
-  if(BARGRAPH_TYPE == SEGMENTS_28) {
-    /*
-      // 28 Segment bargraph.
-      Power Level 5: full: 23 - 27 (5 segments)
-      Power Level 4: 3/4: 17 - 22  (6 segments)
-      Power Level 3: 1/2: 12 - 16  (5 segments)
-      Power Level 2: 1/4: 5 - 11   (7 segments)
-      Power Level 1: none: 0 - 4   (5 segments)
-    */
-
-    switch(i_bargraph_status_alt) {
-      case 0 ... 27:
-        ht_bargraph.setLedNow(bargraphLookupTable(i_bargraph_status_alt));
-        i_bargraph_status_alt++;
-
-        if(i_bargraph_status_alt == 28) {
-          // A little pause when we reach the top.
-          ms_bargraph.start(i_bargraph_wait / 2);
-
-          // Adjust the ramp down speed if necessary.
-          if(BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-            i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021 / 2;
-          }
-        }
-        else {
-          ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-        }
-      break;
-
-      case 28 ... 55:
-        uint8_t i_tmp = i_bargraph_status_alt - (i_bargraph_segments - 3);
-        i_tmp = (i_bargraph_segments - 2) - i_tmp;
-
-        if(WAND_ACTION_STATUS == ACTION_OVERHEATING || b_pack_alarm) {
-          ht_bargraph.clearLedNow(bargraphLookupTable(i_tmp));
-
-          if(i_bargraph_status_alt == 55) {
-            ms_bargraph.stop();
-            b_bargraph_up = false;
-            i_bargraph_status_alt = 0;
-          }
-          else {
-            ms_bargraph.start(i_bargraph_ramp_interval_alt * 2);
-            i_bargraph_status_alt++;
-          }
-        }
-        else {
-          if((gpstarWand.getPowerLevel() < MAX_POWER_LEVEL && BARGRAPH_MODE == BARGRAPH_ORIGINAL) || BARGRAPH_MODE == BARGRAPH_SUPER_HERO) {
-            ht_bargraph.clearLedNow(bargraphLookupTable(i_tmp));
-          }
-
-          switch(BARGRAPH_MODE) {
-            case BARGRAPH_SUPER_HERO:
-              // Bargraph has ramped up and down. In 1984/1989 mode we want to start the ramping.
-              if(i_bargraph_status_alt == 55) {
-                ms_bargraph_alt.start(i_bargraph_wait / 2); // Start the alternate bargraph to ramp up and down continuously.
-                ms_bargraph.stop();
-                b_bargraph_up = true;
-                i_bargraph_status_alt = 0;
-                resetBargraphSpeed();
-              }
-              else {
-                ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                i_bargraph_status_alt++;
-              }
-            break;
-
-            case BARGRAPH_ORIGINAL:
-              switch(gpstarWand.getPowerLevel()) {
-                case LEVEL_5:
-                default:
-                  if(i_bargraph_status_alt == 55) {
-                    ms_bargraph_alt.stop();
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 27;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 55 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                break;
-
-                case LEVEL_4:
-                  if(i_bargraph_status_alt == 32) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 22;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 32) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 55 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_3:
-                  if(i_bargraph_status_alt == 38) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 16;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 38) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 55 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_2:
-                  if(i_bargraph_status_alt == 43) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 11;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 43) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 55 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_1:
-                  if(i_bargraph_status_alt == 50) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 4;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 50) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 55 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-              }
-            break;
-          }
-        }
-      break;
-    }
-  }
-  else if(BARGRAPH_TYPE == SEGMENTS_30) {
-    /*
-      // 30 Segment bargraph.
-      Power Level 5: full: 24 - 29  (6 segments)
-      Power Level 4: 3/4: 18 - 23   (6 segments)
-      Power Level 3: 1/2: 12 - 17   (6 segments)
-      Power Level 2: 1/4: 6 - 11    (6 segments)
-      Power Level 1: none: 0 - 5    (6 segments)
-    */
-
-    switch(i_bargraph_status_alt) {
-      case 0 ... 29:
-        ht_bargraph.setLedNow(bargraphLookupTable(i_bargraph_status_alt));
-        i_bargraph_status_alt++;
-
-        if(i_bargraph_status_alt == 30) {
-          // A little pause when we reach the top.
-          ms_bargraph.start(i_bargraph_wait / 2);
-
-          // Adjust the ramp down speed if necessary.
-          if(BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-            i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021 / 2;
-          }
-        }
-        else {
-          ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-        }
-      break;
-
-      case 30 ... 59:
-        uint8_t i_tmp = i_bargraph_status_alt - (i_bargraph_segments - 1);
-        i_tmp = i_bargraph_segments - i_tmp;
-
-        if(WAND_ACTION_STATUS == ACTION_OVERHEATING || b_pack_alarm) {
-            ht_bargraph.clearLedNow(bargraphLookupTable(i_tmp));
-
-            if(i_bargraph_status_alt == 59) {
-              ms_bargraph.stop();
-              b_bargraph_up = false;
-              i_bargraph_status_alt = 0;
-            }
-            else {
-              ms_bargraph.start(i_bargraph_ramp_interval_alt * 2);
-              i_bargraph_status_alt++;
-            }
-        }
-        else {
-          if((gpstarWand.getPowerLevel() < MAX_POWER_LEVEL && BARGRAPH_MODE == BARGRAPH_ORIGINAL) || BARGRAPH_MODE == BARGRAPH_SUPER_HERO) {
-            ht_bargraph.clearLedNow(bargraphLookupTable(i_tmp));
-          }
-
-          switch(BARGRAPH_MODE) {
-            case BARGRAPH_SUPER_HERO:
-              // Bargraph has ramped up and down. In 1984/1989 mode we want to start the ramping.
-              if(i_bargraph_status_alt == 59) {
-                ms_bargraph_alt.start(i_bargraph_wait / 2); // Start the alternate bargraph to ramp up and down continuously.
-                ms_bargraph.stop();
-                b_bargraph_up = true;
-                i_bargraph_status_alt = 0;
-                resetBargraphSpeed();
-              }
-              else {
-                ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                i_bargraph_status_alt++;
-              }
-            break;
-
-            case BARGRAPH_ORIGINAL:
-              switch(gpstarWand.getPowerLevel()) {
-                case LEVEL_5:
-                default:
-                  if(i_bargraph_status_alt == 59) {
-                    ms_bargraph_alt.stop();
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 29;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 59 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                break;
-
-                case LEVEL_4:
-                  if(i_bargraph_status_alt == 35) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 23;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 35) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 59 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_3:
-                  if(i_bargraph_status_alt == 41) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 17;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 41) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 59 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_2:
-                  if(i_bargraph_status_alt == 47) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 11;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 47) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 59 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-
-                case LEVEL_1:
-                  if(i_bargraph_status_alt == 53) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = false;
-                    i_bargraph_status_alt = 5;
-                    resetBargraphSpeed();
-                  }
-                  else if(i_bargraph_status_alt > 53) {
-                    ms_bargraph.stop();
-                    b_bargraph_up = true;
-                    i_bargraph_status_alt = 59 - i_bargraph_status_alt;
-                    resetBargraphSpeed();
-                  }
-                  else {
-                    ms_bargraph.start(i_bargraph_interval * i_bargraph_multiplier_current);
-                    i_bargraph_status_alt++;
-                  }
-                break;
-              }
-            break;
-          }
-        }
-      break;
-    }
-  }
-#ifndef ESP32
-  else {
-    uint8_t t_bargraph_ramp_multiplier = 1;
-
-    if(WAND_ACTION_STATUS == ACTION_OVERHEATING || b_pack_alarm) {
-      t_bargraph_ramp_multiplier = 2;
-    }
-
-    switch(i_bargraph_status) {
-      case 0:
-        wandBargraphControl(1);
-        ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        i_bargraph_status++;
-      break;
-
-      case 1:
-        wandBargraphControl(2);
-        ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        i_bargraph_status++;
-      break;
-
-      case 2:
-        wandBargraphControl(3);
-        ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        i_bargraph_status++;
-      break;
-
-      case 3:
-        wandBargraphControl(4);
-        ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        i_bargraph_status++;
-      break;
-
-      case 4:
-        wandBargraphControl(5);
-
-        if(i_bargraph_status + 1 == gpstarWand.getPowerLevel() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
-          ms_bargraph.stop();
-          i_bargraph_status = 0;
-        }
-        else {
-          i_bargraph_status++;
-          ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        }
-      break;
-
-      case 5:
-        wandBargraphControl(4);
-
-        if(i_bargraph_status - 1 == gpstarWand.getPowerLevel() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
-          ms_bargraph.stop();
-          i_bargraph_status = 0;
-        }
-        else {
-          i_bargraph_status++;
-          ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        }
-      break;
-
-      case 6:
-        wandBargraphControl(3);
-
-        if(i_bargraph_status - 3 == gpstarWand.getPowerLevel() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
-          ms_bargraph.stop();
-          i_bargraph_status = 0;
-        }
-        else {
-          i_bargraph_status++;
-          ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        }
-      break;
-
-      case 7:
-        wandBargraphControl(2);
-
-        if(i_bargraph_status - 5 == gpstarWand.getPowerLevel() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
-          ms_bargraph.stop();
-          i_bargraph_status = 0;
-        }
-        else {
-          i_bargraph_status++;
-          ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-        }
-      break;
-
-      case 8:
-        wandBargraphControl(1);
-
-        if(i_bargraph_status - 7 == gpstarWand.getPowerLevel() && WAND_ACTION_STATUS != ACTION_OVERHEATING) {
-          ms_bargraph.stop();
-          i_bargraph_status = 0;
-        }
-        else {
-          ms_bargraph.start(i_bargraph_ramp_interval * t_bargraph_ramp_multiplier);
-          i_bargraph_status++;
-        }
-      break;
-
-      case 9:
-        wandBargraphControl(0);
-
-        ms_bargraph.stop();
-        i_bargraph_status = 0;
-      break;
-    }
-  }
-#endif
 }
 
 void soundIdleLoop(bool fadeIn) {
@@ -1431,14 +991,13 @@ void afterlifeRampSound1() {
   stopAfterlifeSounds();
 
   if(b_extra_pack_sounds) {
-    wandSerialSend(W_AFTERLIFE_GUN_RAMP_1);
+    packSerialSend(A_AFTERLIFE_GUN_RAMP_1);
   }
 
   ms_gun_ramp_1.start(i_gun_ramp_1_length);
-  r_vibration_ramp.go(i_vibration_level_min);
-  r_vibration_ramp.go(i_vibration_idle_afterlife_1, i_gun_ramp_1_length, LINEAR);
+  startVibrationRamp(i_vibration_level_min, i_vibration_idle_afterlife_1, i_gun_ramp_1_length);
 
-  if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+  if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
     playTransitionEffect(S_AFTERLIFE_WAND_RAMP_1, S_AFTERLIFE_WAND_IDLE_1, true, 5);
   }
   else {
@@ -1518,8 +1077,8 @@ void postActivation(bool shortBoot = false) {
           if(b_pack_on) {
             playEffect(S_WAND_BOOTUP_SHORT);
 
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
-              wandSerialSend(W_WAND_BOOTUP_SHORT_SOUND);
+            if(b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
+              packSerialSend(A_WAND_BOOTUP_SHORT_SOUND);
             }
           }
           else {
@@ -1534,15 +1093,15 @@ void postActivation(bool shortBoot = false) {
           if(b_pack_on && !switch_vent.on()) {
             playEffect(S_WAND_BOOTUP_SHORT);
 
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
-              wandSerialSend(W_WAND_BOOTUP_SHORT_SOUND);
+            if(b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
+              packSerialSend(A_WAND_BOOTUP_SHORT_SOUND);
             }
           }
           else {
             playEffect(S_GB2_WAND_START);
 
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
-              wandSerialSend(W_WAND_BOOTUP_1989);
+            if(b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
+              packSerialSend(A_WAND_BOOTUP_1989);
             }
           }
         break;
@@ -1557,10 +1116,7 @@ void postActivation(bool shortBoot = false) {
           else if(switch_vent.on() && shortBoot) {
             stopEffect(S_WAND_BOOTUP);
             playEffect(S_WAND_BOOTUP);
-
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && b_pack_on && !b_wand_mash_lockout) {
-              wandSerialSend(W_WAND_BOOTUP_SOUND);
-            }
+            packSerialSend(A_WAND_BOOTUP_SOUND);
           }
 
           soundIdleLoop(true);
@@ -1590,15 +1146,15 @@ void soundIdleStart() {
             stopEffect(S_GB2_WAND_START);
             playEffect(S_GB2_WAND_START);
 
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && !b_overheat_recovery) {
-              wandSerialSend(W_WAND_BOOTUP_1989);
+            if(b_extra_pack_sounds && !b_overheat_recovery) {
+              packSerialSend(A_WAND_BOOTUP_1989);
             }
           }
           else {
             playEffect(S_WAND_BOOTUP);
 
-            if(gpstarWand.getSystemMode() != MODE_ORIGINAL && b_extra_pack_sounds && !b_overheat_recovery) {
-              wandSerialSend(W_WAND_BOOTUP_SOUND);
+            if(b_extra_pack_sounds && !b_overheat_recovery) {
+              packSerialSend(A_WAND_BOOTUP_SOUND);
             }
           }
         }
@@ -1617,20 +1173,19 @@ void soundIdleStart() {
         // Ramp 2 -> Idle 2
         if(b_extra_pack_sounds) {
           if(b_sound_afterlife_idle_2_fade) {
-            wandSerialSend(W_AFTERLIFE_GUN_RAMP_2_FADE_IN);
+            packSerialSend(A_AFTERLIFE_GUN_RAMP_2_FADE_IN);
           }
           else {
-            wandSerialSend(W_AFTERLIFE_GUN_RAMP_2);
+            packSerialSend(A_AFTERLIFE_GUN_RAMP_2);
           }
         }
 
         ms_gun_ramp_1.stop();
         ms_gun_ramp_2.start(i_gun_ramp_2_length);
-        r_vibration_ramp.go(i_vibration_idle_afterlife_1);
-        r_vibration_ramp.go(i_vibration_idle_afterlife_2, i_gun_ramp_2_length, LINEAR);
+        startVibrationRamp(i_vibration_idle_afterlife_1, i_vibration_idle_afterlife_2, i_gun_ramp_2_length);
 
         if(b_sound_afterlife_idle_2_fade) {
-          if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+          if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
             playTransitionEffect(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, S_AFTERLIFE_WAND_IDLE_2, true, 5);
           }
           else {
@@ -1640,7 +1195,7 @@ void soundIdleStart() {
           b_sound_afterlife_idle_2_fade = false;
         }
         else {
-          if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+          if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
             playTransitionEffect(S_AFTERLIFE_WAND_RAMP_2, S_AFTERLIFE_WAND_IDLE_2, true, 5);
           }
           else {
@@ -1662,10 +1217,10 @@ void soundIdleStart() {
   if(getNeutronaWandYearMode() == SYSTEM_AFTERLIFE || getNeutronaWandYearMode() == SYSTEM_FROZEN_EMPIRE) {
     if(ms_gun_ramp_2.justFinished()) {
       if(b_extra_pack_sounds) {
-        wandSerialSend(W_AFTERLIFE_GUN_LOOP_2);
+        packSerialSend(A_AFTERLIFE_GUN_LOOP_2);
       }
 
-      if(AUDIO_DEVICE != A_GPSTAR_AUDIO_ADV) {
+      if(AUDIO_DEVICE != AUDIO_GPSTAR_ADV) {
         playEffect(S_AFTERLIFE_WAND_IDLE_2, true);
       }
     }
@@ -1688,7 +1243,7 @@ void soundIdleStop() {
 
         if(WAND_ACTION_STATUS != ACTION_OVERHEATING && !b_wand_mash_lockout) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_WAND_SHUTDOWN_SOUND);
+            packSerialSend(A_WAND_SHUTDOWN_SOUND);
           }
 
           stopEffect(S_WAND_SHUTDOWN);
@@ -1701,7 +1256,7 @@ void soundIdleStop() {
       default:
         if(WAND_ACTION_STATUS == ACTION_OVERHEATING || b_pack_alarm || WAND_STATUS == MODE_OFF) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_AFTERLIFE_GUN_RAMP_DOWN_2_FADE_OUT);
+            packSerialSend(A_AFTERLIFE_GUN_RAMP_DOWN_2_FADE_OUT);
           }
 
           playEffect(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT);
@@ -1709,15 +1264,14 @@ void soundIdleStop() {
         else if(!b_wand_mash_lockout){
           // Ramp 2 -> Idle 1
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_AFTERLIFE_GUN_RAMP_DOWN_2);
+            packSerialSend(A_AFTERLIFE_GUN_RAMP_DOWN_2);
           }
 
           ms_gun_ramp_1.start(i_gun_ramp_2_length);
           ms_gun_ramp_2.stop();
-          r_vibration_ramp.go(i_vibration_idle_afterlife_2);
-          r_vibration_ramp.go(i_vibration_idle_afterlife_1, i_gun_ramp_2_length, LINEAR);
+          startVibrationRamp(i_vibration_idle_afterlife_2, i_vibration_idle_afterlife_1, i_gun_ramp_2_length);
 
-          if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+          if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
             playTransitionEffect(S_AFTERLIFE_WAND_RAMP_DOWN_2, S_AFTERLIFE_WAND_IDLE_1, true, 5);
           }
           else {
@@ -1726,7 +1280,7 @@ void soundIdleStop() {
         }
 
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_AFTERLIFE_RAMP_LOOP_2_STOP);
+          packSerialSend(A_AFTERLIFE_RAMP_LOOP_2_STOP);
         }
 
         stopEffect(S_AFTERLIFE_WAND_RAMP_2);
@@ -1747,7 +1301,7 @@ void overheatingFinished() {
   ms_settings_blink.stop();
 
   // Turn off hat light 2.
-  digitalWriteFast(TOP_HAT_LED_PIN, LOW);
+  setTopHatLED(false);
 
   // Prepare a few things before ramping the bargraph back up from a full ramp down.
   if(!b_overheat_bargraph_blink) {
@@ -1782,441 +1336,58 @@ void overheatingFinished() {
 
 // Tell the pack which power level the Neutrona Wand is set at.
 void updatePackPowerLevel() {
-  switch(gpstarWand.getPowerLevel()) {
-    case LEVEL_5:
-    default:
-      // Level 5
-      wandSerialSend(W_POWER_LEVEL_5);
+  uint8_t i_level = (uint8_t)gpstarWand.getPowerLevel();
 
-      #ifdef ESP32
-      // If firing, also update the IR timer.
-      if(WAND_ACTION_STATUS == ACTION_FIRING) {
+  // Send the power level to the pack (d1: 1-5)
+  packSerialSend(A_SET_POWER_LEVEL, i_level);
+
+  #ifdef ESP32
+  // If firing, also update the IR timer.
+  if(WAND_ACTION_STATUS == ACTION_FIRING) {
+    switch(i_level) {
+      case LEVEL_5:
+      default:
         irManager->startTXTimer(ir_delay_power_5);
         if(gpstarWand.inStreamMode(MESON)) {
-          // Resetart the Meson timer with the new delay.
           rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_5);
           ms_meson_blast.start(i_meson_blast_delay_level_5);
         }
-      }
-      #endif
-    break;
+      break;
 
-    case LEVEL_4:
-      // Level 4
-      wandSerialSend(W_POWER_LEVEL_4);
-
-      #ifdef ESP32
-      // If firing, also update the IR timer.
-      if(WAND_ACTION_STATUS == ACTION_FIRING) {
+      case LEVEL_4:
         irManager->startTXTimer(ir_delay_power_4);
         if(gpstarWand.inStreamMode(MESON)) {
-          // Resetart the Meson timer with the new delay.
           rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_4);
           ms_meson_blast.start(i_meson_blast_delay_level_4);
         }
-      }
-      #endif
-    break;
+      break;
 
-    case LEVEL_3:
-      // Level 3
-      wandSerialSend(W_POWER_LEVEL_3);
-
-      #ifdef ESP32
-      // If firing, also update the IR timer.
-      if(WAND_ACTION_STATUS == ACTION_FIRING) {
+      case LEVEL_3:
         irManager->startTXTimer(ir_delay_power_3);
         if(gpstarWand.inStreamMode(MESON)) {
-          // Resetart the Meson timer with the new delay.
           rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_3);
           ms_meson_blast.start(i_meson_blast_delay_level_3);
         }
-      }
-      #endif
-    break;
+      break;
 
-    case LEVEL_2:
-      // Level 2
-      wandSerialSend(W_POWER_LEVEL_2);
-
-      #ifdef ESP32
-      // If firing, also update the IR timer.
-      if(WAND_ACTION_STATUS == ACTION_FIRING) {
+      case LEVEL_2:
         irManager->startTXTimer(ir_delay_power_2);
         if(gpstarWand.inStreamMode(MESON)) {
-          // Resetart the Meson timer with the new delay.
           rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_2);
           ms_meson_blast.start(i_meson_blast_delay_level_2);
         }
-      }
-      #endif
-    break;
+      break;
 
-    case LEVEL_1:
-      // Level 1
-      wandSerialSend(W_POWER_LEVEL_1);
-
-      #ifdef ESP32
-      // If firing, also update the IR timer.
-      if(WAND_ACTION_STATUS == ACTION_FIRING) {
+      case LEVEL_1:
         irManager->startTXTimer(ir_delay_power_1);
         if(gpstarWand.inStreamMode(MESON)) {
-          // Resetart the Meson timer with the new delay.
           rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_1);
           ms_meson_blast.start(i_meson_blast_delay_level_1);
         }
-      }
-      #endif
-    break;
-  }
-}
-
-// Returns the top segment for a given power level for the 28 or 30 segment bargraphs.
-uint8_t bargraphPowerLookupTable(uint8_t index) {
-  if(BARGRAPH_TYPE == SEGMENTS_28) {
-    return PROGMEM_READU8(i_bargraph_power_table_28[index]);
-  }
-  else if(BARGRAPH_TYPE == SEGMENTS_30) {
-    return PROGMEM_READU8(i_bargraph_power_table_wamco[index]);
-  }
-  else {
-    return 1;
-  }
-}
-
-// Draw the bargraph to the current power level instantly.
-void bargraphRedraw() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    /*
-      // 28 segment bargraph
-      Power Level 5: full: 23 - 27  (5 segments)
-      Power Level 4: 3/4: 17 - 22   (6 segments)
-      Power Level 3: 1/2: 12 - 16   (5 segments)
-      Power Level 2: 1/4: 5 - 11    (7 segments)
-      Power Level 1: none: 0 - 4    (5 segments)
-    */
-
-    /*
-      // 30 Segment bargraph.
-      Power Level 5: full: 24 - 29  (6 segments)
-      Power Level 4: 3/4: 18 - 23   (6 segments)
-      Power Level 3: 1/2: 12 - 17   (6 segments)
-      Power Level 2: 1/4: 6 - 11    (6 segments)
-      Power Level 1: none: 0 - 5    (6 segments)
-    */
-
-    uint8_t i_segment_adjust = 2;
-
-    if(BARGRAPH_TYPE == SEGMENTS_30) {
-      i_segment_adjust = 0;
-    }
-
-    switch(gpstarWand.getPowerLevel()) {
-      case LEVEL_1 ... LEVEL_4:
-        for(uint8_t i = 0; i < i_bargraph_segments - i_segment_adjust; i++) {
-          if(i <= bargraphPowerLookupTable((uint8_t)gpstarWand.getPowerLevel())) {
-            ht_bargraph.setLed(bargraphLookupTable(i));
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(i));
-          }
-        }
-
-        ht_bargraph.sendLed(); // Commit the changes.
-        i_bargraph_status_alt = bargraphPowerLookupTable((uint8_t)gpstarWand.getPowerLevel());
-      break;
-
-      case LEVEL_5:
-      default:
-        for(uint8_t i = 0; i < i_bargraph_segments - i_segment_adjust; i++) {
-          ht_bargraph.setLed(bargraphLookupTable(i));
-        }
-
-        ht_bargraph.sendLed(); // Commit the changes.
-        i_bargraph_status_alt = i_bargraph_segments - i_segment_adjust;
       break;
     }
   }
-  else {
-    // Stock Hasbro bargraph control.
-    switch(gpstarWand.getPowerLevel()) {
-      case LEVEL_1:
-        wandBargraphControl(1);
-      break;
-
-      case LEVEL_2:
-        wandBargraphControl(2);
-      break;
-
-      case LEVEL_3:
-        wandBargraphControl(3);
-      break;
-
-      case LEVEL_4:
-        wandBargraphControl(4);
-      break;
-
-      case LEVEL_5:
-      default:
-        wandBargraphControl(5);
-      break;
-    }
-  }
-}
-
-void bargraphPowerCheck() {
-  // Control for the 28 and 30 segment bargraph.
-  /*
-    // 28 Segment bargraph.
-    Power Level 5: full: 23 - 27  (5 segments)
-    Power Level 4: 3/4: 17 - 22   (6 segments)
-    Power Level 3: 1/2: 12 - 16   (5 segments)
-    Power Level 2: 1/4: 5 - 11    (7 segments)
-    Power Level 1: none: 0 - 4    (5 segments)
-  */
-
-  /*
-    // 30 Segment bargraph.
-    Power Level 5: full: 24 - 29  (6 segments)
-    Power Level 4: 3/4: 18 - 23   (6 segments)
-    Power Level 3: 1/2: 12 - 17   (6 segments)
-    Power Level 2: 1/4: 6 - 11    (6 segments)
-    Power Level 1: none: 0 - 5    (6 segments)
-  */
-
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    if(ms_bargraph_alt.justFinished()) {
-      uint8_t i_segment_adjust = 2;
-
-      if(BARGRAPH_TYPE == SEGMENTS_30) {
-        i_segment_adjust = 0;
-      }
-
-      uint8_t i_bargraph_multiplier[5] = { 7, 6, 5, 4, 3 };
-
-      if(BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-        for(uint8_t i = 0; i <= 4; i++) {
-          i_bargraph_multiplier[i] = 10;
-        }
-      }
-
-      if(b_bargraph_up) {
-        if(i_bargraph_status_alt < i_bargraph_segments - i_segment_adjust) {
-          ht_bargraph.setLedNow(bargraphLookupTable(i_bargraph_status_alt));
-        }
-
-        switch(gpstarWand.getPowerLevel()) {
-          case LEVEL_1 ... LEVEL_4:
-            if(i_bargraph_status_alt > bargraphPowerLookupTable((uint8_t)gpstarWand.getPowerLevel()) - 1) {
-              b_bargraph_up = false;
-
-              if(BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-                // We stop when we reach our target.
-                ms_bargraph_alt.stop();
-              }
-              else {
-                // A little pause when we reach the top.
-                ms_bargraph_alt.start(i_bargraph_wait / 2);
-              }
-            }
-            else {
-              ms_bargraph_alt.start(i_bargraph_interval * i_bargraph_multiplier[(uint8_t)gpstarWand.getPowerLevel() - 1]);
-            }
-          break;
-
-          case LEVEL_5:
-          default:
-            if(i_bargraph_status_alt > i_bargraph_segments - i_segment_adjust) {
-              b_bargraph_up = false;
-
-              i_bargraph_status_alt = i_bargraph_segments - i_segment_adjust;
-
-              if(BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-                // We stop when we reach our target.
-                ms_bargraph_alt.stop();
-              }
-              else {
-                // A little pause when we reach the top.
-                ms_bargraph_alt.start(i_bargraph_wait / 2);
-              }
-            }
-            else {
-              ms_bargraph_alt.start(i_bargraph_interval * i_bargraph_multiplier[(uint8_t)gpstarWand.getPowerLevel() - 1]);
-            }
-          break;
-        }
-
-        if(b_bargraph_up) {
-          i_bargraph_status_alt++;
-        }
-      }
-      else {
-        if(i_bargraph_status_alt < i_bargraph_segments - i_segment_adjust) {
-          ht_bargraph.clearLedNow(bargraphLookupTable(i_bargraph_status_alt));
-        }
-
-        if(i_bargraph_status_alt == 0) {
-          b_bargraph_up = true;
-
-          // A little pause when we reach the bottom.
-          ms_bargraph_alt.start(i_bargraph_wait / 2);
-        }
-        else {
-          i_bargraph_status_alt--;
-
-          uint8_t i_bargraph_power_lookup_adjust = 1;
-
-          if(BARGRAPH_TYPE == SEGMENTS_30) {
-            i_bargraph_power_lookup_adjust = 0;
-          }
-
-          switch(gpstarWand.getPowerLevel()) {
-            case LEVEL_1 ... LEVEL_4:
-              if(BARGRAPH_MODE == BARGRAPH_ORIGINAL && i_bargraph_status_alt < bargraphPowerLookupTable((uint8_t)gpstarWand.getPowerLevel()) + i_bargraph_power_lookup_adjust) {
-                // We stop when we reach our target.
-                ms_bargraph_alt.stop();
-              }
-              else {
-                ms_bargraph_alt.start(i_bargraph_interval * i_bargraph_multiplier[(uint8_t)gpstarWand.getPowerLevel() - 1]);
-              }
-            break;
-
-            case LEVEL_5:
-            default:
-              if(BARGRAPH_MODE == BARGRAPH_ORIGINAL && i_bargraph_status_alt < i_bargraph_segments - i_segment_adjust) {
-                // We stop when we reach our target.
-                ms_bargraph_alt.stop();
-              }
-              else {
-                ms_bargraph_alt.start(i_bargraph_interval * i_bargraph_multiplier[(uint8_t)gpstarWand.getPowerLevel() - 1]);
-              }
-            break;
-          }
-        }
-      }
-    }
-  }
-  else {
-    // Stock Hasbro bargraph control.
-    switch(gpstarWand.getPowerLevel()) {
-      case LEVEL_1:
-        wandBargraphControl(1);
-      break;
-
-      case LEVEL_2:
-        wandBargraphControl(2);
-      break;
-
-      case LEVEL_3:
-        wandBargraphControl(3);
-      break;
-
-      case LEVEL_4:
-        wandBargraphControl(4);
-      break;
-
-      case LEVEL_5:
-      default:
-        wandBargraphControl(5);
-      break;
-    }
-  }
-}
-
-// Afterlife and Frozen Empire mode for the 28 and 30 segment bargraph.
-// Checks if we ramp up or down when changing power levels.
-// Forces the bargraph to redraw itself to the current power level.
-void bargraphPowerCheck2021Alt(bool b_override) {
-  if((WAND_ACTION_STATUS != ACTION_FIRING && WAND_ACTION_STATUS != ACTION_SETTINGS && WAND_ACTION_STATUS != ACTION_OVERHEATING) || b_override) {
-    if(gpstarWand.getPowerLevel() != gpstarWand.getPreviousPowerLevel() || b_override) {
-      if(gpstarWand.getPowerLevel() > gpstarWand.getPreviousPowerLevel()) {
-        b_bargraph_up = true;
-      }
-      else {
-        b_bargraph_up = false;
-      }
-
-      switch(gpstarWand.getPowerLevel()) {
-        case LEVEL_5:
-        default:
-          ms_bargraph_alt.start(i_bargraph_wait / 3);
-        break;
-
-        case LEVEL_4:
-          ms_bargraph_alt.start(i_bargraph_wait / 4);
-        break;
-
-        case LEVEL_3:
-          ms_bargraph_alt.start(i_bargraph_wait / 5);
-        break;
-
-        case LEVEL_2:
-          ms_bargraph_alt.start(i_bargraph_wait / 6);
-        break;
-
-        case LEVEL_1:
-          ms_bargraph_alt.start(i_bargraph_wait / 7);
-        break;
-      }
-    }
-  }
-}
-
-// Fully lights up the bargraph.
-void bargraphFull() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    uint8_t i_segment_adjust = 2;
-
-    if(BARGRAPH_TYPE == SEGMENTS_30) {
-      i_segment_adjust = 0;
-    }
-
-    for(uint8_t i = 0; i < i_bargraph_segments - i_segment_adjust; i++) {
-      ht_bargraph.setLed(bargraphLookupTable(i));
-    }
-
-    ht_bargraph.sendLed(); // Commit the changes.
-  }
-  else {
-    wandBargraphControl(5);
-  }
-}
-
-void prepBargraphRampDown() {
-  uint8_t i_segment_adjust = 2;
-  if(BARGRAPH_TYPE == SEGMENTS_30) {
-    i_segment_adjust = 0;
-  }
-
-  // Reset some bargraph levels before we ramp the bargraph down.
-  i_bargraph_status_alt = i_bargraph_segments - i_segment_adjust; // For 28 and 30 segment bargraph
-  i_bargraph_status = i_bargraph_segments_5_led; // For Hasbro 5 LED bargraph.
-
-  bargraphFull();
-
-  ms_bargraph.start(i_bargraph_ramp_interval);
-
-  // Prepare to make the bargraph ramp down now.
-  bargraphRamp();
-}
-
-void prepBargraphRampUp() {
-  bargraphClearAlt();
-
-  ms_settings_blink.stop();
-
-  // Prepare a few things before ramping the bargraph back up from a full ramp down.
-  if(!b_overheat_bargraph_blink) {
-    resetBargraphSpeed();
-
-    // If using the 28 and 30 segment bargraph, in Afterlife, we need to redraw the segments.
-    // 1984/1989 years will go in to a auto ramp and do not need a manual refresh.
-    if((BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) && BARGRAPH_MODE == BARGRAPH_ORIGINAL) {
-      bargraphPowerCheck2021Alt(false);
-    }
-
-    bargraphRamp();
-  }
+  #endif
 }
 
 void updatePowerLevel() {
@@ -2274,6 +1445,129 @@ void stopMashErrorSounds() {
   // Stop normal button-smash sounds.
   stopEffect(S_MASH_ERROR_LOOP);
   stopEffect(S_SMASH_ERROR_RESTART);
+}
+
+// Send the configured infrared command for one firing event, if a command is assigned.
+#ifdef ESP32
+void sendInfraredTrigger(IR_TRIGGER_EVENT eventIndex) {
+  IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[eventIndex];
+  if(trigger.entryIndex == IR_NULL_COMMAND) {
+    return;
+  }
+
+  // Record an attempt even if sending fails, avoiding retries on every loop.
+  trigger.triggered = true;
+  if(irManager == nullptr) {
+    sendDebug("Unable to send configured infrared trigger: manager is unavailable.");
+    return;
+  }
+
+  JsonDocument result = irManager->sendCommand(trigger.entryIndex);
+  if(result["status"] != "success") {
+    const char* errorMessage = result["error"] | "Unknown infrared send error";
+    sendDebug(String("Configured infrared trigger failed: ") + errorMessage);
+  }
+}
+
+// Clear the runtime state for every IR trigger.
+void resetInfraredTriggers() {
+  for(uint8_t eventIndex = 0; eventIndex < IR_TRIGGER_EVENT_COUNT; eventIndex++) {
+    IR_TRIGGERS[eventIndex].triggered = false;
+  }
+}
+#endif
+
+/*
+ * Called on every target. Edge handlers maintain shared firing durations; ESP32 builds
+ * additionally evaluate configured infrared delay triggers here.
+ */
+void checkFiringTimers() {
+#ifdef ESP32
+  if(b_firing) {
+    const IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[IR_TRIGGER_FIRING_DELAY];
+    if(!trigger.triggered && trigger.entryIndex != IR_NULL_COMMAND &&
+       static_cast<uint32_t>(millis() - i_firing_start_ms) >= trigger.delayMs) {
+      sendInfraredTrigger(IR_TRIGGER_FIRING_DELAY);
+    }
+  }
+
+  if(b_firing_cross_streams) {
+    const IR_TRIGGER_CONFIG& trigger = IR_TRIGGERS[IR_TRIGGER_CTS_DELAY];
+    if(!trigger.triggered && trigger.entryIndex != IR_NULL_COMMAND &&
+       static_cast<uint32_t>(millis() - i_cts_firing_start_ms) >= trigger.delayMs) {
+      sendInfraredTrigger(IR_TRIGGER_CTS_DELAY);
+    }
+  }
+#endif
+}
+
+// Maintain shared firing timers on every board; infrared dispatch is ESP32-only.
+void firingEventStart() {
+  i_firing_start_ms = millis();
+
+  // Reduces initial power draw by ramping barrel brightness from 50% to 100%.
+  r_barrel_firing_fade.init(128);
+  r_barrel_firing_fade.update(255, i_barrel_firing_ramp_duration, LINEAR);
+
+  // Apply the ramp only to the 48-LED barrel bodies, excluding their tips.
+  b_use_barrel_ramping = WAND_BARREL_LED == FRUTTO_BARREL ||
+                         WAND_BARREL_LED == GPSTAR_BARREL ||
+                         WAND_BARREL_LED == GPSTAR_BARREL_II;
+#ifdef ESP32
+  sendInfraredTrigger(IR_TRIGGER_FIRING_START);
+#endif
+}
+
+// Clear the shared firing timer and dispatch the optional ESP32 infrared edge action.
+void firingEventEnd() {
+#ifdef ESP32
+  if(b_firing) {
+    sendInfraredTrigger(IR_TRIGGER_FIRING_END);
+  }
+  resetInfraredTriggers();
+#endif
+  i_firing_start_ms = 0;
+  // Stop applying the ramp; the next firing sequence starts it again at 50%.
+  r_barrel_firing_fade.reset(255);
+  b_use_barrel_ramping = false;
+}
+
+// Maintain shared CTS state and timing; dispatch the optional ESP32 infrared edge action.
+void ctsFiringStart() {
+  if(!b_firing_cross_streams) {
+    b_firing_cross_streams = true;
+    i_cts_firing_start_ms = millis();
+#ifdef ESP32
+    sendInfraredTrigger(IR_TRIGGER_CTS_START);
+#endif
+  }
+}
+
+// Clear shared CTS state and timing, and dispatch the optional ESP32 infrared edge action.
+void ctsFiringEnd() {
+#ifdef ESP32
+  if(b_firing_cross_streams) {
+    sendInfraredTrigger(IR_TRIGGER_CTS_END);
+  }
+  IR_TRIGGERS[IR_TRIGGER_CTS_START].triggered = false;
+  IR_TRIGGERS[IR_TRIGGER_CTS_END].triggered = false;
+#endif
+  b_firing_cross_streams = false;
+  i_cts_firing_start_ms = 0;
+}
+
+// Return elapsed firing time, or zero when sustained firing is inactive.
+uint32_t getFiringDurationMs() {
+  return b_firing
+    ? static_cast<uint32_t>(millis() - i_firing_start_ms)
+    : 0;
+}
+
+// Return elapsed CTS time, or zero when CTS firing is inactive.
+uint32_t getCTSFiringDurationMs() {
+  return b_firing_cross_streams
+    ? static_cast<uint32_t>(millis() - i_cts_firing_start_ms)
+    : 0;
 }
 
 void modeFireStopSounds() {
@@ -2506,16 +1800,17 @@ void modeFireStopSounds() {
       break;
     }
 
-    b_firing_cross_streams = false;
+    ctsFiringEnd();
   }
 }
 
 void modeFireStop() {
+  firingEventEnd();
   ms_overheat_initiate.stop();
 
   // Tell the pack the wand stopped firing.
   if(!b_wand_mash_lockout) {
-    wandSerialSend(W_FIRING_STOPPED);
+    packSerialSend(A_FIRING_STOPPED);
   }
 
   WAND_ACTION_STATUS = ACTION_IDLE;
@@ -2575,11 +1870,6 @@ void modeFireStop() {
   ms_firing_sound_mix.stop();
   ms_firing_effect_end.start(0);
 
-  #ifdef ESP32
-  // Stop the infrared timer.
-  irManager->stopTXTimer();
-  #endif
-
   wandTipOff();
 
   resetHatLights();
@@ -2625,7 +1915,7 @@ void startQuickVent() {
     }
   }
 
-  wandSerialSend(W_VENTING);
+  packSerialSend(A_VENTING);
 }
 
 void startVentSequence() {
@@ -2651,8 +1941,8 @@ void startVentSequence() {
     bargraphClearAlt();
 
     if(b_extra_pack_sounds) {
-      wandSerialSend(W_WAND_BEEP_SOUNDS);
-      wandSerialSend(W_WAND_BEEP_BARGRAPH);
+      packSerialSend(A_WAND_BEEP_SOUNDS);
+      packSerialSend(A_WAND_BEEP_BARGRAPH);
     }
 
     ms_settings_blink.start(i_settings_blink_delay);
@@ -2670,14 +1960,14 @@ void startVentSequence() {
   }
 
   if(b_extra_pack_sounds) {
-    wandSerialSend(W_WAND_SHUTDOWN_SOUND);
+    packSerialSend(A_WAND_SHUTDOWN_SOUND);
   }
 
   stopEffect(S_WAND_SHUTDOWN);
   playEffect(S_WAND_SHUTDOWN);
 
   // Tell the pack we are overheating.
-  wandSerialSend(W_OVERHEATING);
+  packSerialSend(A_OVERHEATING);
 }
 
 void settingsBlinkingLights() {
@@ -3005,7 +2295,7 @@ void altWingButtonCheck() {
           bargraphClearAlt();
 
           // Tell the pack we are in settings mode.
-          wandSerialSend(W_SET_STREAM_MODE, (uint8_t)SETTINGS);
+          packSerialSend(A_SET_STREAM_MODE, (uint8_t)SETTINGS);
         }
         else {
           streamModeCheck();
@@ -3113,7 +2403,7 @@ bool switchBarrel() {
       if(gpstarWand.getBarrelState() != BARREL_UNKNOWN) {
         // Prevents sound from playing on bootup or when the polarity setting is changed.
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_WAND_BARREL_RETRACT);
+          packSerialSend(A_WAND_BARREL_RETRACT);
         }
 
         playEffect(S_WAND_BARREL_RETRACT);
@@ -3135,7 +2425,7 @@ bool switchBarrel() {
         break;
       }
 
-      wandSerialSend(W_BARREL_RETRACTED);
+      packSerialSend(A_BARREL_RETRACTED);
       gpstarWand.setBarrelState(BARREL_RETRACTED);
     }
   }
@@ -3146,7 +2436,7 @@ bool switchBarrel() {
         // Prevents sound from playing on bootup or when the polarity setting is changed.
         if((getNeutronaWandYearMode() == SYSTEM_AFTERLIFE || getNeutronaWandYearMode() == SYSTEM_FROZEN_EMPIRE)) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_AFTERLIFE_WAND_BARREL_EXTEND);
+            packSerialSend(A_AFTERLIFE_WAND_BARREL_EXTEND);
           }
 
           // Plays the "thwoop" barrel extension sound in Afterlife mode.
@@ -3154,7 +2444,7 @@ bool switchBarrel() {
         }
         else {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_GB1_WAND_BARREL_EXTEND);
+            packSerialSend(A_GB1_WAND_BARREL_EXTEND);
           }
 
           // Plays the "thwoop" barrel extension sound in Afterlife mode.
@@ -3177,7 +2467,7 @@ bool switchBarrel() {
         break;
       }
 
-      wandSerialSend(W_BARREL_EXTENDED);
+      packSerialSend(A_BARREL_EXTENDED);
       gpstarWand.setBarrelState(BARREL_EXTENDED);
     }
   }
@@ -3198,26 +2488,28 @@ void setPowerOnReminder(bool enable) {
 }
 
 void wandBarrelLightsOff() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
     switch(WAND_BARREL_LED) {
       case FRUTTO_BARREL:
         // Turn off the entire Frutto LED array.
-        barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), LED_RGB_BLACK);
       break;
 
       case GPSTAR_BARREL:
         // Turn off the entire GPStar Neutrona Barrel array.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), LED_RGB_BLACK);
       break;
 
       case GPSTAR_BARREL_II:
         // Turn off the entire GPStar Neutrona Barrel II array.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), LED_RGB_BLACK);
       break;
 
       default:
         // Turn off the entire Hasbro LED or GPStar Barrel LED Mini array.
-        barrel_leds[i] = getHueColour(C_BLACK, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(i, LED_RGB_BLACK);
       break;
     }
   }
@@ -3245,9 +2537,9 @@ void barrelLightsOff() {
 void wandLightsOffMenuSystem() {
   // Make sure some of the wand lights are off, specifically for the Menu systems.
   digitalWriteFast(SLO_BLO_LED_PIN, LOW); // Turn off the SLO-BLO LED.
-  digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Turn off the front left LED under the Clippard valve.
+  setClippardLED(false); // Turn off the front left LED under the Clippard valve.
   digitalWriteFast(BARREL_HAT_LED_PIN, LOW); // Turn off hat light 1.
-  digitalWriteFast(TOP_HAT_LED_PIN, LOW); // Turn off hat light 2.
+  setTopHatLED(false); // Turn off hat light 2.
   ventTopLightControl(false); // Turn off the blinking white top LED.
   ventLightControl(0); // Turn off the vent light.
 
@@ -3280,7 +2572,7 @@ void wandOff() {
 
   if(WAND_ACTION_STATUS == ACTION_SETTINGS) {
     // If the wand is shut down while we are in settings mode (can happen if the pack is manually turned off), switch the wand and pack to proton mode.
-    wandSerialSend(W_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
+    packSerialSend(A_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
   }
 
   switch(getNeutronaWandYearMode()) {
@@ -3317,7 +2609,7 @@ void wandOff() {
   }
   else if(WAND_STATUS != MODE_OFF || WAND_ACTION_STATUS != ACTION_IDLE) {
     // Full wand shutdown in all other situations.
-    wandSerialSend(W_OFF, (switch_vent.on() && gpstarWand.getSystemMode() == MODE_SUPER_HERO) ? 0 : 1);
+    packSerialSend(A_WAND_OFF, (switch_vent.on() && !b_pack_alarm && gpstarWand.getSystemMode() == MODE_SUPER_HERO) ? 0 : 1);
     WAND_STATUS = MODE_OFF;
     WAND_ACTION_STATUS = ACTION_IDLE;
 
@@ -3351,7 +2643,7 @@ void wandOff() {
 
           if(!b_wand_mash_lockout) {
             if(b_extra_pack_sounds) {
-              wandSerialSend(W_WAND_SHUTDOWN_SOUND);
+              packSerialSend(A_WAND_SHUTDOWN_SOUND);
             }
 
             stopEffect(S_WAND_SHUTDOWN);
@@ -3375,13 +2667,13 @@ void wandOff() {
   }
 
   if(b_extra_pack_sounds) {
-    wandSerialSend(W_EXTRA_WAND_SOUNDS_STOP);
+    packSerialSend(A_EXTRA_WAND_SOUNDS_STOP);
 
     if(b_play_afterlife_ramp_down) {
-      wandSerialSend(W_AFTERLIFE_GUN_RAMP_DOWN_1);
+      packSerialSend(A_AFTERLIFE_GUN_RAMP_DOWN_1);
     }
 
-    wandSerialSend(W_WAND_BEEP_STOP);
+    packSerialSend(A_WAND_BEEP_STOP);
   }
 
   soundBeepLoopStop();
@@ -3479,8 +2771,8 @@ void modeError() {
     ms_settings_blink.start(i_settings_blink_delay);
 
     if(b_extra_pack_sounds) {
-      wandSerialSend(W_WAND_BEEP_BARGRAPH);
-      wandSerialSend(W_WAND_BEEP_SOUNDS);
+      packSerialSend(A_WAND_BEEP_BARGRAPH);
+      packSerialSend(A_WAND_BEEP_SOUNDS);
     }
 
     playEffect(S_BEEPS_LOW, false, i_volume_effects, false, 0, false);
@@ -3494,10 +2786,18 @@ void modeError() {
 }
 
 void modeActivate() {
+  if(WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+    vuMeter->clear();
+  }
+
   // Clear counter until user begins firing.
   i_bmash_count = 0;
   b_wand_mash_lockout = false;
   b_sound_afterlife_idle_2_fade = true;
+
+  if(ms_power_indicator.isRunning()) {
+    setClippardLED(false);
+  }
   setPowerOnReminder(false);
 
   switch(gpstarWand.getSystemMode()) {
@@ -3508,7 +2808,7 @@ void modeActivate() {
       // If starting up directly from any of the non-toggle-sequence switches, play the wand heatup sound.
       if(!switch_activate.switched()) {
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_MODE_ORIGINAL_HEATUP);
+          packSerialSend(A_MODE_ORIGINAL_HEATUP);
         }
 
         stopEffect(S_WAND_HEATUP_ALT);
@@ -3516,7 +2816,7 @@ void modeActivate() {
       }
 
       // Tell the pack the wand is turned on.
-      wandSerialSend(W_ON);
+      packSerialSend(A_WAND_ON);
 
       postActivation();
     break;
@@ -3539,7 +2839,7 @@ void modeActivate() {
         }
 
         // Tell the pack the wand is turned on.
-        wandSerialSend(W_ON);
+        packSerialSend(A_WAND_ON);
       }
 
       postActivation(b_short_boot); // Enable lights and bargraph after wand activation.
@@ -3549,13 +2849,12 @@ void modeActivate() {
 
 void modePulseStart() {
   // Handles all "pulsed" fire modes.
-  i_fast_led_delay = FAST_LED_UPDATE_MS;
   barrelLightsOff();
 
   switch(gpstarWand.getStreamMode()) {
     case PROTON:
       // Boson Dart.
-      wandSerialSend(W_BOSON_DART_SOUND);
+      packSerialSend(A_BOSON_DART_SOUND);
       if(b_stream_effects) {
         playEffect(S_BOSON_DART_FIRE_IMPACT, false, i_volume_effects, false, 0, false);
       }
@@ -3568,14 +2867,14 @@ void modePulseStart() {
 
     case SLIME:
       // Slime Tether.
-      wandSerialSend(W_SLIME_TETHER_SOUND);
+      packSerialSend(A_SLIME_TETHER_SOUND);
       playEffect(S_SLIME_TETHER_FIRE, false, i_volume_effects, false, 0, false);
       ms_firing_pulse.start(0);
     break;
 
     case STASIS:
       // Shock Blast.
-      wandSerialSend(W_SHOCK_BLAST_SOUND);
+      packSerialSend(A_SHOCK_BLAST_SOUND);
       playEffect(S_SHOCK_BLAST_FIRE, false, i_volume_effects, false, 0, false);
       ms_firing_pulse.start(0);
       ms_semi_automatic_firing.start(300);
@@ -3583,7 +2882,7 @@ void modePulseStart() {
 
     case MESON:
       // Meson Collider.
-      wandSerialSend(W_MESON_COLLIDER_SOUND);
+      packSerialSend(A_MESON_COLLIDER_SOUND);
       playEffect(S_MESON_COLLIDER_FIRE, false, i_volume_effects, false, 0, false);
       ms_firing_pulse.start(0);
       ms_semi_automatic_firing.start(200);
@@ -3690,7 +2989,7 @@ void fireControlCheck() {
         break;
       }
       ms_bmash.start(i_timeout);
-      wandSerialSend(W_BUTTON_MASHING, i_timeout);
+      packSerialSend(A_BUTTON_MASHING, i_timeout);
 
       // This is used for the wand mash error sound loops.
       if(getSystemYearMode() == SYSTEM_FROZEN_EMPIRE) {
@@ -3700,7 +2999,7 @@ void fireControlCheck() {
       else {
         // Use the standard error alarm for this effect.
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_MASH_ERROR_LOOP);
+          packSerialSend(A_MASH_ERROR_LOOP);
         }
 
         playEffect(S_WAND_MASH_ERROR);
@@ -3721,7 +3020,7 @@ void fireControlCheck() {
       if(gpstarWand.getBarrelState() != BARREL_EXTENDED && switch_wand.on() && switch_vent.on() && (switch_intensify.pushed() || switch_mode.pushed())) {
         // If barrel is not extended and user attempts to fire, play an error sound.
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_BARREL_ERROR_SOUND);
+          packSerialSend(A_BARREL_ERROR_SOUND);
         }
 
         stopEffect(S_VENT_DRY);
@@ -3730,7 +3029,7 @@ void fireControlCheck() {
         #ifdef ESP32
           if(irManager->isTXTimerExpired()) {
             // Trigger infrared after firing.
-            irManager->sendCommand(IR_CMD_GHOST_TRAP);
+            irManager->sendCommand(IR_GHOST_IN_TRAP);
             irManager->startTXTimer(1000);
           }
         #endif
@@ -3965,7 +3264,7 @@ void fireControlCheck() {
       // Play a little spark effect if the user tries to fire while the ribbon cable is removed.
       if((switch_intensify.pushed() || ((gpstarWand.isFiringModeCTS() || gpstarWand.isFiringModeCTSMix()) && switch_mode.pushed())) && !ms_wand_heatup_fade.isRunning() && switch_vent.on() && switch_wand.on()) {
         if(b_extra_pack_sounds) {
-          wandSerialSend(W_WAND_MASH_ERROR_SOUND);
+          packSerialSend(A_WAND_MASH_ERROR_SOUND);
         }
 
         stopEffect(S_WAND_MASH_ERROR);
@@ -4035,7 +3334,7 @@ void checkSwitches() {
                   if(switch_vent.switched()) {
                     if(switch_vent.on() && !switch_wand.on() && !switch_intensify.on()) {
                       if(b_extra_pack_sounds) {
-                        wandSerialSend(W_BEEPS_ALT);
+                        packSerialSend(A_BEEPS_ALT);
                       }
 
                       stopEffect(S_BEEPS_ALT);
@@ -4045,8 +3344,8 @@ void checkSwitches() {
 
                   if(switch_vent.on() && switch_wand.on()) {
                     if(b_extra_pack_sounds) {
-                      wandSerialSend(W_MODE_ORIGINAL_HEATDOWN_STOP);
-                      wandSerialSend(W_MODE_ORIGINAL_HEATUP);
+                      packSerialSend(A_MODE_ORIGINAL_HEATDOWN_STOP);
+                      packSerialSend(A_MODE_ORIGINAL_HEATUP);
                     }
 
                     stopEffect(S_WAND_HEATDOWN);
@@ -4061,8 +3360,8 @@ void checkSwitches() {
                   }
                   else if(switch_wand.switched() && switch_vent.on() && !switch_wand.on()) {
                     if(b_extra_pack_sounds) {
-                      wandSerialSend(W_MODE_ORIGINAL_HEATUP_STOP);
-                      wandSerialSend(W_MODE_ORIGINAL_HEATDOWN);
+                      packSerialSend(A_MODE_ORIGINAL_HEATUP_STOP);
+                      packSerialSend(A_MODE_ORIGINAL_HEATDOWN);
                     }
 
                     stopEffect(S_WAND_HEATUP_ALT);
@@ -4071,8 +3370,8 @@ void checkSwitches() {
                   }
                   else if(switch_vent.switched() && switch_wand.on()) {
                     if(b_extra_pack_sounds) {
-                      wandSerialSend(W_MODE_ORIGINAL_HEATUP_STOP);
-                      wandSerialSend(W_MODE_ORIGINAL_HEATDOWN);
+                      packSerialSend(A_MODE_ORIGINAL_HEATUP_STOP);
+                      packSerialSend(A_MODE_ORIGINAL_HEATDOWN);
                     }
 
                     stopEffect(S_WAND_HEATUP_ALT);
@@ -4082,7 +3381,7 @@ void checkSwitches() {
                 }
 
                 if(switch_vent.on() && switch_wand.on()) {
-                  digitalWriteFast(CLIPPARD_LED_PIN, HIGH); // Turn on the front left LED under the Clippard valve.
+                  setClippardLED(true); // Turn on the front left LED under the Clippard valve.
 
                   // Turn on the vent lights.
                   if(b_vent_light_control) {
@@ -4110,7 +3409,7 @@ void checkSwitches() {
                     wandBargraphControl(0);
                   }
 
-                  digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Turn off the front left LED under the Clippard valve.
+                  setClippardLED(false); // Turn off the front left LED under the Clippard valve.
 
                   // Turn off the Neutrona Wand vent lights.
                   ventLightControl(0);
@@ -4407,1537 +3706,11 @@ void modeFireStartSounds() {
   }
 }
 
-// This is the Super Hero bargraph firing animation. Ramping up and down from the middle to the top/bottom and back to the middle again.
-void bargraphSuperHeroRampFiringAnimation() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    if(BARGRAPH_TYPE == SEGMENTS_30) {
-      switch(i_bargraph_status_alt) {
-        case 0:
-          ht_bargraph.setLed(bargraphLookupTable(14));
-          ht_bargraph.setLed(bargraphLookupTable(15));
-
-          i_bargraph_status_alt++;
-
-          if(!b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(13));
-            ht_bargraph.clearLed(bargraphLookupTable(16));
-          }
-
-          b_bargraph_up = true;
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 1:
-          ht_bargraph.setLed(bargraphLookupTable(13));
-          ht_bargraph.setLed(bargraphLookupTable(16));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(14));
-            ht_bargraph.clearLed(bargraphLookupTable(15));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(12));
-            ht_bargraph.clearLed(bargraphLookupTable(17));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 2:
-          ht_bargraph.setLed(bargraphLookupTable(12));
-          ht_bargraph.setLed(bargraphLookupTable(17));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(13));
-            ht_bargraph.clearLed(bargraphLookupTable(16));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(11));
-            ht_bargraph.clearLed(bargraphLookupTable(18));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 3:
-          ht_bargraph.setLed(bargraphLookupTable(11));
-          ht_bargraph.setLed(bargraphLookupTable(18));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(12));
-            ht_bargraph.clearLed(bargraphLookupTable(17));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(10));
-            ht_bargraph.clearLed(bargraphLookupTable(19));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 4:
-          ht_bargraph.setLed(bargraphLookupTable(10));
-          ht_bargraph.setLed(bargraphLookupTable(19));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(11));
-            ht_bargraph.clearLed(bargraphLookupTable(18));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(9));
-            ht_bargraph.clearLed(bargraphLookupTable(20));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 5:
-          ht_bargraph.setLed(bargraphLookupTable(9));
-          ht_bargraph.setLed(bargraphLookupTable(20));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(10));
-            ht_bargraph.clearLed(bargraphLookupTable(19));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(8));
-            ht_bargraph.clearLed(bargraphLookupTable(21));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 6:
-          ht_bargraph.setLed(bargraphLookupTable(8));
-          ht_bargraph.setLed(bargraphLookupTable(21));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(9));
-            ht_bargraph.clearLed(bargraphLookupTable(20));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(7));
-            ht_bargraph.clearLed(bargraphLookupTable(22));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 7:
-          ht_bargraph.setLed(bargraphLookupTable(7));
-          ht_bargraph.setLed(bargraphLookupTable(22));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(8));
-            ht_bargraph.clearLed(bargraphLookupTable(21));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(6));
-            ht_bargraph.clearLed(bargraphLookupTable(23));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 8:
-          ht_bargraph.setLed(bargraphLookupTable(6));
-          ht_bargraph.setLed(bargraphLookupTable(23));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(7));
-            ht_bargraph.clearLed(bargraphLookupTable(22));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(5));
-            ht_bargraph.clearLed(bargraphLookupTable(24));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 9:
-          ht_bargraph.setLed(bargraphLookupTable(5));
-          ht_bargraph.setLed(bargraphLookupTable(24));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(6));
-            ht_bargraph.clearLed(bargraphLookupTable(23));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(4));
-            ht_bargraph.clearLed(bargraphLookupTable(25));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 10:
-          ht_bargraph.setLed(bargraphLookupTable(4));
-          ht_bargraph.setLed(bargraphLookupTable(25));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(5));
-            ht_bargraph.clearLed(bargraphLookupTable(24));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(3));
-            ht_bargraph.clearLed(bargraphLookupTable(26));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 11:
-          ht_bargraph.setLed(bargraphLookupTable(3));
-          ht_bargraph.setLed(bargraphLookupTable(26));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(4));
-            ht_bargraph.clearLed(bargraphLookupTable(25));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(2));
-            ht_bargraph.clearLed(bargraphLookupTable(27));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 12:
-          ht_bargraph.setLed(bargraphLookupTable(2));
-          ht_bargraph.setLed(bargraphLookupTable(27));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(3));
-            ht_bargraph.clearLed(bargraphLookupTable(26));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(1));
-            ht_bargraph.clearLed(bargraphLookupTable(28));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 13:
-          ht_bargraph.setLed(bargraphLookupTable(1));
-          ht_bargraph.setLed(bargraphLookupTable(28));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(2));
-            ht_bargraph.clearLed(bargraphLookupTable(27));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(0));
-            ht_bargraph.clearLed(bargraphLookupTable(29));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 14:
-          ht_bargraph.setLed(bargraphLookupTable(0));
-          ht_bargraph.setLed(bargraphLookupTable(29));
-
-          ht_bargraph.clearLed(bargraphLookupTable(1));
-          ht_bargraph.clearLed(bargraphLookupTable(28));
-
-          i_bargraph_status_alt--;
-
-          b_bargraph_up = false;
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        default:
-          // We should not be here. Do nothing.
-        break;
-      }
-    }
-    else {
-      switch(i_bargraph_status_alt) {
-        case 0:
-          ht_bargraph.setLed(bargraphLookupTable(13));
-          ht_bargraph.setLed(bargraphLookupTable(14));
-
-          i_bargraph_status_alt++;
-
-          if(!b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(12));
-            ht_bargraph.clearLed(bargraphLookupTable(15));
-          }
-
-          b_bargraph_up = true;
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 1:
-          ht_bargraph.setLed(bargraphLookupTable(12));
-          ht_bargraph.setLed(bargraphLookupTable(15));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(13));
-            ht_bargraph.clearLed(bargraphLookupTable(14));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(11));
-            ht_bargraph.clearLed(bargraphLookupTable(16));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 2:
-          ht_bargraph.setLed(bargraphLookupTable(11));
-          ht_bargraph.setLed(bargraphLookupTable(16));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(12));
-            ht_bargraph.clearLed(bargraphLookupTable(15));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(10));
-            ht_bargraph.clearLed(bargraphLookupTable(17));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 3:
-          ht_bargraph.setLed(bargraphLookupTable(10));
-          ht_bargraph.setLed(bargraphLookupTable(17));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(11));
-            ht_bargraph.clearLed(bargraphLookupTable(16));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(9));
-            ht_bargraph.clearLed(bargraphLookupTable(18));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 4:
-          ht_bargraph.setLed(bargraphLookupTable(9));
-          ht_bargraph.setLed(bargraphLookupTable(18));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(10));
-            ht_bargraph.clearLed(bargraphLookupTable(17));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(8));
-            ht_bargraph.clearLed(bargraphLookupTable(19));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 5:
-          ht_bargraph.setLed(bargraphLookupTable(8));
-          ht_bargraph.setLed(bargraphLookupTable(19));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(9));
-            ht_bargraph.clearLed(bargraphLookupTable(18));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(7));
-            ht_bargraph.clearLed(bargraphLookupTable(20));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 6:
-          ht_bargraph.setLed(bargraphLookupTable(7));
-          ht_bargraph.setLed(bargraphLookupTable(20));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(8));
-            ht_bargraph.clearLed(bargraphLookupTable(19));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(6));
-            ht_bargraph.clearLed(bargraphLookupTable(21));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 7:
-          ht_bargraph.setLed(bargraphLookupTable(6));
-          ht_bargraph.setLed(bargraphLookupTable(21));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(7));
-            ht_bargraph.clearLed(bargraphLookupTable(20));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(5));
-            ht_bargraph.clearLed(bargraphLookupTable(22));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 8:
-          ht_bargraph.setLed(bargraphLookupTable(5));
-          ht_bargraph.setLed(bargraphLookupTable(22));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(6));
-            ht_bargraph.clearLed(bargraphLookupTable(21));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(4));
-            ht_bargraph.clearLed(bargraphLookupTable(23));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 9:
-          ht_bargraph.setLed(bargraphLookupTable(4));
-          ht_bargraph.setLed(bargraphLookupTable(23));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(5));
-            ht_bargraph.clearLed(bargraphLookupTable(22));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(3));
-            ht_bargraph.clearLed(bargraphLookupTable(24));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 10:
-          ht_bargraph.setLed(bargraphLookupTable(3));
-          ht_bargraph.setLed(bargraphLookupTable(24));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(4));
-            ht_bargraph.clearLed(bargraphLookupTable(23));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(2));
-            ht_bargraph.clearLed(bargraphLookupTable(25));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 11:
-          ht_bargraph.setLed(bargraphLookupTable(2));
-          ht_bargraph.setLed(bargraphLookupTable(25));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(3));
-            ht_bargraph.clearLed(bargraphLookupTable(24));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(1));
-            ht_bargraph.clearLed(bargraphLookupTable(26));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOff();
-        break;
-
-        case 12:
-          ht_bargraph.setLed(bargraphLookupTable(1));
-          ht_bargraph.setLed(bargraphLookupTable(26));
-
-          if(b_bargraph_up) {
-            ht_bargraph.clearLed(bargraphLookupTable(2));
-            ht_bargraph.clearLed(bargraphLookupTable(25));
-
-            i_bargraph_status_alt++;
-          }
-          else {
-            ht_bargraph.clearLed(bargraphLookupTable(0));
-            ht_bargraph.clearLed(bargraphLookupTable(27));
-
-            i_bargraph_status_alt--;
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        case 13:
-          ht_bargraph.setLed(bargraphLookupTable(0));
-          ht_bargraph.setLed(bargraphLookupTable(27));
-
-          ht_bargraph.clearLed(bargraphLookupTable(1));
-          ht_bargraph.clearLed(bargraphLookupTable(26));
-
-          i_bargraph_status_alt--;
-
-          b_bargraph_up = false;
-
-          ht_bargraph.sendLed(); // Commit the changes.
-          wandTipOn();
-        break;
-
-        default:
-          // We should not be here. Do nothing.
-        break;
-      }
-    }
-  }
-#ifndef ESP32
-  else {
-    // Hasbro 5 LED Bargraph.
-    switch(i_bargraph_status) {
-      case 1:
-        digitalWriteFast(bargraphLookupTable(1-1), LOW);
-        digitalWriteFast(bargraphLookupTable(2-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(3-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(4-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(5-1), LOW);
-        i_bargraph_status++;
-
-        wandTipOn();
-      break;
-
-      case 2:
-        digitalWriteFast(bargraphLookupTable(1-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(2-1), LOW);
-        digitalWriteFast(bargraphLookupTable(3-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(4-1), LOW);
-        digitalWriteFast(bargraphLookupTable(5-1), HIGH);
-        i_bargraph_status++;
-
-        wandTipOff();
-      break;
-
-      case 3:
-        digitalWriteFast(bargraphLookupTable(1-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(2-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(3-1), LOW);
-        digitalWriteFast(bargraphLookupTable(4-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(5-1), HIGH);
-        i_bargraph_status++;
-
-        wandTipOn();
-      break;
-
-      case 4:
-        digitalWriteFast(bargraphLookupTable(1-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(2-1), LOW);
-        digitalWriteFast(bargraphLookupTable(3-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(4-1), LOW);
-        digitalWriteFast(bargraphLookupTable(5-1), HIGH);
-        i_bargraph_status++;
-
-        wandTipOff();
-      break;
-
-      case 5:
-        digitalWriteFast(bargraphLookupTable(1-1), LOW);
-        digitalWriteFast(bargraphLookupTable(2-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(3-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(4-1), HIGH);
-        digitalWriteFast(bargraphLookupTable(5-1), LOW);
-        i_bargraph_status = 1;
-
-        wandTipOn();
-      break;
-    }
-  }
-#endif
-}
-
-// This is the Mode Original bargraph firing animation. The top portion fluctuates during firing and becomes more erratic the longer firing continues.
-void bargraphModeOriginalRampFiringAnimation() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    /*
-      // For 28 Segments
-      Power Level 5: full: 23 - 27  (5 segments)
-      Power Level 4: 3/4: 17 - 22   (6 segments)
-      Power Level 3: 1/2: 12 - 16   (5 segments)
-      Power Level 2: 1/4: 5 - 11    (7 segments)
-      Power Level 1: none: 0 - 4    (5 segments)
-    */
-
-    /*
-      // 30 Segment bargraph.
-      Power Level 5: full: 24 - 29  (6 segments)
-      Power Level 4: 3/4: 18 - 23   (6 segments)
-      Power Level 3: 1/2: 12 - 17   (6 segments)
-      Power Level 2: 1/4: 6 - 11    (6 segments)
-      Power Level 1: none: 0 - 5    (6 segments)
-    */
-
-    uint8_t i_segment_adjust = 2;
-
-    if(BARGRAPH_TYPE == SEGMENTS_30) {
-      i_segment_adjust = 0;
-    }
-
-    // When firing starts, i_bargraph_status_alt resets to 0 in modeFireStart();
-    if(i_bargraph_status_alt == 0) {
-      // Set our target.
-      switch(gpstarWand.getPowerLevel()) {
-        case LEVEL_5:
-        default:
-          i_bargraph_status_alt = random(18, i_bargraph_segments - i_segment_adjust);
-        break;
-
-        case LEVEL_4:
-          i_bargraph_status_alt = random(13, 25);
-        break;
-
-        case LEVEL_3:
-          i_bargraph_status_alt = random(9, 19);
-        break;
-
-        case LEVEL_2:
-          i_bargraph_status_alt = random(3, 13);
-        break;
-
-        case LEVEL_1:
-          // Not used in MODE_ORIGINAL.
-          //i_bargraph_status_alt = random(0, 6);
-        break;
-      }
-    }
-
-    bool b_tmp_down = true;
-
-    for(uint8_t i = 0; i < i_bargraph_segments - i_segment_adjust; i++) {
-      if(!ht_bargraph.getLed(bargraphLookupTable(i)) && i < i_bargraph_status_alt) {
-        b_tmp_down = false;
-        break;
-      }
-    }
-
-    switch(gpstarWand.getPowerLevel()) {
-      case LEVEL_5:
-      default:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments - (i_segment_adjust + 1); i >= i_bargraph_status_alt; i--) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(6, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(9, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(12, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(15, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status_alt = random(18, i_bargraph_segments - i_segment_adjust);
-                break;
-              }
-            }
-
-            if(ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.clearLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status_alt; i++) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(8, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(12, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(14, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(16, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                case 1:
-                  i_bargraph_status_alt = random(18, i_bargraph_segments - i_segment_adjust);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, i_bargraph_segments - i_segment_adjust);
-                break;
-              }
-            }
-
-            if(!ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.setLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-      break;
-
-      case LEVEL_4:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = 25; i >= i_bargraph_status_alt; i--) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 25);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(4, 25);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(7, 25);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(10, 25);
-                break;
-
-                case 1:
-                  i_bargraph_status_alt = random(13, 25);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 25);
-                break;
-              }
-            }
-
-            if(ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.clearLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status_alt; i++) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 25);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(4, 25);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(7, 25);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(10, 25);
-                break;
-
-                case 1:
-                  i_bargraph_status_alt = random(13, 25);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 25);
-                break;
-              }
-            }
-
-            if(!ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.setLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-      break;
-
-      case LEVEL_3:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = 19; i >= i_bargraph_status_alt; i--) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 19);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(3, 19);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(5, 19);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(7, 19);
-                break;
-
-                case 1:
-                  i_bargraph_status_alt = random(9, 19);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 19);
-                break;
-              }
-            }
-
-            if(ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.clearLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status_alt; i++) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 19);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(3, 19);
-                break;
-
-                case 3:
-                  i_bargraph_status_alt = random(5, 19);
-                break;
-
-                case 2:
-                  i_bargraph_status_alt = random(7, 19);
-                break;
-
-                case 1:
-                  i_bargraph_status_alt = random(9, 19);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 19);
-                break;
-              }
-            }
-
-            if(!ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.setLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-      break;
-
-      case LEVEL_2:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = 13; i >= i_bargraph_status_alt; i--) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 13);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(2, 13);
-                break;
-
-                case 3:
-                case 2:
-                case 1:
-                  i_bargraph_status_alt = random(3, 13);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 13);
-                break;
-              }
-            }
-
-            if(ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.clearLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status_alt; i++) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(1, 13);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(2, 13);
-                break;
-
-                case 3:
-                case 2:
-                case 1:
-                  i_bargraph_status_alt = random(3, 13);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 13);
-                break;
-              }
-            }
-
-            if(!ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.setLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-      break;
-
-      case LEVEL_1:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = 7; i >= i_bargraph_status_alt; i--) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(0, 10);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(0, 9);
-                break;
-
-                case 3:
-                case 2:
-                case 1:
-                  i_bargraph_status_alt = random(0, 8);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 7);
-                break;
-              }
-            }
-
-            if(ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.clearLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status_alt; i++) {
-            if(i_bargraph_status_alt == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status_alt = random(0, 10);
-                break;
-
-                case 4:
-                  i_bargraph_status_alt = random(0, 9);
-                break;
-
-                case 3:
-                case 2:
-                case 1:
-                  i_bargraph_status_alt = random(0, 8);
-                break;
-
-                default:
-                  i_bargraph_status_alt = random(0, 7);
-                break;
-              }
-            }
-
-            if(!ht_bargraph.getLed(bargraphLookupTable(i))) {
-              ht_bargraph.setLed(bargraphLookupTable(i));
-
-              break;
-            }
-          }
-
-          ht_bargraph.sendLed(); // Commit the changes.
-        }
-      break;
-    }
-  }
-  else {
-    // When firing starts, i_bargraph_status resets to 0 in modeFireStart();
-    if(i_bargraph_status == 0) {
-      // Set our target.
-      switch(gpstarWand.getPowerLevel()) {
-        case LEVEL_5:
-        default:
-          i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-        break;
-
-        case LEVEL_4:
-          i_bargraph_status = random(2, i_bargraph_segments_5_led);
-        break;
-
-        case LEVEL_3:
-          i_bargraph_status = random(1, i_bargraph_segments_5_led - 1);
-        break;
-
-        case LEVEL_2:
-          i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-        break;
-
-        case LEVEL_1:
-          i_bargraph_status = random(0, i_bargraph_segments_5_led - 3);
-        break;
-      }
-    }
-
-    bool b_tmp_down = true;
-
-    for(uint8_t i = 0; i < i_bargraph_segments_5_led; i++) {
-      if(digitalReadFast(bargraphLookupTable(i)) == HIGH && i <= i_bargraph_status) {
-        b_tmp_down = false;
-        break;
-      }
-    }
-
-    switch(gpstarWand.getPowerLevel()) {
-      case LEVEL_5:
-      default:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments_5_led; i >= i_bargraph_status; i--) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-              }
-            }
-
-
-            if(digitalReadFast(bargraphLookupTable(i-1)) == LOW) {
-              wandBargraphControl(i-1);
-              break;
-            }
-          }
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status; i++) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i)) == HIGH) {
-              wandBargraphControl(i+1);
-              break;
-            }
-          }
-        }
-      break;
-
-      case LEVEL_4:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments_5_led; i >= i_bargraph_status; i--) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-              }
-            }
-
-
-            if(digitalReadFast(bargraphLookupTable(i-1)) == LOW) {
-              wandBargraphControl(i-1);
-              break;
-            }
-          }
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status; i++) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(2, i_bargraph_segments_5_led + 1);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i)) == HIGH) {
-              wandBargraphControl(i+1);
-              break;
-            }
-          }
-        }
-      break;
-
-      case LEVEL_3:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments_5_led; i >= i_bargraph_status; i--) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led - 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led - 1);
-                break;
-              }
-            }
-
-
-            if(digitalReadFast(bargraphLookupTable(i-1)) == LOW) {
-              wandBargraphControl(i-1);
-              break;
-            }
-          }
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status; i++) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led - 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led - 1);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i)) == HIGH) {
-              wandBargraphControl(i+1);
-              break;
-            }
-          }
-        }
-      break;
-
-      case LEVEL_2:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments_5_led; i >= i_bargraph_status; i--) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-              }
-            }
-
-
-            if(digitalReadFast(bargraphLookupTable(i-1)) == LOW) {
-              wandBargraphControl(i-1);
-              break;
-            }
-          }
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status; i++) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(1, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i)) == HIGH) {
-              wandBargraphControl(i+1);
-              break;
-            }
-          }
-        }
-      break;
-
-      case LEVEL_1:
-        if(b_tmp_down) {
-          // Moving down.
-          for(uint8_t i = i_bargraph_segments_5_led; i >= i_bargraph_status; i--) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i-1)) == LOW) {
-              wandBargraphControl(i-1);
-              break;
-            }
-          }
-        }
-        else {
-          // Need to move up.
-          for(uint8_t i = 0; i <= i_bargraph_status; i++) {
-            if(i_bargraph_status == i) {
-              switch(i_cyclotron_multiplier) {
-                case 5:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 4:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led + 1);
-                break;
-
-                case 3:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led);
-                break;
-
-                case 2:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-
-                case 1:
-                default:
-                  i_bargraph_status = random(0, i_bargraph_segments_5_led - 2);
-                break;
-              }
-            }
-
-            if(digitalReadFast(bargraphLookupTable(i)) == HIGH) {
-              wandBargraphControl(i+1);
-              break;
-            }
-          }
-        }
-      break;
-    }
-  }
-}
-
 void cyclotronSpeedUp(uint8_t i_switch) {
   if(i_switch != i_cyclotron_multiplier && i_cyclotron_multiplier < 4) {
     if(i_switch == 4) {
       // Tell pack to start beeping before we overheat it.
-      wandSerialSend(W_BEEP_START);
+      packSerialSend(A_OVERHEAT_BEEP_START, ms_overheat_initiate.remaining() / 100);
 
       // Play overheat alert beeps before we overheat.
       switch(getSystemYearMode()) {
@@ -5959,212 +3732,16 @@ void cyclotronSpeedUp(uint8_t i_switch) {
     i_cyclotron_multiplier++;
 
     // Tell the pack to speed up the Cyclotron.
-    wandSerialSend(W_CYCLOTRON_INCREASE_SPEED);
-  }
-}
-
-// Bargraph ramping during firing.
-// Optional barrel LED tip strobing is controlled from here to give it a ramp effect if the Proton Pack and Neutrona Wand are going to overheat.
-void bargraphRampFiring() {
-  switch(BARGRAPH_FIRING_ANIMATION) {
-    case BARGRAPH_ANIMATION_SUPER_HERO:
-      bargraphSuperHeroRampFiringAnimation();
-    break;
-    case BARGRAPH_ANIMATION_ORIGINAL:
-    default:
-      bargraphModeOriginalRampFiringAnimation();
-
-      // Strobe the optional tip light on even barrel LED numbers.
-      if((i_barrel_light & 0x01) == 0) {
-        wandTipOn();
-      }
-      else {
-        wandTipOff();
-      }
-    break;
-  }
-
-  uint8_t i_ramp_interval = i_bargraph_ramp_interval;
-
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    // Switch to a different ramp speed if using the 28 or 30 segment bargraph.
-    i_ramp_interval = i_bargraph_ramp_interval_alt;
-  }
-
-  // If in a power level on the wand that can overheat, change the speed of the bargraph ramp during firing based on time remaining before we overheat.
-  if(ms_overheat_initiate.isRunning()) {
-    if(ms_overheat_initiate.remaining() < i_ms_overheat_initiate[(uint8_t)gpstarWand.getPowerLevel() - 1] / 6) {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ms_bargraph_firing.start((i_ramp_interval / 8) + 2); // 7ms per segment
-      }
-      else {
-        ms_bargraph_firing.start(i_ramp_interval / 5); // 24ms per LED
-      }
-
-      cyclotronSpeedUp(6);
-    }
-    else if(ms_overheat_initiate.remaining() < i_ms_overheat_initiate[(uint8_t)gpstarWand.getPowerLevel() - 1] / 5) {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ms_bargraph_firing.start((i_ramp_interval / 8) + 4); // 9ms per segment
-      }
-      else {
-        ms_bargraph_firing.start(i_ramp_interval / 4); // 30ms per LED
-      }
-
-      cyclotronSpeedUp(5);
-    }
-    else if(ms_overheat_initiate.remaining() < i_ms_overheat_initiate[(uint8_t)gpstarWand.getPowerLevel() - 1] / 4) {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ms_bargraph_firing.start((i_ramp_interval / 4) + 1); // 11ms per segment
-      }
-      else {
-        ms_bargraph_firing.start(i_ramp_interval / 3); // 40ms per LED
-      }
-
-      cyclotronSpeedUp(4);
-    }
-    else if(ms_overheat_initiate.remaining() < i_ms_overheat_initiate[(uint8_t)gpstarWand.getPowerLevel() - 1] / 3) {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ms_bargraph_firing.start((i_ramp_interval / 4) + 3); // 13ms per segment
-      }
-      else {
-        ms_bargraph_firing.start((i_ramp_interval / 2) - 10); // 50ms per LED
-      }
-
-      cyclotronSpeedUp(3);
-    }
-    else if(ms_overheat_initiate.remaining() < i_ms_overheat_initiate[(uint8_t)gpstarWand.getPowerLevel() - 1] / 2) {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        ms_bargraph_firing.start((i_ramp_interval / 4) + 5); // 15ms per segment
-      }
-      else {
-        ms_bargraph_firing.start(i_ramp_interval / 2); // 60ms per LED
-      }
-
-      cyclotronSpeedUp(2);
-    }
-    else {
-      if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-        switch(gpstarWand.getPowerLevel()) {
-          case LEVEL_5:
-          default:
-            ms_bargraph_firing.start((i_ramp_interval / 2) - 5); // 15ms per segment
-          break;
-
-          case LEVEL_4:
-            ms_bargraph_firing.start(i_ramp_interval / 2); // 20ms per segment
-          break;
-
-          case LEVEL_3:
-            ms_bargraph_firing.start((i_ramp_interval / 2) + 5); // 25ms per segment
-          break;
-
-          case LEVEL_2:
-            ms_bargraph_firing.start((i_ramp_interval / 2) + 10); // 30ms per segment
-          break;
-
-          case LEVEL_1:
-            ms_bargraph_firing.start((i_ramp_interval / 2) + 15); // 35ms per segment
-          break;
-        }
-      }
-      else {
-        if(BARGRAPH_FIRING_ANIMATION == BARGRAPH_ANIMATION_ORIGINAL) {
-          switch(gpstarWand.getPowerLevel()) {
-            case LEVEL_5:
-            default:
-              ms_bargraph_firing.start(i_ramp_interval / 2); // 60ms per LED
-            break;
-
-            case LEVEL_4:
-              ms_bargraph_firing.start((i_ramp_interval / 2) + 30); // 90ms per LED
-            break;
-
-            case LEVEL_3:
-              ms_bargraph_firing.start(i_ramp_interval); // 120ms per LED
-            break;
-
-            case LEVEL_2:
-              ms_bargraph_firing.start(i_ramp_interval * 2); // 240ms per LED
-            break;
-
-            case LEVEL_1:
-              ms_bargraph_firing.start(i_ramp_interval * 3); // 360ms per LED
-            break;
-          }
-        }
-        else {
-          ms_bargraph_firing.start(i_ramp_interval / 2); // 60ms per LED
-        }
-      }
-
-      i_cyclotron_multiplier = 1;
-    }
-  }
-  else {
-    if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-      switch(gpstarWand.getPowerLevel()) {
-        case LEVEL_5:
-        default:
-          ms_bargraph_firing.start((i_ramp_interval / 2) - 7); // 13ms per segment
-        break;
-
-        case LEVEL_4:
-          ms_bargraph_firing.start((i_ramp_interval / 2) - 3); // 15ms per segment
-        break;
-
-        case LEVEL_3:
-          ms_bargraph_firing.start(i_ramp_interval / 2); // 20ms per segment
-        break;
-
-        case LEVEL_2:
-          ms_bargraph_firing.start((i_ramp_interval / 2) + 7); // 25ms per segment
-        break;
-
-        case LEVEL_1:
-          ms_bargraph_firing.start((i_ramp_interval / 2) + 12); // 30ms per segment
-        break;
-      }
-    }
-    else {
-      if(BARGRAPH_FIRING_ANIMATION == BARGRAPH_ANIMATION_ORIGINAL) {
-        switch(gpstarWand.getPowerLevel()) {
-          case LEVEL_5:
-          default:
-            ms_bargraph_firing.start(i_ramp_interval / 2); // 60ms per LED
-          break;
-
-          case LEVEL_4:
-            ms_bargraph_firing.start((i_ramp_interval / 2) + 30); // 90ms per LED
-          break;
-
-          case LEVEL_3:
-            ms_bargraph_firing.start(i_ramp_interval); // 120ms per LED
-          break;
-
-          case LEVEL_2:
-            ms_bargraph_firing.start(i_ramp_interval * 2); // 240ms per LED
-          break;
-
-          case LEVEL_1:
-            ms_bargraph_firing.start(i_ramp_interval * 3); // 360ms per LED
-          break;
-        }
-      }
-      else {
-        ms_bargraph_firing.start(i_ramp_interval / 2); // 60ms per LED
-      }
-    }
+    packSerialSend(A_CYCLOTRON_INCREASE_SPEED);
   }
 }
 
 void modeFireStart() {
-  i_fast_led_delay = FAST_LED_UPDATE_MS;
-
+  firingEventStart();
   modeFireStartSounds();
 
   // Tell the pack the wand is firing, and if in Intensify (1) or Alt (2) mode.
-  wandSerialSend(W_FIRING, b_firing_intensify ? 1 : 2);
+  packSerialSend(A_FIRING, b_firing_intensify ? 1 : 2);
 
   // Just in case a semi-auto was fired before we started firing a stream, stop its timer.
   ms_semi_automatic_firing.stop();
@@ -6264,7 +3841,8 @@ void modeFireStart() {
   #endif
 }
 
-void fireStreamEffect(CRGB c_colour) {
+void fireStreamEffect(LED_RGB c_colour) {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
   uint8_t i_firing_stream_tmp; // Stores a calculated value based on LED count.
 
   switch(WAND_BARREL_LED) {
@@ -6281,36 +3859,36 @@ void fireStreamEffect(CRGB c_colour) {
             default:
               if(b_firing_cross_streams) {
                 if(isBrassPack()) {
-                  barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_CHARTREUSE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_CHARTREUSE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 2]), c_colour);
                 }
                 else {
-                  barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_WHITE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_WHITE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 2]), c_colour);
                 }
               }
               else if(getSystemYearMode() == SYSTEM_1989) {
                 // Shift the stream from orange to red on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
                 }
               }
@@ -6318,24 +3896,24 @@ void fireStreamEffect(CRGB c_colour) {
                 // Shift the stream from red to orange on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
                 }
               }
@@ -6343,26 +3921,26 @@ void fireStreamEffect(CRGB c_colour) {
 
             case SLIME:
               if(getSystemYearMode() == SYSTEM_1989) {
-                barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_PASTEL_PINK, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_PASTEL_PINK));
               }
               else {
-                barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_DARK_GREEN, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_DARK_GREEN));
               }
             break;
 
             case STASIS:
-              barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_BLUE, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_BLUE));
             break;
 
             case MESON:
             case SPECTRAL:
             case HOLIDAY_HALLOWEEN:
             case HOLIDAY_CHRISTMAS:
-              barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), LED_RGB_BLACK);
             break;
 
             case SPECTRAL_CUSTOM:
-              barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(C_CUSTOM));
             break;
           }
         }
@@ -6408,20 +3986,20 @@ void fireStreamEffect(CRGB c_colour) {
           }
         }
         else if(i_barrel_light < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light])] = c_colour;
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light]), c_colour);
 
           switch(gpstarWand.getStreamMode()) {
             case MESON:
               if(i_barrel_light + 1 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light + 1])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light + 1]), c_colour);
               }
 
               if(i_barrel_light + 2 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light + 2])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light + 2]), c_colour);
               }
 
               if(i_barrel_light + 3 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light + 3])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light + 3]), c_colour);
               }
             break;
 
@@ -6455,7 +4033,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), c_colour);
                 }
               }
             }
@@ -6467,7 +4045,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand_def; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), c_colour);
                 }
               }
             }
@@ -6478,28 +4056,23 @@ void fireStreamEffect(CRGB c_colour) {
             case MESON:
               switch(gpstarWand.getPowerLevel()) {
                 case LEVEL_1:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25)); // 4ms
                 break;
 
                 case LEVEL_2:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_3:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 1; // 4ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_4:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 3; // 6ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_5:
                 default:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 4; // 7ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 2); // 2ms
                 break;
               }
@@ -6610,36 +4183,36 @@ void fireStreamEffect(CRGB c_colour) {
             default:
               if(b_firing_cross_streams) {
                 if(isBrassPack()) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_CHARTREUSE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_CHARTREUSE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 2]), getBarrelColor(c_colour));
                 }
                 else {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_WHITE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_WHITE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 2]), getBarrelColor(c_colour));
                 }
               }
               else if(getSystemYearMode() == SYSTEM_1989) {
                 // Shift the stream from orange to red on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
                 }
               }
@@ -6647,24 +4220,24 @@ void fireStreamEffect(CRGB c_colour) {
                 // Shift the stream from red to orange on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
                 }
               }
@@ -6672,26 +4245,26 @@ void fireStreamEffect(CRGB c_colour) {
 
             case SLIME:
               if(getSystemYearMode() == SYSTEM_1989) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_PASTEL_PINK, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_PASTEL_PINK));
               }
               else {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_DARK_GREEN, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_DARK_GREEN));
               }
             break;
 
             case STASIS:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_BLUE, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_BLUE));
             break;
 
             case MESON:
             case SPECTRAL:
             case HOLIDAY_HALLOWEEN:
             case HOLIDAY_CHRISTMAS:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), LED_RGB_BLACK);
             break;
 
             case SPECTRAL_CUSTOM:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(C_CUSTOM));
             break;
           }
         }
@@ -6737,20 +4310,20 @@ void fireStreamEffect(CRGB c_colour) {
           }
         }
         else if(i_barrel_light < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light])] = c_colour;
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light]), c_colour);
 
           switch(gpstarWand.getStreamMode()) {
             case MESON:
               if(i_barrel_light + 1 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light + 1])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light + 1]), c_colour);
               }
 
               if(i_barrel_light + 2 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light + 2])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light + 2]), c_colour);
               }
 
               if(i_barrel_light + 3 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light + 3])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light + 3]), c_colour);
               }
             break;
 
@@ -6784,7 +4357,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), c_colour);
                 }
               }
             }
@@ -6796,7 +4369,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand_def; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), c_colour);
                 }
               }
             }
@@ -6807,28 +4380,23 @@ void fireStreamEffect(CRGB c_colour) {
             case MESON:
               switch(gpstarWand.getPowerLevel()) {
                 case LEVEL_1:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25)); // 4ms
                 break;
 
                 case LEVEL_2:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_3:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 1; // 4ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_4:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 3; // 6ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_5:
                 default:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 4; // 7ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 2); // 2ms
                 break;
               }
@@ -6939,36 +4507,36 @@ void fireStreamEffect(CRGB c_colour) {
             default:
               if(b_firing_cross_streams) {
                 if(isBrassPack()) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_CHARTREUSE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_CHARTREUSE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 2]), getBarrelColor(c_colour));
                 }
                 else {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_WHITE, WAND_BARREL_LED);
-                  //barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 2])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_WHITE));
+                  //barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 2]), getBarrelColor(c_colour));
                 }
               }
               else if(getSystemYearMode() == SYSTEM_1989) {
                 // Shift the stream from orange to red on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
                 }
               }
@@ -6976,24 +4544,24 @@ void fireStreamEffect(CRGB c_colour) {
                 // Shift the stream from red to orange on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_RED5));
                   break;
                 }
               }
@@ -7001,26 +4569,26 @@ void fireStreamEffect(CRGB c_colour) {
 
             case SLIME:
               if(getSystemYearMode() == SYSTEM_1989) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_PASTEL_PINK, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_PASTEL_PINK));
               }
               else {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_DARK_GREEN, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_DARK_GREEN));
               }
             break;
 
             case STASIS:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_BLUE, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_BLUE));
             break;
 
             case MESON:
             case SPECTRAL:
             case HOLIDAY_HALLOWEEN:
             case HOLIDAY_CHRISTMAS:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), LED_RGB_BLACK);
             break;
 
             case SPECTRAL_CUSTOM:
-              barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(C_CUSTOM));
             break;
           }
         }
@@ -7066,20 +4634,20 @@ void fireStreamEffect(CRGB c_colour) {
           }
         }
         else if(i_barrel_light < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light])] = c_colour;
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light]), c_colour);
 
           switch(gpstarWand.getStreamMode()) {
             case MESON:
               if(i_barrel_light + 1 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 1])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 1]), c_colour);
               }
 
               if(i_barrel_light + 2 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 2])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 2]), c_colour);
               }
 
               if(i_barrel_light + 3 < i_num_barrel_leds) {
-                barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 3])] = c_colour;
+                barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 3]), c_colour);
               }
             break;
 
@@ -7113,7 +4681,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), c_colour);
                 }
               }
             }
@@ -7125,7 +4693,7 @@ void fireStreamEffect(CRGB c_colour) {
 
               for(uint8_t i = i_barrel_light + 1; i < i_barrel_light + i_t_rand_def; i++) {
                 if(i < i_num_barrel_leds) {
-                  barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = c_colour;
+                  barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), c_colour);
                 }
               }
             }
@@ -7136,28 +4704,23 @@ void fireStreamEffect(CRGB c_colour) {
             case MESON:
               switch(gpstarWand.getPowerLevel()) {
                 case LEVEL_1:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25)); // 4ms
                 break;
 
                 case LEVEL_2:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS; // 3ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_3:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 1; // 4ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_4:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 3; // 6ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 1); // 3ms
                 break;
 
                 case LEVEL_5:
                 default:
-                  i_fast_led_delay = FAST_LED_UPDATE_MS + 4; // 7ms
                   ms_firing_stream_effects.start((i_firing_stream / 25) - 2); // 2ms
                 break;
               }
@@ -7265,34 +4828,34 @@ void fireStreamEffect(CRGB c_colour) {
             default:
               if(b_firing_cross_streams) {
                 if(isBrassPack()) {
-                  barrel_leds[i_barrel_light - 1] = getHueColour(C_CHARTREUSE, WAND_BARREL_LED);
+                  barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_CHARTREUSE));
                 }
                 else {
-                  barrel_leds[i_barrel_light - 1] = getHueColour(C_WHITE, WAND_BARREL_LED);
+                  barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_WHITE));
                 }
               }
               else if(getSystemYearMode() == SYSTEM_1989) {
                 // Shift the stream from orange to red on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED5));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED));
                   break;
                 }
               }
@@ -7300,24 +4863,24 @@ void fireStreamEffect(CRGB c_colour) {
                 // Shift the stream from red to orange on higher power levels.
                 switch(gpstarWand.getPowerLevel()) {
                   case LEVEL_1:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED));
                   break;
 
                   case LEVEL_2:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED2, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED2));
                   break;
 
                   case LEVEL_3:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED3, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED3));
                   break;
 
                   case LEVEL_4:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED4, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED4));
                   break;
 
                   case LEVEL_5:
                   default:
-                    barrel_leds[i_barrel_light - 1] = getHueColour(C_RED5, WAND_BARREL_LED);
+                    barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_RED5));
                   break;
                 }
               }
@@ -7325,26 +4888,26 @@ void fireStreamEffect(CRGB c_colour) {
 
             case SLIME:
               if(getSystemYearMode() == SYSTEM_1989) {
-                barrel_leds[i_barrel_light - 1] = getHueColour(C_PASTEL_PINK, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_PASTEL_PINK));
               }
               else {
-                barrel_leds[i_barrel_light - 1] = getHueColour(C_DARK_GREEN, WAND_BARREL_LED);
+                barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_DARK_GREEN));
               }
             break;
 
             case STASIS:
-              barrel_leds[i_barrel_light - 1] = getHueColour(C_BLUE, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_BLUE));
             break;
 
             case MESON:
             case SPECTRAL:
             case HOLIDAY_HALLOWEEN:
             case HOLIDAY_CHRISTMAS:
-              barrel_leds[i_barrel_light - 1] = getHueColour(C_BLACK, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(i_barrel_light - 1, LED_RGB_BLACK);
             break;
 
             case SPECTRAL_CUSTOM:
-              barrel_leds[i_barrel_light - 1] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+              barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(C_CUSTOM));
             break;
           }
         }
@@ -7384,7 +4947,7 @@ void fireStreamEffect(CRGB c_colour) {
           }
         }
         else if(i_barrel_light < i_num_barrel_leds) {
-          barrel_leds[i_barrel_light] = c_colour;
+          barrelMgr.setPixelColor(i_barrel_light, c_colour);
 
           switch(gpstarWand.getStreamMode()) {
             default:
@@ -7420,35 +4983,37 @@ void fireStreamEffect(CRGB c_colour) {
   }
 }
 
-void fireStreamStart(CRGB c_colour) {
+void fireStreamStart(LED_RGB c_colour) {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   if(ms_firing_lights.justFinished() && i_barrel_light < i_num_barrel_leds) {
     switch(WAND_BARREL_LED) {
       case FRUTTO_BARREL:
-        barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light]), c_colour);
 
         if(i_barrel_light + 2 < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light + 2])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light + 2]), LED_RGB_BLACK);
         }
       break;
 
       case GPSTAR_BARREL:
-        barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light]), c_colour);
 
         if(i_barrel_light + 2 < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light + 2])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light + 2]), LED_RGB_BLACK);
         }
       break;
 
       case GPSTAR_BARREL_II:
-        barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light]), c_colour);
 
         if(i_barrel_light + 2 < i_num_barrel_leds) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 2])] = getHueColour(C_BLACK, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light + 2]), LED_RGB_BLACK);
         }
       break;
 
       default:
-        barrel_leds[i_barrel_light] = c_colour;
+        barrelMgr.setPixelColor(i_barrel_light, c_colour);
       break;
     }
 
@@ -7551,7 +5116,7 @@ void mixExtraFiringEffects() {
         break;
       }
 
-      wandSerialSend(W_IMPACT_SOUND, i_random_effect); // Trigger an impact sound to play on the pack (matched to the random value chosen here).
+      packSerialSend(A_IMPACT_SOUND, i_random_effect); // Trigger an impact sound to play on the pack (matched to the random value chosen here).
       ms_firing_sound_mix.start(i_impact_sound_debounce); // Restart the debounce timer.
     }
   }
@@ -7617,7 +5182,7 @@ void modeFiring() {
 
     if(gpstarWand.isFiringModeCTSMix() && gpstarWand.inStreamMode(PROTON)) {
       // Tell the Proton Pack that the Neutrona Wand is firing in Intensify mode mix.
-      wandSerialSend(W_FIRING_INTENSIFY_MIX);
+      packSerialSend(A_FIRING_INTENSIFY_MIX);
 
       if(getSystemYearMode() == SYSTEM_1984) {
         playEffect(S_GB1_1984_FIRE_HIGH_POWER_LOOP, true);
@@ -7633,7 +5198,7 @@ void modeFiring() {
 
     if(gpstarWand.isFiringModeCTSMix() && gpstarWand.inStreamMode(PROTON)) {
       // Tell the Proton Pack that the Neutrona Wand is no longer firing in Intensify mode mix.
-      wandSerialSend(W_FIRING_INTENSIFY_STOPPED_MIX);
+      packSerialSend(A_FIRING_INTENSIFY_STOPPED_MIX);
 
       if(getSystemYearMode() == SYSTEM_1984) {
         stopEffect(S_GB1_1984_FIRE_HIGH_POWER_LOOP);
@@ -7649,7 +5214,7 @@ void modeFiring() {
 
     if(gpstarWand.isFiringModeCTSMix() && gpstarWand.inStreamMode(PROTON)) {
       // Tell the Proton Pack that the Neutrona Wand is firing in Alt mode mix.
-      wandSerialSend(W_FIRING_ALT_MIX);
+      packSerialSend(A_FIRING_ALT_MIX);
 
       if(gpstarWand.getPowerLevel() != MAX_POWER_LEVEL) {
         if(getSystemYearMode() == SYSTEM_1989) {
@@ -7676,7 +5241,7 @@ void modeFiring() {
 
     if(gpstarWand.isFiringModeCTSMix() && gpstarWand.inStreamMode(PROTON)) {
       // Tell the Proton Pack that the Neutrona Wand is no longer firing in Alt mode mix.
-      wandSerialSend(W_FIRING_ALT_STOPPED_MIX);
+      packSerialSend(A_FIRING_ALT_STOPPED_MIX);
 
       stopEffect(S_FIRING_LOOP_GB1);
 
@@ -7699,7 +5264,7 @@ void modeFiring() {
   }
 
   if(b_firing_alt && b_firing_intensify && !b_sound_firing_cross_the_streams && !b_firing_cross_streams) {
-    b_firing_cross_streams = true;
+    ctsFiringStart();
     b_sound_firing_cross_the_streams = true;
     ms_impact.stop();
     ms_firing_sound_mix.stop();
@@ -7713,16 +5278,16 @@ void modeFiring() {
 
         if(gpstarWand.isFiringModeCTSMix()) {
           // Tell the Proton Pack that the Neutrona Wand is crossing the streams mix.
-          wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_MIX_2021);
+          packSerialSend(A_FIRING_CROSSING_THE_STREAMS_MIX_2021);
         }
         else {
           // Tell the Proton Pack that the Neutrona Wand is crossing the streams.
-          wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_2021);
+          packSerialSend(A_FIRING_CROSSING_THE_STREAMS_2021);
         }
       break;
 
       case CTS_1984:
-        if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+        if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
           stopEffect(S_CROSS_STREAMS_START);
           stopEffect(S_CROSS_STREAMS_END);
         }
@@ -7731,11 +5296,11 @@ void modeFiring() {
 
         if(gpstarWand.isFiringModeCTSMix()) {
           // Tell the Proton Pack that the Neutrona Wand is crossing the streams mix.
-          wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_MIX_1984);
+          packSerialSend(A_FIRING_CROSSING_THE_STREAMS_MIX_1984);
         }
         else {
           // Tell the Proton Pack that the Neutrona Wand is crossing the streams.
-          wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_1984);
+          packSerialSend(A_FIRING_CROSSING_THE_STREAMS_1984);
         }
       break;
 
@@ -7752,17 +5317,17 @@ void modeFiring() {
 
             if(gpstarWand.isFiringModeCTSMix()) {
               // Tell the Proton Pack that the Neutrona Wand is crossing the streams mix.
-              wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_MIX_2021);
+              packSerialSend(A_FIRING_CROSSING_THE_STREAMS_MIX_2021);
             }
             else {
               // Tell the Proton Pack that the Neutrona Wand is crossing the streams.
-              wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_2021);
+              packSerialSend(A_FIRING_CROSSING_THE_STREAMS_2021);
             }
           break;
 
           case SYSTEM_1984:
           case SYSTEM_1989:
-            if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+            if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
               stopEffect(S_CROSS_STREAMS_START);
               stopEffect(S_CROSS_STREAMS_END);
             }
@@ -7771,11 +5336,11 @@ void modeFiring() {
 
             if(gpstarWand.isFiringModeCTSMix()) {
               // Tell the Proton Pack that the Neutrona Wand is crossing the streams mix.
-              wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_MIX_1984);
+              packSerialSend(A_FIRING_CROSSING_THE_STREAMS_MIX_1984);
             }
             else {
               // Tell the Proton Pack that the Neutrona Wand is crossing the streams.
-              wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_1984);
+              packSerialSend(A_FIRING_CROSSING_THE_STREAMS_1984);
             }
           break;
         }
@@ -7785,7 +5350,7 @@ void modeFiring() {
 
   if((!b_firing_alt || !b_firing_intensify) && b_firing_cross_streams && gpstarWand.isFiringModeCTSMix()) {
     // In CTS Mix mode, you can release either Intensify or the Barrel Wing Button and firing will revert to the mode for the still-held button.
-    b_firing_cross_streams = false;
+    ctsFiringEnd();
     b_sound_firing_cross_the_streams = false;
 
     switch(WAND_YEAR_CTS) {
@@ -7795,18 +5360,18 @@ void modeFiring() {
 
         playEffect(S_AFTERLIFE_CROSS_THE_STREAMS_END, false, i_volume_effects, false, 0, false);
 
-        wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021);
+        packSerialSend(A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021);
       break;
 
       case CTS_1984:
-        if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+        if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
           stopEffect(S_CROSS_STREAMS_START);
           stopEffect(S_CROSS_STREAMS_END);
         }
 
         playEffect(S_CROSS_STREAMS_END, false, i_volume_effects, false, 0, false);
 
-        wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984);
+        packSerialSend(A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984);
       break;
 
       case CTS_DEFAULT:
@@ -7820,19 +5385,19 @@ void modeFiring() {
 
             playEffect(S_AFTERLIFE_CROSS_THE_STREAMS_END, false, i_volume_effects, false, 0, false);
 
-            wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021);
+            packSerialSend(A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021);
           break;
 
           case SYSTEM_1984:
           case SYSTEM_1989:
-            if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+            if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
               stopEffect(S_CROSS_STREAMS_START);
               stopEffect(S_CROSS_STREAMS_END);
             }
 
             playEffect(S_CROSS_STREAMS_END, false, i_volume_effects, false, 0, false);
 
-            wandSerialSend(W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984);
+            packSerialSend(A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984);
           break;
         }
       break;
@@ -7870,7 +5435,7 @@ void modeFiring() {
       resetHatLights();
 
       // Tell the pack to revert back to regular Cyclotron speeds.
-      wandSerialSend(W_CYCLOTRON_NORMAL_SPEED);
+      packSerialSend(A_CYCLOTRON_NORMAL_SPEED);
     }
     else if(b_overheat_level[(uint8_t)gpstarWand.getPowerLevel() - 1] && !ms_overheat_initiate.isRunning()) {
       // If the user changes back to power level that overheats while firing, start up a timer.
@@ -7883,13 +5448,13 @@ void modeFiring() {
       ms_overheat_initiate.stop();
 
       // Tell the pack to revert back to regular Cyclotron speeds.
-      wandSerialSend(W_CYCLOTRON_NORMAL_SPEED);
+      packSerialSend(A_CYCLOTRON_NORMAL_SPEED);
     }
   }
 
   // Initialize temporary colour variables to reduce code complexity.
-  colours c_temp_start = C_WHITE;
-  colours c_temp_effect = C_WHITE;
+  ColorID c_temp_start = C_WHITE;
+  ColorID c_temp_effect = C_WHITE;
 
   switch(gpstarWand.getStreamMode()) {
     case PROTON:
@@ -8015,10 +5580,10 @@ void modeFiring() {
 
   if(!gpstarWand.inStreamMode(MESON)) {
     // Meson does not use "stream start" to make its pulse effect.
-    fireStreamStart(getHueColour(c_temp_start, WAND_BARREL_LED));
+    fireStreamStart(getBarrelColor(c_temp_start));
   }
 
-  fireStreamEffect(getHueColour(c_temp_effect, WAND_BARREL_LED));
+  fireStreamEffect(getBarrelColor(c_temp_effect));
 
   // Bargraph loop / scroll.
   if(ms_bargraph_firing.justFinished()) {
@@ -8030,6 +5595,7 @@ void modeFiring() {
 }
 
 void wandBarrelHeatDown() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
   uint8_t i_barrel_led;
 
   // Set this variable to the tip LED index.
@@ -8054,7 +5620,7 @@ void wandBarrelHeatDown() {
   }
 
   // Initialize temporary colour variable to reduce code complexity.
-  colours c_temp = C_WHITE;
+  ColorID c_temp = C_WHITE;
 
   if(b_wand_mash_lockout || b_pack_alarm) {
     // Special spark effect handling for button mash lockout and ribbon cable removal.
@@ -8070,37 +5636,37 @@ void wandBarrelHeatDown() {
       switch(WAND_BARREL_LED) {
         case GPSTAR_BARREL:
         default:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 2, getBarrelColor(c_temp, i_heatdown_counter));
         break;
 
         case GPSTAR_BARREL_II:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
         break;
 
         case FRUTTO_BARREL:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 24] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 25] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 24, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 25, getBarrelColor(c_temp, i_heatdown_counter));
         break;
 
         case GPSTAR_BARREL_MINI:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
         break;
 
         case HASBRO_BARREL:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
         break;
       }
 
@@ -8174,37 +5740,37 @@ void wandBarrelHeatDown() {
     switch(WAND_BARREL_LED) {
       case GPSTAR_BARREL:
       default:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 2, getBarrelColor(c_temp, i_heatdown_counter));
       break;
 
       case GPSTAR_BARREL_II:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
       break;
 
       case FRUTTO_BARREL:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 24] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 25] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 24, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 25, getBarrelColor(c_temp, i_heatdown_counter));
       break;
 
       case GPSTAR_BARREL_MINI:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatdown_counter));
       break;
 
       case HASBRO_BARREL:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatdown_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatdown_counter));
       break;
     }
 
@@ -8218,6 +5784,7 @@ void wandBarrelHeatDown() {
 }
 
 void wandBarrelHeatUp() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
   uint8_t i_barrel_led;
 
   // Set this variable to the tip LED index.
@@ -8242,7 +5809,7 @@ void wandBarrelHeatUp() {
   }
 
   // Initialize temporary colour variable to reduce code complexity.
-  colours c_temp = C_WHITE;
+  ColorID c_temp = C_WHITE;
 
   if(b_wand_mash_lockout || b_pack_alarm) {
     // Special spark effect handling for button mash lockout and ribbon cable removal.
@@ -8261,37 +5828,37 @@ void wandBarrelHeatUp() {
       switch(WAND_BARREL_LED) {
         case GPSTAR_BARREL:
         default:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 2, getBarrelColor(c_temp, i_heatup_counter));
         break;
 
         case GPSTAR_BARREL_II:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
         break;
 
         case FRUTTO_BARREL:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 24] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 25] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 24, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 25, getBarrelColor(c_temp, i_heatup_counter));
         break;
 
         case GPSTAR_BARREL_MINI:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-          barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+          barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
         break;
 
         case HASBRO_BARREL:
-          barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+          barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
         break;
       }
 
@@ -8356,37 +5923,37 @@ void wandBarrelHeatUp() {
     switch(WAND_BARREL_LED) {
       case GPSTAR_BARREL:
       default:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 2, getBarrelColor(c_temp, i_heatup_counter));
       break;
 
       case GPSTAR_BARREL_II:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 2] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 3] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 2, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 3, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
       break;
 
       case FRUTTO_BARREL:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led - 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 24] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 25] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led - 1, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 24, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 25, getBarrelColor(c_temp, i_heatup_counter));
       break;
 
       case GPSTAR_BARREL_MINI:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
-        barrel_leds[i_barrel_led + 1] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
+        barrelMgr.setPixelColor(i_barrel_led + 1, getBarrelColor(c_temp, i_heatup_counter));
       break;
 
       case HASBRO_BARREL:
-        barrel_leds[i_barrel_led] = getHueColour(c_temp, WAND_BARREL_LED, i_heatup_counter);
+        barrelMgr.setPixelColor(i_barrel_led, getBarrelColor(c_temp, i_heatup_counter));
       break;
     }
 
@@ -8395,9 +5962,11 @@ void wandBarrelHeatUp() {
   }
 }
 
-void barrelLEDTranslation(uint8_t id, colours colour) {
+void barrelLEDTranslation(uint8_t id, ColorID colour) {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   if(WAND_BARREL_LED == HASBRO_BARREL || WAND_BARREL_LED == GPSTAR_BARREL_MINI) {
-    barrel_leds[id] = getHueColour(colour, WAND_BARREL_LED);
+    barrelMgr.setPixelColor(id, getBarrelColor(colour));
     return;
   }
   else if(WAND_BARREL_LED == FRUTTO_BARREL) {
@@ -8405,35 +5974,35 @@ void barrelLEDTranslation(uint8_t id, colours colour) {
       case 0:
         // Translate to first three rows of LEDs.
         for(uint8_t i = 0; i < 12; i++) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 1:
         // Translate to rows 4 and 5 of the LED array.
         for(uint8_t i = 12; i < 20; i++) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 2:
         // Translate to rows 6 and 7 of the LED array.
         for(uint8_t i = 20; i < 28; i++) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 3:
         // Translate to rows 8 and 9 of the LED array.
         for(uint8_t i = 28; i < 36; i++) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 4:
         // Translate to the last three rows of LEDs.
         for(uint8_t i = 36; i < 48; i++) {
-          barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(colour));
         }
       break;
 
@@ -8447,35 +6016,35 @@ void barrelLEDTranslation(uint8_t id, colours colour) {
       case 0:
         // Translate to first three rows of LEDs.
         for(uint8_t i = 0; i < 12; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 1:
         // Translate to rows 4 and 5 of the LED array.
         for(uint8_t i = 12; i < 20; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 2:
         // Translate to rows 6 and 7 of the LED array.
         for(uint8_t i = 20; i < 28; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 3:
         // Translate to rows 8 and 9 of the LED array.
         for(uint8_t i = 28; i < 36; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(colour));
         }
       break;
 
       case 4:
         // Translate to the last three rows of LEDs.
         for(uint8_t i = 36; i < 48; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(colour));
         }
       break;
 
@@ -8489,35 +6058,35 @@ void barrelLEDTranslation(uint8_t id, colours colour) {
       case 0:
         // Translate to first three rows of LEDs.
         for(uint8_t i = 0; i < 12; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(colour));
         }
       break;
 
       case 1:
         // Translate to rows 4 and 5 of the LED array.
         for(uint8_t i = 12; i < 20; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(colour));
         }
       break;
 
       case 2:
         // Translate to rows 6 and 7 of the LED array.
         for(uint8_t i = 20; i < 28; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(colour));
         }
       break;
 
       case 3:
         // Translate to rows 8 and 9 of the LED array.
         for(uint8_t i = 28; i < 36; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(colour));
         }
       break;
 
       case 4:
         // Translate to the last three rows of LEDs.
         for(uint8_t i = 36; i < 48; i++) {
-          barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(colour, WAND_BARREL_LED);
+          barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(colour));
         }
       break;
 
@@ -8579,10 +6148,10 @@ void firePulseEffect() {
 
     // Draw first pixel.
     if(getSystemYearMode() == SYSTEM_1989) {
-      fireStreamEffect(getHueColour(C_WHITE, WAND_BARREL_LED));
+      fireStreamEffect(getBarrelColor(C_WHITE));
     }
     else {
-      fireStreamEffect(getHueColour(C_GREEN, WAND_BARREL_LED));
+      fireStreamEffect(getBarrelColor(C_GREEN));
     }
 
     ms_firing_effect_end.start(0); // Immediately end animation.
@@ -8970,14 +6539,16 @@ void firePulseEffect() {
 
     #ifdef ESP32
       // Send infrared command using the IR manager when firing.
-      irManager->sendCommand(IR_CMD_FIRING, gpstarWand.getStreamMode(), gpstarWand.getPowerLevel(), IR_CMD_BLAST);
+      irManager->sendCommand(IR_DEVICE_FIRING, gpstarWand.getStreamMode(), gpstarWand.getPowerLevel(), IR_CMD_BLAST);
     #endif
   }
 }
 
 void fireEffectEnd() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   // Initialize temporary colour variable to reduce code complexity.
-  colours c_temp = C_WHITE;
+  ColorID c_temp = C_WHITE;
 
   if(i_barrel_light < i_num_barrel_leds && ms_firing_stream_effects.isRunning()) {
     switch(gpstarWand.getStreamMode()) {
@@ -9080,7 +6651,7 @@ void fireEffectEnd() {
       break;
     }
 
-    fireStreamEffect(getHueColour(c_temp, WAND_BARREL_LED));
+    fireStreamEffect(getBarrelColor(c_temp));
 
     if(i_barrel_light < i_num_barrel_leds) {
       ms_firing_effect_end.repeat();
@@ -9275,22 +6846,22 @@ void fireEffectEnd() {
     switch(WAND_BARREL_LED) {
       case FRUTTO_BARREL:
         // Set the final LED back to whatever colour it is without the effect.
-        barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light - 1])] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light - 1]), getBarrelColor(c_temp));
       break;
 
       case GPSTAR_BARREL:
         // Set the final LED back to whatever colour it is without the effect.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1])] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light - 1]), getBarrelColor(c_temp));
       break;
 
       case GPSTAR_BARREL_II:
         // Set the final LED back to whatever colour it is without the effect.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1])] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light - 1]), getBarrelColor(c_temp));
       break;
 
       default:
         // Set the final LED back to whatever colour it is without the effect.
-        barrel_leds[i_barrel_light - 1] = getHueColour(c_temp, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(i_barrel_light - 1, getBarrelColor(c_temp));
       break;
     }
 
@@ -9300,12 +6871,14 @@ void fireEffectEnd() {
   }
 }
 
-void fireStreamEnd(CRGB c_colour) {
+void fireStreamEnd(LED_RGB c_colour) {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   if(i_barrel_light < i_num_barrel_leds) {
     switch(WAND_BARREL_LED) {
       case FRUTTO_BARREL:
         // Set the colour for the mapped LED.
-        barrel_leds[PROGMEM_READU8(frutto_barrel[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i_barrel_light]), c_colour);
 
         // More LEDs means a faster firing rate.
         ms_firing_lights_end.start(i_firing_stream / 25); // 4ms
@@ -9313,7 +6886,7 @@ void fireStreamEnd(CRGB c_colour) {
 
       case GPSTAR_BARREL:
         // Set the colour for the mapped LED.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i_barrel_light]), c_colour);
 
         // More LEDs means a faster firing rate.
         ms_firing_lights_end.start(i_firing_stream / 25); // 4ms
@@ -9321,7 +6894,7 @@ void fireStreamEnd(CRGB c_colour) {
 
       case GPSTAR_BARREL_II:
         // Set the colour for the mapped LED.
-        barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light])] = c_colour;
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i_barrel_light]), c_colour);
 
         // More LEDs means a faster firing rate.
         ms_firing_lights_end.start(i_firing_stream / 25); // 4ms
@@ -9329,7 +6902,7 @@ void fireStreamEnd(CRGB c_colour) {
 
       default:
         // Set the colour for the specific LED.
-        barrel_leds[i_barrel_light] = c_colour;
+        barrelMgr.setPixelColor(i_barrel_light, c_colour);
 
         // Firing at a "normal" rate
         ms_firing_lights_end.start(i_firing_stream / 5); // 20ms
@@ -9347,8 +6920,6 @@ void fireStreamEnd(CRGB c_colour) {
       }
 
       ms_firing_lights_end.stop();
-
-      i_fast_led_delay = FAST_LED_UPDATE_MS;
     }
   }
 }
@@ -9358,72 +6929,6 @@ void cyclotronSpeedRevert() {
   stopOverheatBeepWarnings();
 
   i_cyclotron_multiplier = 1;
-}
-
-void bargraphYearModeUpdate() {
-  // Set the bargraph settings based on data saved in the EEPROM.
-  switch(BARGRAPH_MODE_EEPROM) {
-    case BARGRAPH_EEPROM_ORIGINAL:
-      BARGRAPH_MODE = BARGRAPH_ORIGINAL;
-    break;
-
-    case BARGRAPH_EEPROM_SUPER_HERO:
-      BARGRAPH_MODE = BARGRAPH_SUPER_HERO;
-    break;
-
-    case BARGRAPH_EEPROM_DEFAULT:
-    default:
-      switch(gpstarWand.getSystemMode()) {
-        case MODE_ORIGINAL:
-          BARGRAPH_MODE = BARGRAPH_ORIGINAL;
-        break;
-
-        case MODE_SUPER_HERO:
-        default:
-          switch(getNeutronaWandYearMode()) {
-            case SYSTEM_1984:
-            case SYSTEM_1989:
-              BARGRAPH_MODE = BARGRAPH_SUPER_HERO;
-            break;
-
-            case SYSTEM_AFTERLIFE:
-            case SYSTEM_FROZEN_EMPIRE:
-            default:
-              BARGRAPH_MODE = BARGRAPH_ORIGINAL;
-            break;
-          }
-        break;
-      }
-    break;
-  }
-
-  // Set the bargraph firing animation settings based on data saved in the EEPROM.
-  switch(BARGRAPH_EEPROM_FIRING_ANIMATION) {
-    case BARGRAPH_EEPROM_ANIMATION_SUPER_HERO:
-      BARGRAPH_FIRING_ANIMATION = BARGRAPH_ANIMATION_SUPER_HERO;
-    break;
-
-    case BARGRAPH_EEPROM_ANIMATION_ORIGINAL:
-      BARGRAPH_FIRING_ANIMATION = BARGRAPH_ANIMATION_ORIGINAL;
-    break;
-
-    case BARGRAPH_EEPROM_ANIMATION_DEFAULT:
-    default:
-      switch(gpstarWand.getSystemMode()) {
-        case MODE_ORIGINAL:
-          BARGRAPH_FIRING_ANIMATION = BARGRAPH_ANIMATION_ORIGINAL;
-        break;
-
-        case MODE_SUPER_HERO:
-        default:
-          BARGRAPH_FIRING_ANIMATION = BARGRAPH_ANIMATION_SUPER_HERO;
-        break;
-      }
-    break;
-  }
-
-  // Set the bargraph speed.
-  resetBargraphSpeed();
 }
 
 int8_t readRotary() {
@@ -9459,20 +6964,22 @@ int8_t readRotary() {
 }
 
 void wandBarrelSpectralCustomConfigOn() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
   for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
     switch(WAND_BARREL_LED) {
       case FRUTTO_BARREL:
-        barrel_leds[PROGMEM_READU8(frutto_barrel[i])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), getBarrelColor(C_CUSTOM));
       break;
       case GPSTAR_BARREL:
-        barrel_leds[PROGMEM_READU8(gpstar_barrel[i])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), getBarrelColor(C_CUSTOM));
       break;
       case GPSTAR_BARREL_II:
-        barrel_leds[PROGMEM_READU8(gpstar_barrel_ii[i])] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), getBarrelColor(C_CUSTOM));
       break;
       default:
         // In all other cases, no LUT is needed.
-        barrel_leds[i] = getHueColour(C_CUSTOM, WAND_BARREL_LED);
+        barrelMgr.setPixelColor(i, getBarrelColor(C_CUSTOM));
       break;
     }
   }
@@ -9496,7 +7003,7 @@ void overheatVoiceIndicator(uint16_t i_tmp_length) {
   playEffect(i_tmp_sound);
 
   // Tell the Proton Pack to play this sound effect.
-  wandSerialSend(W_COM_SOUND_NUMBER, i_tmp_sound);
+  packSerialSend(A_COM_SOUND_NUMBER, i_tmp_sound);
 }
 
 void overheatTimerIncrement(uint8_t i_tmp_power_level) {
@@ -9621,23 +7128,23 @@ void checkRotaryEncoder() {
             }
             else {
               // Adjust Proton Pack default startup volume.
-              wandSerialSend(W_VOLUME_DECREASE_EEPROM);
+              packSerialSend(A_VOLUME_DECREASE_EEPROM);
             }
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 5 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_DECREASE_LEVEL_5);
+            packSerialSend(A_OVERHEAT_DECREASE_LEVEL_5);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 4 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_DECREASE_LEVEL_4);
+            packSerialSend(A_OVERHEAT_DECREASE_LEVEL_4);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 3 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_DECREASE_LEVEL_3);
+            packSerialSend(A_OVERHEAT_DECREASE_LEVEL_3);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 2 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_DECREASE_LEVEL_2);
+            packSerialSend(A_OVERHEAT_DECREASE_LEVEL_2);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 1 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_DECREASE_LEVEL_1);
+            packSerialSend(A_OVERHEAT_DECREASE_LEVEL_1);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 5 && !switch_intensify.on() && switch_mode.on()) {
             overheatTimerDecrement(5);
@@ -9666,7 +7173,7 @@ void checkRotaryEncoder() {
                 // Turn off the other lights.
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9681,7 +7188,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_2);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_2);
+                packSerialSend(A_SAY_MENU_LEVEL, 2);
               break;
 
               case MENU_LEVEL_2:
@@ -9694,7 +7201,7 @@ void checkRotaryEncoder() {
 
                 // Turn off the other lights.
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9709,7 +7216,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_3);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_3);
+                packSerialSend(A_SAY_MENU_LEVEL, 3);
               break;
 
               case MENU_LEVEL_3:
@@ -9722,7 +7229,7 @@ void checkRotaryEncoder() {
                 ventTopLightControl(true); // Level 4
 
                 // Turn off the other lights.
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9737,7 +7244,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_4);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_4);
+                packSerialSend(A_SAY_MENU_LEVEL, 4);
               break;
 
               case MENU_LEVEL_4:
@@ -9748,7 +7255,7 @@ void checkRotaryEncoder() {
                 digitalWriteFast(SLO_BLO_LED_PIN, HIGH); // Level 2
                 ventLightControl(); // Level 3
                 ventTopLightControl(true); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, HIGH); // Level 5
+                setClippardLED(true); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9763,7 +7270,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_5);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_5);
+                packSerialSend(A_SAY_MENU_LEVEL, 5);
               break;
 
               // Menu 5 the deepest level.
@@ -9787,23 +7294,23 @@ void checkRotaryEncoder() {
             }
             else {
               // Adjust Proton Pack default startup volume.
-              wandSerialSend(W_VOLUME_INCREASE_EEPROM);
+              packSerialSend(A_VOLUME_INCREASE_EEPROM);
             }
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 5 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_INCREASE_LEVEL_5);
+            packSerialSend(A_OVERHEAT_INCREASE_LEVEL_5);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 4 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_INCREASE_LEVEL_4);
+            packSerialSend(A_OVERHEAT_INCREASE_LEVEL_4);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 3 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_INCREASE_LEVEL_3);
+            packSerialSend(A_OVERHEAT_INCREASE_LEVEL_3);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 2 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_INCREASE_LEVEL_2);
+            packSerialSend(A_OVERHEAT_INCREASE_LEVEL_2);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 1 && switch_intensify.on() && !switch_mode.on()) {
-            wandSerialSend(W_OVERHEAT_INCREASE_LEVEL_1);
+            packSerialSend(A_OVERHEAT_INCREASE_LEVEL_1);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_4 && i_wand_menu == 5 && !switch_intensify.on() && switch_mode.on()) {
             overheatTimerIncrement(5);
@@ -9832,7 +7339,7 @@ void checkRotaryEncoder() {
                 ventTopLightControl(true); // Level 4
 
                 // Turn off the other lights.
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9847,7 +7354,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_4);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_4);
+                packSerialSend(A_SAY_MENU_LEVEL, 4);
               break;
 
               case MENU_LEVEL_4:
@@ -9860,7 +7367,7 @@ void checkRotaryEncoder() {
 
                 // Turn off the other lights.
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9875,7 +7382,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_3);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_3);
+                packSerialSend(A_SAY_MENU_LEVEL, 3);
               break;
 
               case MENU_LEVEL_3:
@@ -9888,7 +7395,7 @@ void checkRotaryEncoder() {
                 // Turn off the other lights.
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9903,7 +7410,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_2);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_2);
+                packSerialSend(A_SAY_MENU_LEVEL, 2);
               break;
 
               case MENU_LEVEL_2:
@@ -9914,7 +7421,7 @@ void checkRotaryEncoder() {
                 digitalWriteFast(SLO_BLO_LED_PIN, LOW); // Level 2
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -9929,7 +7436,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_1);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_1);
+                packSerialSend(A_SAY_MENU_LEVEL, 1);
               break;
 
               case MENU_LEVEL_1:
@@ -9968,19 +7475,19 @@ void checkRotaryEncoder() {
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 3 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Power Cell Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_POWERCELL_CUSTOM_DECREASE);
+            packSerialSend(A_SPECTRAL_POWERCELL_CUSTOM_DECREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 2 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Cyclotron Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_CYCLOTRON_CUSTOM_DECREASE);
+            packSerialSend(A_SPECTRAL_CYCLOTRON_CUSTOM_DECREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 1 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Inner Cyclotron Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_INNER_CYCLOTRON_CUSTOM_DECREASE);
+            packSerialSend(A_SPECTRAL_INNER_CYCLOTRON_CUSTOM_DECREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_2 && i_wand_menu == 5 && !switch_intensify.on() && switch_mode.isLongPressed()) {
             // Set default LED dimming level for the entire system.
-            wandSerialSend(W_DIMMING_DECREASE);
+            packSerialSend(A_DIMMING_DECREASE);
           }
           else if(i_wand_menu - 1 < 1) {
             switch(WAND_MENU_LEVEL) {
@@ -9994,7 +7501,7 @@ void checkRotaryEncoder() {
                 // Turn off the other lights.
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -10009,7 +7516,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_2);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_2);
+                packSerialSend(A_SAY_MENU_LEVEL, 2);
               break;
 
               case MENU_LEVEL_2:
@@ -10022,7 +7529,7 @@ void checkRotaryEncoder() {
 
                 // Turn off the other lights.
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -10037,7 +7544,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_3);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_3);
+                packSerialSend(A_SAY_MENU_LEVEL, 3);
               break;
 
               // Menu 3 the deepest level.
@@ -10081,19 +7588,19 @@ void checkRotaryEncoder() {
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 3 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Power Cell Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_POWERCELL_CUSTOM_INCREASE);
+            packSerialSend(A_SPECTRAL_POWERCELL_CUSTOM_INCREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 2 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Cyclotron Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_CYCLOTRON_CUSTOM_INCREASE);
+            packSerialSend(A_SPECTRAL_CYCLOTRON_CUSTOM_INCREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_1 && i_wand_menu == 1 && !switch_intensify.on() && switch_mode.on()) {
             // Change colour of the Inner Cyclotron Spectral custom colour.
-            wandSerialSend(W_SPECTRAL_INNER_CYCLOTRON_CUSTOM_INCREASE);
+            packSerialSend(A_SPECTRAL_INNER_CYCLOTRON_CUSTOM_INCREASE);
           }
           else if(WAND_MENU_LEVEL == MENU_LEVEL_2 && i_wand_menu == 5 && !switch_intensify.on() && switch_mode.isLongPressed()) {
             // Set default LED dimming level for the entire system.
-            wandSerialSend(W_DIMMING_INCREASE);
+            packSerialSend(A_DIMMING_INCREASE);
           }
           else if(i_wand_menu + 1 > 5) {
             switch(WAND_MENU_LEVEL) {
@@ -10107,7 +7614,7 @@ void checkRotaryEncoder() {
                 // Turn off the other lights.
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -10122,7 +7629,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_2);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_2);
+                packSerialSend(A_SAY_MENU_LEVEL, 2);
               break;
 
               case MENU_LEVEL_2:
@@ -10133,7 +7640,7 @@ void checkRotaryEncoder() {
                 digitalWriteFast(SLO_BLO_LED_PIN, LOW); // Level 2
                 ventLightControl(0); // Level 3
                 ventTopLightControl(false); // Level 4
-                digitalWriteFast(CLIPPARD_LED_PIN, LOW); // Level 5
+                setClippardLED(false); // Level 5
 
                 // Play an indication beep to notify we have changed menu levels.
                 stopEffect(S_BEEPS);
@@ -10148,7 +7655,7 @@ void checkRotaryEncoder() {
                 playEffect(S_LEVEL_1);
 
                 // Tell the Proton Pack to play some sounds.
-                wandSerialSend(W_MENU_LEVEL_1);
+                packSerialSend(A_SAY_MENU_LEVEL, 1);
               break;
 
               case MENU_LEVEL_1:
@@ -10169,21 +7676,21 @@ void checkRotaryEncoder() {
         if(prev_next_code == 0x0b) {
           if(i_wand_menu == 4 && WAND_MENU_LEVEL == MENU_LEVEL_1 && switch_intensify.on() && !switch_mode.on()) {
             // Tell pack to dim the selected lighting. (Power Cell, Cyclotron or Inner Cyclotron)
-            wandSerialSend(W_DIMMING_DECREASE);
+            packSerialSend(A_DIMMING_DECREASE);
           }
           else if(i_wand_menu == 3 && WAND_MENU_LEVEL == MENU_LEVEL_1 && switch_intensify.on() && !switch_mode.on()) {
             // Lower the sound effects volume.
             decreaseVolumeEffects();
 
             // Tell pack to lower the sound effects volume.
-            wandSerialSend(W_VOLUME_SOUND_EFFECTS_DECREASE);
+            packSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
           }
           else if(i_wand_menu == 3 && WAND_MENU_LEVEL == MENU_LEVEL_1 && !switch_intensify.on() && switch_mode.on() && b_playing_music && !b_music_paused) {
             // Decrease the music volume.
             decreaseVolumeMusic();
 
             // Tell pack to lower the music volume.
-            wandSerialSend(W_VOLUME_MUSIC_DECREASE);
+            packSerialSend(A_VOLUME_MUSIC_DECREASE);
           }
           else if(i_wand_menu - 1 < 1) {
             // We are entering a sub menu. Only accessible when the Proton Pack is powered down.
@@ -10209,7 +7716,7 @@ void checkRotaryEncoder() {
                   playEffect(S_LEVEL_2);
 
                   // Tell the Proton Pack to play some sounds.
-                  wandSerialSend(W_MENU_LEVEL_2);
+                  packSerialSend(A_SAY_MENU_LEVEL, 2);
                 break;
 
               #ifdef ESP32
@@ -10234,7 +7741,7 @@ void checkRotaryEncoder() {
                   playEffect(S_LEVEL_3);
 
                   // Tell the Proton Pack to play some sounds.
-                  wandSerialSend(W_MENU_LEVEL_3);
+                  packSerialSend(A_SAY_MENU_LEVEL, 3);
                 break;
               #endif
 
@@ -10257,21 +7764,21 @@ void checkRotaryEncoder() {
         if(prev_next_code == 0x07) {
           if(i_wand_menu == 4 && WAND_MENU_LEVEL == MENU_LEVEL_1 && switch_intensify.on() && !switch_mode.on()) {
             // Tell pack to dim the selected lighting. (Power Cell, Cyclotron or Inner Cyclotron)
-            wandSerialSend(W_DIMMING_INCREASE);
+            packSerialSend(A_DIMMING_INCREASE);
           }
           else if(i_wand_menu == 3 && WAND_MENU_LEVEL == MENU_LEVEL_1 && switch_intensify.on() && !switch_mode.on()) {
             // Increase sound effects volume.
             increaseVolumeEffects();
 
             // Tell pack to increase the sound effects volume.
-            wandSerialSend(W_VOLUME_SOUND_EFFECTS_INCREASE);
+            packSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
           }
           else if(i_wand_menu == 3 && WAND_MENU_LEVEL == MENU_LEVEL_1 && !switch_intensify.on() && switch_mode.on() && b_playing_music && !b_music_paused) {
             // Increase music volume.
             increaseVolumeMusic();
 
             // Tell pack to increase music volume.
-            wandSerialSend(W_VOLUME_MUSIC_INCREASE);
+            packSerialSend(A_VOLUME_MUSIC_INCREASE);
           }
           else if(i_wand_menu + 1 > 5) {
             // We are leaving changing menu levels. Only accessible when the Proton Pack is powered down.
@@ -10298,7 +7805,7 @@ void checkRotaryEncoder() {
                   playEffect(S_LEVEL_2);
 
                   // Tell the Proton Pack to play some sounds.
-                  wandSerialSend(W_MENU_LEVEL_2);
+                  packSerialSend(A_SAY_MENU_LEVEL, 2);
                 break;
 
                 case MENU_LEVEL_2:
@@ -10322,7 +7829,7 @@ void checkRotaryEncoder() {
                   playEffect(S_LEVEL_1);
 
                   // Tell the Proton Pack to play some sounds.
-                  wandSerialSend(W_MENU_LEVEL_1);
+                  packSerialSend(A_SAY_MENU_LEVEL, 1);
                 break;
 
                 case MENU_LEVEL_1:
@@ -10367,11 +7874,11 @@ void checkRotaryEncoder() {
                 decreaseVolumeMusic();
 
                 // Tell pack to lower music volume.
-                wandSerialSend(W_VOLUME_MUSIC_DECREASE);
+                packSerialSend(A_VOLUME_MUSIC_DECREASE);
               }
               else {
                 // Tell pack to lower master volume.
-                wandSerialSend(W_VOLUME_DECREASE);
+                packSerialSend(A_VOLUME_DECREASE);
               }
             }
             else if(WAND_STATUS == MODE_OFF && switch_intensify.on()) {
@@ -10408,11 +7915,11 @@ void checkRotaryEncoder() {
                 increaseVolumeMusic();
 
                 // Tell pack to increase music volume.
-                wandSerialSend(W_VOLUME_MUSIC_INCREASE);
+                packSerialSend(A_VOLUME_MUSIC_INCREASE);
               }
               else {
                 // Tell pack to increase master volume.
-                wandSerialSend(W_VOLUME_INCREASE);
+                packSerialSend(A_VOLUME_INCREASE);
               }
             }
             else if(WAND_STATUS == MODE_OFF && switch_intensify.on()) {
@@ -10428,10 +7935,12 @@ void checkRotaryEncoder() {
 
 // Function to control all actions relating to the pack's ion arm switch.
 void changeIonArmSwitchState(bool state) {
-  if(state && gpstarWand.getIonArmSwitch() == RED_SWITCH_OFF) {
+  if(state && gpstarWand.getIonArmSwitch() != RED_SWITCH_ON) {
     gpstarWand.setIonArmSwitch(RED_SWITCH_ON);
 
-    // Disable the power on reminder.
+    if(ms_power_indicator.isRunning()) {
+      setClippardLED(false);
+    }
     setPowerOnReminder(false);
 
     // Prep the bargraph for MODE_ORIGINAL. This only preps it when the pack switch is turned on and the wand is still off but all the toggle switches are on for the bargraph to settle at the off position. (0 circle).
@@ -10442,8 +7951,8 @@ void changeIonArmSwitchState(bool state) {
             case MODE_ORIGINAL:
               if(switch_vent.on() && switch_wand.on()) {
                 if(b_extra_pack_sounds) {
-                  wandSerialSend(W_MODE_ORIGINAL_HEATDOWN_STOP);
-                  wandSerialSend(W_MODE_ORIGINAL_HEATUP);
+                  packSerialSend(A_MODE_ORIGINAL_HEATDOWN_STOP);
+                  packSerialSend(A_MODE_ORIGINAL_HEATUP);
                 }
 
                 stopEffect(S_WAND_HEATDOWN);
@@ -10470,15 +7979,16 @@ void changeIonArmSwitchState(bool state) {
       }
     }
   }
-  else if(!state && gpstarWand.getIonArmSwitch() == RED_SWITCH_ON) {
+  else if(!state && gpstarWand.getIonArmSwitch() != RED_SWITCH_OFF) {
     gpstarWand.setIonArmSwitch(RED_SWITCH_OFF);
+    setPowerOnReminder(true);
 
     switch(gpstarWand.getSystemMode()) {
       case MODE_ORIGINAL:
         if(switch_vent.on() && switch_wand.on()) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_MODE_ORIGINAL_HEATUP_STOP);
-            wandSerialSend(W_MODE_ORIGINAL_HEATDOWN);
+            packSerialSend(A_MODE_ORIGINAL_HEATUP_STOP);
+            packSerialSend(A_MODE_ORIGINAL_HEATDOWN);
           }
 
           stopEffect(S_WAND_HEATDOWN);
@@ -10506,7 +8016,7 @@ void wandExitMenu() {
     playEffect(S_CLICK);
   }
 
-  wandSerialSend(W_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
+  packSerialSend(A_SET_STREAM_MODE, gpstarWand.getStreamModeByte());
 
   WAND_ACTION_STATUS = ACTION_IDLE;
 
@@ -10519,14 +8029,14 @@ void wandExitMenu() {
   resetWhiteLEDBlinkRate();
 
   // Send current preferences to the pack for use by the Attenuator.
-  wandSerialSend(W_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
-  wandSerialSend(W_SEND_PREFERENCES_WAND);
+  packSerialSend(A_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
+  packSerialSend(A_SEND_PREFERENCES_WAND);
 
   // In original mode, we need to re-initalise the 28 and 30 segment bargraph if some switches are already toggled on.
   if(gpstarWand.getSystemMode() == MODE_ORIGINAL) {
     if(switch_vent.on() && switch_wand.on() && gpstarWand.getIonArmSwitch() == RED_SWITCH_ON) {
       if(b_extra_pack_sounds) {
-        wandSerialSend(W_MODE_ORIGINAL_HEATUP);
+        packSerialSend(A_MODE_ORIGINAL_HEATUP);
       }
 
       stopEffect(S_WAND_HEATUP_ALT);
@@ -10551,7 +8061,7 @@ void wandExitEEPROMMenu() {
 
   if(b_wand_standalone) {
     // Also need to make sure to reset the "ion arm switch" to off if standalone.
-    gpstarWand.setIonArmSwitch(RED_SWITCH_OFF);
+    changeIonArmSwitchState(false);
   }
 
   i_wand_menu = 5;
@@ -10568,14 +8078,17 @@ void wandExitEEPROMMenu() {
   resetWhiteLEDBlinkRate();
 
   // Send current preferences to the pack for use by the Attenuator.
-  wandSerialSend(W_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
-  wandSerialSend(W_SEND_PREFERENCES_WAND);
-  wandSerialSend(W_SEND_PREFERENCES_SMOKE);
+  packSerialSend(A_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
+  packSerialSend(A_SEND_PREFERENCES_WAND);
+  packSerialSend(A_SEND_PREFERENCES_SMOKE);
 }
 
 // Toggle between Standalone and non-Standalone operational modes.
 void toggleStandaloneMode(bool on) {
   if(on) {
+    if(WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+      vuMeter->clear();
+    }
     WAND_CONN_STATE = NC_BENCHTEST;
     b_wand_standalone = true;
     b_pack_on = true; // Pretend that the pack (not really attached) has been powered on.
@@ -10590,9 +8103,6 @@ void toggleStandaloneMode(bool on) {
 
     // Reset the audio device now that we are in standalone mode and need music playback.
     setupAudioDevice();
-
-    // Start the music check timer for standalone mode.
-    ms_check_music.start(i_music_check_delay);
 
     // Re-read the EEPROM now that we are in standalone mode to make sure system mode and volume are correct.
     if(b_eeprom) {
@@ -10623,11 +8133,11 @@ void toggleStandaloneMode(bool on) {
 
 // Function to handle blinking for the power-on reminder (if enabled).
 void checkPowerOnReminder() {
-  if(WAND_ACTION_STATUS == ACTION_IDLE && (!b_pack_on || b_wand_standalone)) {
+  if(WAND_STATUS == MODE_OFF && WAND_ACTION_STATUS == ACTION_IDLE && (!b_pack_on || b_wand_standalone)) {
     if(ms_power_indicator.justFinished()) {
       if(gpstarWand.isPackInactiveModeOriginal() || gpstarWand.getSystemMode() == MODE_SUPER_HERO) {
         // Blink the Clippard LED to indicate to the user that the system battery is still powered on.
-        digitalWriteFast(CLIPPARD_LED_PIN, (digitalReadFast(CLIPPARD_LED_PIN) == LOW) ? HIGH : LOW);
+        setClippardLED(digitalReadFast(CLIPPARD_LED_PIN) == LOW);
       }
 
       // Restart the blink timer.
@@ -10637,6 +8147,8 @@ void checkPowerOnReminder() {
 }
 
 void ventTopLightControl(bool b_on) {
+  auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+
   if(!b_on) {
   #ifndef ESP32
     if(!b_rgb_vent_light) {
@@ -10646,8 +8158,8 @@ void ventTopLightControl(bool b_on) {
   #endif
 
     // Turn off if not off already.
-    if(vent_leds[1]) {
-      vent_leds[1] = getHueAsRGB(C_BLACK);
+    if(ventMgr.getPixelColor(1) != LED_RGB_BLACK) {
+      ventMgr.setPixelColor(1, C_BLACK);
       b_vent_lights_changed = true;
     }
   }
@@ -10660,41 +8172,41 @@ void ventTopLightControl(bool b_on) {
   #endif
 
     // Turn on if not on already.
-    if(!vent_leds[1]) {
+    if(ventMgr.getPixelColor(1) == LED_RGB_BLACK) {
       if(b_vent_light_stream_colours) {
         switch(gpstarWand.getStreamMode()) {
           case SPECTRAL:
-            vent_leds[1] = getHueAsRGB(C_RAINBOW);
+            ventMgr.setPixelColor(1, C_RAINBOW);
           break;
 
           case HOLIDAY_HALLOWEEN:
-            vent_leds[1] = getHueAsRGB(C_ORANGEPURPLE);
+            ventMgr.setPixelColor(1, C_ORANGEPURPLE);
           break;
 
           case HOLIDAY_CHRISTMAS:
-            vent_leds[1] = getHueAsRGB(C_REDGREEN);
+            ventMgr.setPixelColor(1, C_REDGREEN);
           break;
 
           case SPECTRAL_CUSTOM:
-            vent_leds[1] = getHueAsRGB(C_CUSTOM);
+            ventMgr.setPixelColor(1, C_CUSTOM);
           break;
 
           default:
             if(getNeutronaWandYearMode() == SYSTEM_1984 || getNeutronaWandYearMode() == SYSTEM_1989) {
-              vent_leds[1] = getHueAsRGB(C_WARM_WHITE);
+              ventMgr.setPixelColor(1, C_WARM_WHITE);
             }
             else {
-              vent_leds[1] = getHueAsRGB(C_WHITE);
+              ventMgr.setPixelColor(1, C_WHITE);
             }
           break;
         }
       }
       else {
         if(getNeutronaWandYearMode() == SYSTEM_1984 || getNeutronaWandYearMode() == SYSTEM_1989) {
-          vent_leds[1] = getHueAsRGB(C_WARM_WHITE);
+          ventMgr.setPixelColor(1, C_WARM_WHITE);
         }
         else {
-          vent_leds[1] = getHueAsRGB(C_WHITE);
+          ventMgr.setPixelColor(1, C_WHITE);
         }
       }
 
@@ -10703,7 +8215,9 @@ void ventTopLightControl(bool b_on) {
   }
 }
 
-void ventLightControl(uint8_t i_intensity) {
+void ventLightControl(uint8_t i_brightness) {
+  auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+
   if(b_rgb_vent_light) {
   #ifndef ESP32
     // Put in a check just to be sure the non-addressable pin stays off.
@@ -10712,10 +8226,10 @@ void ventLightControl(uint8_t i_intensity) {
     }
   #endif
 
-    if(i_intensity < 25) {
+    if(i_brightness < 25) {
       // Turn off if not off already.
-      if(vent_leds[0]) {
-        vent_leds[0] = getHueAsRGB(C_BLACK);
+      if(ventMgr.getPixelColor(0) != LED_RGB_BLACK) {
+        ventMgr.setPixelColor(0, C_BLACK);
         b_vent_lights_changed = true;
       }
     }
@@ -10723,59 +8237,59 @@ void ventLightControl(uint8_t i_intensity) {
       if(b_vent_light_stream_colours) {
         switch(gpstarWand.getStreamMode()) {
           case SETTINGS:
-            vent_leds[0] = getHueAsRGB(C_RED, 128);
+            ventMgr.setPixelColor(0, C_RED, 128);
           break;
 
           case STASIS:
-            vent_leds[0] = getHueAsRGB(C_MID_BLUE, i_intensity);
+            ventMgr.setPixelColor(0, C_MID_BLUE, i_brightness);
           break;
 
           case SLIME:
             if(getSystemYearMode() == SYSTEM_1989) {
-              vent_leds[0] = getHueAsRGB(C_PASTEL_PINK, i_intensity);
+              ventMgr.setPixelColor(0, C_PASTEL_PINK, i_brightness);
             }
             else {
-              vent_leds[0] = getHueAsRGB(C_GREEN, i_intensity);
+              ventMgr.setPixelColor(0, C_GREEN, i_brightness);
             }
           break;
 
           case MESON:
-            vent_leds[0] = getHueAsRGB(C_YELLOW, i_intensity);
+            ventMgr.setPixelColor(0, C_YELLOW, i_brightness);
           break;
 
           case SPECTRAL:
-            vent_leds[0] = getHueAsRGB(C_RAINBOW, i_intensity);
+            ventMgr.setPixelColor(0, C_RAINBOW, i_brightness);
           break;
 
           case HOLIDAY_HALLOWEEN:
-            vent_leds[0] = getHueAsRGB(C_ORANGEPURPLE, i_intensity);
+            ventMgr.setPixelColor(0, C_ORANGEPURPLE, i_brightness);
           break;
 
           case HOLIDAY_CHRISTMAS:
-            vent_leds[0] = getHueAsRGB(C_REDGREEN, i_intensity);
+            ventMgr.setPixelColor(0, C_REDGREEN, i_brightness);
           break;
 
           case SPECTRAL_CUSTOM:
-            vent_leds[0] = getHueAsRGB(C_CUSTOM, i_intensity);
+            ventMgr.setPixelColor(0, C_CUSTOM, i_brightness);
           break;
 
           case PROTON:
           default:
             if(getNeutronaWandYearMode() == SYSTEM_1984 || getNeutronaWandYearMode() == SYSTEM_1989) {
-              vent_leds[0] = getHueAsRGB(C_WHITE, i_intensity);
+              ventMgr.setPixelColor(0, C_WHITE, i_brightness);
             }
             else {
-              vent_leds[0] = getHueAsRGB(C_WARM_WHITE, i_intensity);
+              ventMgr.setPixelColor(0, C_WARM_WHITE, i_brightness);
             }
           break;
         }
       }
       else {
         if(getNeutronaWandYearMode() == SYSTEM_1984 || getNeutronaWandYearMode() == SYSTEM_1989) {
-          vent_leds[0] = getHueAsRGB(C_WHITE, i_intensity);
+          ventMgr.setPixelColor(0, C_WHITE, i_brightness);
         }
         else {
-          vent_leds[0] = getHueAsRGB(C_WARM_WHITE, i_intensity);
+          ventMgr.setPixelColor(0, C_WARM_WHITE, i_brightness);
         }
       }
 
@@ -10784,7 +8298,7 @@ void ventLightControl(uint8_t i_intensity) {
   }
 #ifndef ESP32
   else {
-    analogWrite(VENT_LED_PIN, 255 - PROGMEM_READU8(ledLookupTable[i_intensity]));
+    analogWrite(VENT_LED_PIN, 255 - PROGMEM_READU8(ledLookupTable[i_brightness]));
   }
 #endif
 }
@@ -10792,7 +8306,7 @@ void ventLightControl(uint8_t i_intensity) {
 void firingCheckIR() {
   #ifdef ESP32
   if(b_ir_while_firing) {
-    // Send infrared command using the IR manager when firing the meson pulse.
+    // Send infrared command using the IR manager when firing.
     if(irManager->isTXTimerExpired()) {
       uint8_t ir_stream_mode = IR_STREAM_PROTON;
       switch(gpstarWand.getStreamMode()) {
@@ -10812,10 +8326,10 @@ void firingCheckIR() {
       }
 
       if(b_firing_cross_streams) {
-        irManager->sendCommand(IR_CMD_FIRING, ir_stream_mode, gpstarWand.getPowerLevel(), IR_CMD_CTS);
+        irManager->sendCommand(IR_DEVICE_FIRING, ir_stream_mode, gpstarWand.getPowerLevel(), IR_CMD_CTS);
       }
       else {
-        irManager->sendCommand(IR_CMD_FIRING, ir_stream_mode, gpstarWand.getPowerLevel(), IR_CMD_STREAM);
+        irManager->sendCommand(IR_DEVICE_FIRING, ir_stream_mode, gpstarWand.getPowerLevel(), IR_CMD_STREAM);
       }
       irManager->restartTXTimer();
     }
@@ -10837,11 +8351,16 @@ void resetWhiteLEDBlinkRate() {
   }
 }
 
-// Rebuilds the overheat enable array.
+// Rebuilds the overheat enable arrays.
 void updateOverheatLevels() {
   b_overheat_level[0] = b_overheat_level_1;
   b_overheat_level[1] = b_overheat_level_2;
   b_overheat_level[2] = b_overheat_level_3;
   b_overheat_level[3] = b_overheat_level_4;
   b_overheat_level[4] = b_overheat_level_5;
+  i_ms_overheat_initiate[0] = i_ms_overheat_initiate_level_1;
+  i_ms_overheat_initiate[1] = i_ms_overheat_initiate_level_2;
+  i_ms_overheat_initiate[2] = i_ms_overheat_initiate_level_3;
+  i_ms_overheat_initiate[3] = i_ms_overheat_initiate_level_4;
+  i_ms_overheat_initiate[4] = i_ms_overheat_initiate_level_5;
 }

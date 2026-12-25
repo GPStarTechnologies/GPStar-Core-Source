@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,8 +25,15 @@
 #endif
 
 // Forward function declarations.
-void updateLEDs();
-void executeCommand(uint8_t i_command, uint16_t i_value); // From Command.h
+void executeCommand(uint16_t i_command, uint16_t i_value); // From Command.h
+
+// Brightness utility - converts percentage (0-100) to uint8_t (0-255)
+inline uint8_t getBrightness(uint8_t i_percent = 100) {
+  if(i_percent > 100) {
+    i_percent = 100;
+  }
+  return (uint8_t) ((255 * i_percent) / 100);
+}
 
 void sanitizeCyclotronMultipliers() {
   // Cyclotron multiplier: must be between 1 and 4
@@ -43,15 +50,17 @@ void sanitizeCyclotronMultipliers() {
 }
 
 void innerCyclotronCakeOff() {
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
   for(uint8_t i = i_ic_cake_start; i <= i_ic_cake_end; i++) {
-    cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+    innerCakeMgr.setPixelColor(i, C_BLACK);
   }
 }
 
 void innerCyclotronCavityOff() {
   if(i_inner_cyclotron_cavity_num_leds > 0) {
+    auto& cavityMgr = LightingManager::getInstance(DEVICE_INNER_CAVITY);
     for(uint8_t i = i_ic_cavity_start; i <= i_ic_cavity_end; i++) {
-      cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_CAVITY, C_BLACK);
+      cavityMgr.setPixelColor(i, C_BLACK);
     }
   }
 }
@@ -59,8 +68,8 @@ void innerCyclotronCavityOff() {
 void clearCyclotronFades() {
   for(uint8_t i = 0; i < OUTER_CYCLOTRON_LED_MAX; i++) {
     i_cyclotron_led_value[i] = 0;
-    r_cyclotron_led_fade_out[i].go(0);
-    r_cyclotron_led_fade_in[i].go(0);
+    r_cyclotron_led_fade_out[i].reset();
+    r_cyclotron_led_fade_in[i].reset();
     b_cyclotron_led_fading_in[i] = true;
   }
 }
@@ -106,10 +115,208 @@ bool isBrassPack() {
   return (gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE && !b_cyclotron_lid_on && (gpstarPack.inStreamMode(PROTON) || gpstarPack.inStreamMode(SPECTRAL_CUSTOM)));
 }
 
+// Writes the pack motor output and reports changes to the connected or syncing wand.
+void setPackVibrationOutput(uint8_t i_level) {
+  analogWrite(VIBRATION_PIN, i_level);
+  if(i_pack_vibration_level != i_level) {
+    i_pack_vibration_level = i_level;
+    if(WAND_CONN_STATE == WAND_CONNECTED || WAND_CONN_STATE == WAND_SYNCING) {
+      wandSerialSend(A_PACK_VIBRATION, i_level);
+    }
+  }
+}
+
 void vibrationOff() {
   ms_menu_vibration.stop();
   i_vibration_level_prev = i_vibration_level_min;
-  analogWrite(VIBRATION_PIN, LOW);
+  setPackVibrationOutput(0);
+}
+
+// Special values for colour cycles: current hue (colour) and when to change colour.
+// This must match the number of device ENUM entries (though that is rarely changed).
+uint8_t i_count[6] = { 0, 0, 0, 0, 0, 0 };
+
+ColorID getDeviceColorID(LED_SEGMENT i_device, STREAM_MODES i_firing_mode, bool b_toggle) {
+  // Toggle indicates use of Video Game colours, which is based on the firing mode.
+  // Otherwise a default colour will be used based on the device itself.
+  if(b_toggle) {
+    switch(i_firing_mode != SETTINGS ? i_firing_mode : gpstarPack.getPreviousStreamMode()) {
+      case PROTON:
+      default:
+        switch(i_device) {
+          case DEVICE_POWERCELL:
+            return C_MID_BLUE;
+          break;
+
+          case DEVICE_CYCLOTRON_LID:
+          case DEVICE_INNER_CAKE:
+          case DEVICE_INNER_PANEL:
+          default:
+            return C_RED;
+          break;
+
+          case DEVICE_INNER_CAVITY:
+            // Cycles through 3 colours, changing on each call.
+            // If starting at 0, value will increment to 1.
+            // If value is above/divisible by 4, reset to 1.
+            i_count[i_device]++;
+            if(i_count[i_device] > 4 || i_count[i_device] % 4 == 0) {
+              i_count[i_device] = 1; // Reset counter.
+            }
+
+            switch(i_count[i_device]) {
+              case 1:
+                return C_ORANGE;
+              break;
+              case 2:
+                return C_WHITE;
+              break;
+              case 3:
+              default:
+                return C_YELLOW;
+              break;
+            }
+          break;
+
+          // DEVICE_NFILTER colour in PROTON mode will always be overridden by void ventLight()
+          case DEVICE_NFILTER:
+            return C_WHITE;
+          break;
+        }
+      break;
+
+      case SLIME:
+        switch(i_device) {
+          case DEVICE_POWERCELL:
+            // Note this is separate because yellow will eventually be an option.
+            if(gpstarPack.getSystemTheme() == SYSTEM_1989) {
+              return C_PINK;
+            }
+            else {
+              return C_GREEN;
+            }
+          break;
+
+          case DEVICE_CYCLOTRON_LID:
+          case DEVICE_INNER_CAKE:
+          case DEVICE_INNER_PANEL:
+          case DEVICE_NFILTER:
+          default:
+            if(gpstarPack.getSystemTheme() == SYSTEM_1989) {
+              return C_PINK;
+            }
+            else {
+              return C_GREEN;
+            }
+          break;
+        }
+      break;
+
+      case STASIS:
+        return C_LIGHT_BLUE;
+      break;
+
+      case MESON:
+        return C_ORANGE;
+      break;
+
+      case SPECTRAL:
+        return C_RAINBOW;
+      break;
+
+      case HOLIDAY_HALLOWEEN:
+        return C_ORANGEPURPLE;
+      break;
+
+      case HOLIDAY_CHRISTMAS:
+        return C_REDGREEN;
+      break;
+
+      case SPECTRAL_CUSTOM:
+        switch(i_device) {
+          case DEVICE_INNER_CAVITY:
+            // Cycles through 3 colours, changing on each call.
+            // If starting at 0, value will increment to 1.
+            // If value is above/divisible by 4, reset to 1.
+            i_count[i_device]++;
+            if(i_count[i_device] > 4 || i_count[i_device] % 4 == 0) {
+              i_count[i_device] = 1; // Reset counter.
+            }
+
+            switch(i_count[i_device]) {
+              case 1:
+                return C_ORANGE;
+              break;
+              case 2:
+                return C_WHITE;
+              break;
+              case 3:
+              default:
+                return C_YELLOW;
+              break;
+            }
+          break;
+
+          case DEVICE_POWERCELL:
+            return C_CUSTOM;
+          break;
+
+          case DEVICE_CYCLOTRON_LID:
+          case DEVICE_NFILTER:
+          default:
+            return C_CUSTOM;
+          break;
+
+          case DEVICE_INNER_CAKE:
+          case DEVICE_INNER_PANEL:
+            return C_CUSTOM;
+          break;
+        }
+      break;
+    }
+  }
+  else {
+    switch(i_device) {
+      case DEVICE_POWERCELL:
+        return C_MID_BLUE;
+      break;
+
+      case DEVICE_CYCLOTRON_LID:
+      case DEVICE_INNER_CAKE:
+      case DEVICE_INNER_PANEL:
+        return C_RED;
+      break;
+
+      case DEVICE_INNER_CAVITY:
+        // Cycles through 3 colours, changing on each call.
+        // If starting at 0, value will increment to 1.
+        // If value is above/divisible by 4, reset to 1.
+        i_count[i_device]++;
+        if(i_count[i_device] > 4 || i_count[i_device] % 4 == 0) {
+          i_count[i_device] = 1; // Reset counter.
+        }
+
+        switch(i_count[i_device]) {
+          case 1:
+            return C_ORANGE;
+          break;
+          case 2:
+            return C_WHITE;
+          break;
+          case 3:
+          default:
+            return C_YELLOW;
+          break;
+        }
+      break;
+
+      // DEVICE_NFILTER colour in PROTON mode will always be overridden by void ventLight()
+      case DEVICE_NFILTER:
+      default:
+        return C_WHITE;
+      break;
+    }
+  }
 }
 
 void ventLightLEDW(bool b_on) {
@@ -122,7 +329,8 @@ void ventLightLEDW(bool b_on) {
 }
 
 void ventLight(bool b_on) {
-  uint8_t i_colour_scheme = getDeviceColour(VENT_LIGHT, gpstarPack.getStreamMode(), true);
+  auto& nfilterMgr = LightingManager::getInstance(DEVICE_NFILTER);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_NFILTER, gpstarPack.getStreamMode(), true);
   b_vent_light_on = b_on;
 
   if(b_on && b_cyclotron_lid_on) {
@@ -163,12 +371,12 @@ void ventLight(bool b_on) {
     }
 
     for(uint8_t i = i_vent_light_start; i < i_pack_num_leds; i++) {
-      pack_leds[i] = getHueAsRGB(VENT_LIGHT, i_colour_scheme); // Uses full brightness.
+      nfilterMgr.setPixelColor(i, i_colour_scheme);
     }
   }
   else {
     for(uint8_t i = i_vent_light_start; i < i_pack_num_leds; i++) {
-      pack_leds[i] = getHueAsRGB(VENT_LIGHT, C_BLACK);
+      nfilterMgr.setPixelColor(i, C_BLACK);
     }
   }
 }
@@ -279,7 +487,7 @@ void wandStopFiringSounds() {
     case CTS_FIRING_1984:
       STATUS_CTS = CTS_NOT_FIRING;
 
-      if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+      if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
         stopEffect(S_CROSS_STREAMS_START);
         stopEffect(S_CROSS_STREAMS_END);
       }
@@ -414,34 +622,34 @@ void restartFadeoutIdleSounds() {
 void fadeoutIdleSounds(bool fadeFast = false) {
   switch(gpstarPack.getSystemTheme()) {
     case SYSTEM_1984:
-      fadeoutEffect(S_GB1_1984_PACK_LOOP, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_GB1_1984_PACK_LOOP) : fadeoutEffect(S_GB1_1984_PACK_LOOP, 5000);
     break;
     case SYSTEM_1989:
-      fadeoutEffect(S_GB2_PACK_LOOP, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_GB2_PACK_LOOP) : fadeoutEffect(S_GB2_PACK_LOOP, 5000);
     break;
     case SYSTEM_AFTERLIFE:
     default:
-      fadeoutEffect(S_AFTERLIFE_PACK_IDLE_LOOP, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_AFTERLIFE_WAND_IDLE_1, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_AFTERLIFE_WAND_IDLE_2, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_POWERCELL, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_AFTERLIFE_PACK_IDLE_LOOP) : fadeoutEffect(S_AFTERLIFE_PACK_IDLE_LOOP, 5000);
+      fadeFast ? stopEffect(S_AFTERLIFE_WAND_IDLE_1) : fadeoutEffect(S_AFTERLIFE_WAND_IDLE_1, 5000);
+      fadeFast ? stopEffect(S_AFTERLIFE_WAND_IDLE_2) : fadeoutEffect(S_AFTERLIFE_WAND_IDLE_2, 5000);
+      fadeFast ? stopEffect(S_POWERCELL) : fadeoutEffect(S_POWERCELL, 5000);
       wandExtraSoundsBeepLoopStop(true);
       b_powercell_sound_loop = false;
     break;
     case SYSTEM_FROZEN_EMPIRE:
       if(isBrassPack()) {
         if(b_brass_startup_loop) {
-          fadeoutEffect(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP, fadeFast ? 1 : 5000);
+          fadeFast ? stopEffect(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP) : fadeoutEffect(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP, 5000);
         }
         else {
-          fadeoutEffect(S_FROZEN_EMPIRE_BRASS_IDLE, fadeFast ? 1 : 5000);
+          fadeFast ? stopEffect(S_FROZEN_EMPIRE_BRASS_IDLE) : fadeoutEffect(S_FROZEN_EMPIRE_BRASS_IDLE, 5000);
         }
       }
 
-      fadeoutEffect(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_AFTERLIFE_WAND_IDLE_1, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_AFTERLIFE_WAND_IDLE_2, fadeFast ? 1 : 5000);
-      fadeoutEffect(S_POWERCELL, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_FROZEN_EMPIRE_PACK_IDLE_LOOP) : fadeoutEffect(S_FROZEN_EMPIRE_PACK_IDLE_LOOP, 5000);
+      fadeFast ? stopEffect(S_AFTERLIFE_WAND_IDLE_1) : fadeoutEffect(S_AFTERLIFE_WAND_IDLE_1, 5000);
+      fadeFast ? stopEffect(S_AFTERLIFE_WAND_IDLE_2) : fadeoutEffect(S_AFTERLIFE_WAND_IDLE_2, 5000);
+      fadeFast ? stopEffect(S_POWERCELL) : fadeoutEffect(S_POWERCELL, 5000);
       wandExtraSoundsBeepLoopStop(true);
       b_powercell_sound_loop = false;
     break;
@@ -457,13 +665,13 @@ void fadeoutIdleSounds(bool fadeFast = false) {
       // Do nothing.
     break;
     case SLIME:
-      fadeoutEffect(S_PACK_SLIME_TANK_LOOP, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_PACK_SLIME_TANK_LOOP) : fadeoutEffect(S_PACK_SLIME_TANK_LOOP, 5000);
     break;
     case STASIS:
-      fadeoutEffect(S_STASIS_IDLE_LOOP, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_STASIS_IDLE_LOOP) : fadeoutEffect(S_STASIS_IDLE_LOOP, 5000);
     break;
     case MESON:
-      fadeoutEffect(S_MESON_IDLE_LOOP, fadeFast ? 1 : 5000);
+      fadeFast ? stopEffect(S_MESON_IDLE_LOOP) : fadeoutEffect(S_MESON_IDLE_LOOP, 5000);
     break;
   }
 }
@@ -582,10 +790,21 @@ bool usingSlimeCyclotron(STREAM_MODES mode) {
 }
 
 void innerCyclotronCavityUpdate(uint16_t iRampDelay) {
+  auto& cavityMgr = LightingManager::getInstance(DEVICE_INNER_CAVITY);
   // Map the value from the inner cake to the cavity lights to get current position.
   uint8_t i_midpoint = i_ic_cavity_start + (i_inner_cyclotron_cavity_num_leds / 2) - 1;
-  uint8_t i_colour_scheme = C_BLACK; // Colour scheme for lighting, to be set later.
+  ColorID i_colour_scheme = C_BLACK; // Colour scheme for lighting, to be set later.
   uint8_t i_brightness = getBrightness(i_cyclotron_inner_brightness);
+
+  // Sanity check to make sure the midpoint is set to a sane value.
+  if(i_midpoint > (i_ic_cavity_start + INNER_CYCLOTRON_CAVITY_LED_MAX)) {
+    // If i_midpoint is greater than the maximum possible number of LEDs, it must've gone negative.
+    i_midpoint = i_ic_cavity_start; // Set midpoint to i_ic_cavity_start, same as if we had two LEDs.
+  }
+  else if(i_midpoint < i_ic_cavity_start) {
+    // If i_midpoint is less than i_ic_cavity_start, we must also have gone negative.
+    i_midpoint = i_ic_cavity_start; // Set midpoint to i_ic_cavity_start, same as if we had two LEDs.
+  }
 
   // Cannot go lower than the starting point for this segment of LEDs.
   if(i_led_cyclotron_cavity < i_ic_cavity_start) {
@@ -605,32 +824,21 @@ void innerCyclotronCavityUpdate(uint16_t iRampDelay) {
       }
       else {
         // Light spiraling higher than the lower half will have variable colours.
-        i_colour_scheme = getDeviceColour(CYCLOTRON_CAVITY, gpstarPack.getStreamMode(), false);
+        i_colour_scheme = getDeviceColorID(DEVICE_INNER_CAVITY, gpstarPack.getStreamMode(), false);
       }
     }
   }
 
   if((b_clockwise && !b_inner_cavity_inverted) || (!b_clockwise && b_inner_cavity_inverted)) {
     if(iRampDelay < 40 && !b_cyclotron_lid_on) {
-      switch(CAVITY_LED_TYPE) {
-        case RGB_LED:
-        default:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsRGB(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-        case GRB_LED:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsGRB(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-        case GBR_LED:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsGBR(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-      }
+      cavityMgr.setPixelColor(i_led_cyclotron_cavity, i_colour_scheme, i_brightness);
 
       // Set to black, which is universal for any type of LED.
       if(i_led_cyclotron_cavity == i_ic_cavity_start) {
-        cyclotron_leds[i_ic_cavity_end] = getHueAsRGB(CYCLOTRON_CAVITY, C_BLACK);
+        cavityMgr.setPixelColor(i_ic_cavity_end, C_BLACK);
       }
       else {
-        cyclotron_leds[i_led_cyclotron_cavity - 1] = getHueAsRGB(CYCLOTRON_CAVITY, C_BLACK);
+        cavityMgr.setPixelColor(i_led_cyclotron_cavity - 1, C_BLACK);
       }
     }
 
@@ -642,24 +850,13 @@ void innerCyclotronCavityUpdate(uint16_t iRampDelay) {
   }
   else {
     if(iRampDelay < 40 && !b_cyclotron_lid_on) {
-      switch(CAVITY_LED_TYPE) {
-        case RGB_LED:
-        default:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsRGB(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-        case GRB_LED:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsGRB(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-        case GBR_LED:
-          cyclotron_leds[i_led_cyclotron_cavity] = getHueAsGBR(CYCLOTRON_CAVITY, i_colour_scheme, i_brightness);
-        break;
-      }
+      cavityMgr.setPixelColor(i_led_cyclotron_cavity, i_colour_scheme, i_brightness);
 
       if(i_led_cyclotron_cavity + 1 > i_ic_cavity_end) {
-        cyclotron_leds[i_ic_cavity_start] = getHueAsRGB(CYCLOTRON_CAVITY, C_BLACK);
+        cavityMgr.setPixelColor(i_ic_cavity_start, C_BLACK);
       }
       else {
-        cyclotron_leds[i_led_cyclotron_cavity + 1] = getHueAsRGB(CYCLOTRON_CAVITY, C_BLACK);
+        cavityMgr.setPixelColor(i_led_cyclotron_cavity + 1, C_BLACK);
       }
     }
 
@@ -673,6 +870,8 @@ void innerCyclotronCavityUpdate(uint16_t iRampDelay) {
 
 // For NeoPixel rings, ramp up and ramp down the LEDs in the ring and set the speed. (optional)
 void innerCyclotronRingUpdate(uint16_t iRampDelay) {
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
+
   if(ms_cyclotron_ring.justFinished()) {
     if(b_inner_ramp_up) {
       if(r_inner_cyclotron_ramp.isFinished()) {
@@ -731,8 +930,8 @@ void innerCyclotronRingUpdate(uint16_t iRampDelay) {
     }
 
     // Colour control for the Inner Cyclotron LEDs.
+    ColorID i_colour_scheme = getDeviceColorID(DEVICE_INNER_CAKE, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
     uint8_t i_brightness = getBrightness(i_cyclotron_inner_brightness);
-    uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_INNER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
 
     if(isBrassPack() && gpstarPack.inStreamMode(PROTON)) {
       // As a "sparking" effect is predominant in GB:FE during the Proton stream,
@@ -742,20 +941,15 @@ void innerCyclotronRingUpdate(uint16_t iRampDelay) {
       i_colour_scheme = C_ORANGE;
     }
 
-    if(b_clockwise) {
+    if((b_clockwise && !b_inner_cyclotron_inverted) || (!b_clockwise && b_inner_cyclotron_inverted)) {
       if(!b_cyclotron_lid_on) {
-        if(CAKE_LED_TYPE == GRB_LED) {
-          cyclotron_leds[i_led_cyclotron_ring] = getHueAsGRB(CYCLOTRON_INNER, i_colour_scheme, i_brightness);
-        }
-        else {
-          cyclotron_leds[i_led_cyclotron_ring] = getHueAsRGB(CYCLOTRON_INNER, i_colour_scheme, i_brightness);
-        }
+        innerCakeMgr.setPixelColor(i_led_cyclotron_ring, i_colour_scheme, i_brightness);
 
         if(i_led_cyclotron_ring == i_ic_cake_start) {
-          cyclotron_leds[i_ic_cake_end] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+          innerCakeMgr.setPixelColor(i_ic_cake_end, C_BLACK);
         }
         else {
-          cyclotron_leds[i_led_cyclotron_ring - 1] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+          innerCakeMgr.setPixelColor(i_led_cyclotron_ring - 1, C_BLACK);
         }
       }
 
@@ -767,18 +961,13 @@ void innerCyclotronRingUpdate(uint16_t iRampDelay) {
     }
     else {
       if(!b_cyclotron_lid_on) {
-        if(CAKE_LED_TYPE == GRB_LED) {
-          cyclotron_leds[i_led_cyclotron_ring] = getHueAsGRB(CYCLOTRON_INNER, i_colour_scheme, i_brightness);
-        }
-        else {
-          cyclotron_leds[i_led_cyclotron_ring] = getHueAsRGB(CYCLOTRON_INNER, i_colour_scheme, i_brightness);
-        }
+        innerCakeMgr.setPixelColor(i_led_cyclotron_ring, i_colour_scheme, i_brightness);
 
         if(i_led_cyclotron_ring + 1 > i_ic_cake_end) {
-          cyclotron_leds[i_ic_cake_start] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+          innerCakeMgr.setPixelColor(i_ic_cake_start, C_BLACK);
         }
         else {
-          cyclotron_leds[i_led_cyclotron_ring + 1] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+          innerCakeMgr.setPixelColor(i_led_cyclotron_ring + 1, C_BLACK);
         }
       }
 
@@ -852,8 +1041,9 @@ void innerCyclotronRingUpdate(uint16_t iRampDelay) {
 // Turns off the LEDs in the Cyclotron Lid only.
 void cyclotronLidLedsOff() {
   if(!b_fade_out) {
+    auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
     for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-      pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, C_BLACK);
     }
 
     clearCyclotronFades();
@@ -907,7 +1097,7 @@ void vibrationPack(uint8_t i_level) {
       if(b_wand_firing) {
         if(i_level != i_vibration_level_prev) {
           i_vibration_level_prev = i_level;
-          analogWrite(VIBRATION_PIN, i_level);
+          setPackVibrationOutput(i_level);
         }
       }
       else {
@@ -917,7 +1107,7 @@ void vibrationPack(uint8_t i_level) {
     else {
       if(i_level != i_vibration_level_prev) {
         i_vibration_level_prev = i_level;
-        analogWrite(VIBRATION_PIN, i_level);
+        setPackVibrationOutput(i_level);
       }
     }
   }
@@ -931,25 +1121,25 @@ bool fadeOutCyclotron() {
 
   if((gpstarPack.isThemeModern()) && !usingSlimeCyclotron(gpstarPack.getStreamMode())) {
     for(uint8_t i = 0; i < OUTER_CYCLOTRON_LED_MAX; i++) {
+      auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
       uint8_t i_curr_brightness = i_cyclotron_led_value[i] - 10;
+      uint8_t i_tmp_lid_led = cyclotronLookupTable(i) + i_cyclotron_led_start - 1;
 
       if(i_curr_brightness > i_cyclotron_led_value[i]) {
         i_curr_brightness = 0;
       }
-
       i_cyclotron_led_value[i] = i_curr_brightness;
 
       if(i_curr_brightness > 0) {
-
         b_return = true;
 
         if(cyclotronLookupTable(i) > 0) {
-          pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1].maximizeBrightness(i_curr_brightness);
+          cyclotronLidMgr.maximizeBrightness(i_tmp_lid_led, i_curr_brightness);
         }
       }
       else {
         if(cyclotronLookupTable(i) > 0) {
-          pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+          cyclotronLidMgr.setPixelColor(i_tmp_lid_led, C_BLACK);
         }
       }
     }
@@ -986,6 +1176,12 @@ void playVentSounds() {
 }
 
 void packStartup(bool fullStartup) {
+#ifdef ESP32
+  if(PACK_STATE == MODE_OFF && vuMeter->hasDisplayed()) {
+    // Only perform clearing if just turning on from a previously-off state.
+    vuMeter->clear();
+  }
+#endif
   PACK_STATE = MODE_ON;
   PACK_ACTION_STATE = ACTION_IDLE;
 
@@ -1003,7 +1199,7 @@ void packStartup(bool fullStartup) {
 
   if(!fullStartup) {
     // Tell the wand the pack alarm is off.
-    packSerialSend(P_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
+    wandSerialSend(A_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
 
     // Tell any add-on devices that the alarm is off.
     attenuatorSerialSend(A_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
@@ -1011,7 +1207,7 @@ void packStartup(bool fullStartup) {
 
   // Start up the Cyclotron motor, if enabled.
   if(gpstarPack.getVibrationMode() == CYCLOTRON_MOTOR && b_vibration_switch_on) {
-    analogWrite(VIBRATION_PIN, 255);
+    setPackVibrationOutput(255);
   }
 
   stopEffect(S_PACK_RIBBON_ALARM_1);
@@ -1140,7 +1336,7 @@ void packStartup(bool fullStartup) {
   b_fade_out = false;
 
   // Tell the wand the pack is on.
-  packSerialSend(P_ON);
+  wandSerialSend(A_PACK_ON);
   attenuatorSerialSend(A_PACK_ON);
 }
 
@@ -1366,7 +1562,7 @@ void packShutdown() {
 
       case SYSTEM_FROZEN_EMPIRE:
         if(isBrassPack()) {
-          if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+          if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
             playTransitionEffect(S_FROZEN_EMPIRE_BRASS_SHUTDOWN, PROGMEM_READU16(sfx_smoke[random(5)]));
           }
           else {
@@ -1426,7 +1622,7 @@ void packShutdown() {
   ms_fadeout.start(0);
 
   // Tell the wand the pack is off, so shut down the wand if it happens to still be on.
-  packSerialSend(P_OFF, b_pack_shutting_down ? 1 : 0);
+  wandSerialSend(A_PACK_OFF, b_pack_shutting_down ? 1 : 0);
   attenuatorSerialSend(A_PACK_OFF, b_pack_shutting_down ? 1 : 0);
 }
 
@@ -1437,25 +1633,28 @@ void powercellOn() {
 }
 
 void powercellOff() {
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
-    pack_leds[i] = getHueAsRGB(POWERCELL, C_BLACK);
+    powercellMgr.setPixelColor(i, C_BLACK);
   }
 
   i_powercell_led = 0;
 }
 
 void innerCyclotronLEDPanelOff() {
+  auto& panelMgr = LightingManager::getInstance(DEVICE_INNER_PANEL);
+
   if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
     if(b_cyclotron_lid_on) {
       // All lights turn off while the cyclotron lid is on.
       for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end; i++) {
-        cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+        panelMgr.setPixelColor(i, C_BLACK);
       }
     }
     else {
       // Otherwise the 2 switch panel lights remain on when lid is removed.
       for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-        cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+        panelMgr.setPixelColor(i, C_BLACK);
       }
     }
   }
@@ -1531,7 +1730,7 @@ void packOffReset() {
 
   if(b_pack_shutting_down) {
     b_pack_shutting_down = false;
-    packSerialSend(P_OFF, b_pack_shutting_down ? 1 : 0);
+    wandSerialSend(A_PACK_OFF, b_pack_shutting_down ? 1 : 0);
     attenuatorSerialSend(A_PACK_OFF, b_pack_shutting_down ? 1 : 0);
     clearCyclotronFades();
   }
@@ -1540,7 +1739,7 @@ void packOffReset() {
   if(b_pack_alarm) {
     b_pack_alarm = false;
     // Tell the wand that the alarm is off.
-    packSerialSend(P_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
+    wandSerialSend(A_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
 
     // Tell any add-on devices that the alarm is off.
     attenuatorSerialSend(A_ALARM_OFF, ribbonCableAttached() ? 1 : 0);
@@ -1558,7 +1757,7 @@ void setYearModeByToggle() {
         SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
 
         // Tell the wand/attenuator to switch to 1989 mode.
-        packSerialSend(P_YEAR_1989);
+        wandSerialSend(A_YEAR_1989);
         attenuatorSerialSend(A_YEAR_1989);
 
         // Play audio cue confirming the change. Only play the audio queue when the user physically flicks the switch.
@@ -1571,7 +1770,7 @@ void setYearModeByToggle() {
         SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
 
         // Tell the wand/attenuator to switch to 1984 mode.
-        packSerialSend(P_YEAR_1984);
+        wandSerialSend(A_YEAR_1984);
         attenuatorSerialSend(A_YEAR_1984);
 
         // Play audio cue confirming the change. Only play the audio queue when the user physically flicks the switch.
@@ -1589,7 +1788,7 @@ void setYearModeByToggle() {
         SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
 
         // Tell the wand/attenuator to switch to Afterlife mode.
-        packSerialSend(P_YEAR_AFTERLIFE);
+        wandSerialSend(A_YEAR_AFTERLIFE);
         attenuatorSerialSend(A_YEAR_AFTERLIFE);
 
         // Play audio cue confirming the change. Only play the audio queue when the user physically flicks the switch.
@@ -1602,7 +1801,7 @@ void setYearModeByToggle() {
         SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
 
         // Tell the wand/attenuator to switch to Afterlife mode.
-        packSerialSend(P_YEAR_FROZEN_EMPIRE);
+        wandSerialSend(A_YEAR_FROZEN_EMPIRE);
         attenuatorSerialSend(A_YEAR_FROZEN_EMPIRE);
 
         // Play audio cue confirming the change. Only play the audio queue when the user physically flicks the switch.
@@ -1620,6 +1819,7 @@ void setYearModeByToggle() {
 
 // LEDs for the 1984/2021 and vibration switches.
 void cyclotronSwitchPlateLEDs() {
+  auto& panelMgr = LightingManager::getInstance(DEVICE_INNER_PANEL);
   bool b_brass_pack_effect_active = b_brass_pack_sound_loop || (isBrassPack() && (b_ramp_down || b_pack_alarm || b_wand_mash_lockout));
 
   if(!b_cyclotron_lid_on && !b_brass_pack_effect_active) {
@@ -1634,16 +1834,16 @@ void cyclotronSwitchPlateLEDs() {
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
           if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC) {
             // Static LED will always light green.
-            cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+            panelMgr.setPixelColor(i_ic_panel_end - 1, C_GREEN, i_brightness);
           }
           else {
             if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
               // If in 1984, LED will light red.
-              cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
+              panelMgr.setPixelColor(i_ic_panel_end - 1, C_RED, i_brightness);
             }
             else {
               // If in 1989, LED will light pink.
-              cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_PINK, i_brightness);
+              panelMgr.setPixelColor(i_ic_panel_end - 1, C_PINK, i_brightness);
             }
           }
         }
@@ -1653,7 +1853,7 @@ void cyclotronSwitchPlateLEDs() {
         digitalWriteFast(YEAR_TOGGLE_LED_PIN, LOW);
 #endif
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-          cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+          panelMgr.setPixelColor(i_ic_panel_end - 1, C_BLACK);
         }
       }
     }
@@ -1664,11 +1864,11 @@ void cyclotronSwitchPlateLEDs() {
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
         if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getSystemTheme() == SYSTEM_AFTERLIFE) {
           // If using static LEDs or in Afterlife, LED will light green.
-          cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+          panelMgr.setPixelColor(i_ic_panel_end - 1, C_GREEN, i_brightness);
         }
         else {
           // Frozen Empire will light the LED ice blue.
-          cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_LIGHT_BLUE, i_brightness);
+          panelMgr.setPixelColor(i_ic_panel_end - 1, C_LIGHT_BLUE, i_brightness);
         }
       }
     }
@@ -1680,7 +1880,7 @@ void cyclotronSwitchPlateLEDs() {
         digitalWriteFast(VIBRATION_TOGGLE_LED_PIN, HIGH);
 #endif
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-          cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
+          panelMgr.setPixelColor(i_ic_panel_end, C_YELLOW, i_brightness);
         }
       }
       else {
@@ -1688,7 +1888,7 @@ void cyclotronSwitchPlateLEDs() {
         digitalWriteFast(VIBRATION_TOGGLE_LED_PIN, LOW);
 #endif
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-          cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+          panelMgr.setPixelColor(i_ic_panel_end, C_BLACK);
         }
       }
     }
@@ -1697,7 +1897,7 @@ void cyclotronSwitchPlateLEDs() {
       digitalWriteFast(VIBRATION_TOGGLE_LED_PIN, HIGH);
 #endif
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-        cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
+        panelMgr.setPixelColor(i_ic_panel_end, C_YELLOW, i_brightness);
       }
     }
   }
@@ -1708,8 +1908,8 @@ void cyclotronSwitchPlateLEDs() {
     digitalWriteFast(VIBRATION_TOGGLE_LED_PIN, LOW);
 #endif
     if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-      cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-      cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+      panelMgr.setPixelColor(i_ic_panel_end - 1, C_BLACK);
+      panelMgr.setPixelColor(i_ic_panel_end, C_BLACK);
     }
   }
 
@@ -1721,36 +1921,29 @@ void cyclotronSwitchPlateLEDs() {
 void spectralLightsOff() {
   b_spectral_lights_on = false;
 
-  for(uint8_t i = 0; i < i_max_pack_leds; i++) {
-    pack_leds[i] = getHueAsRGB(POWERCELL, C_BLACK);
-  }
-
-  for(uint8_t i = i_ic_cake_start; i <= i_ic_cake_end; i++) {
-    cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
-  }
+  LightingManager::getInstance(DEVICE_POWERCELL).lightsOff();
+  LightingManager::getInstance(DEVICE_INNER_CAKE).lightsOff();
 }
 
 void spectralLightsOn() {
   b_spectral_lights_on = true;
 
-  uint8_t i_colour_scheme = getDeviceColour(POWERCELL, SPECTRAL_CUSTOM, true);
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_POWERCELL, SPECTRAL_CUSTOM, true);
   for(uint8_t i = 0; i < i_powercell_num_leds; i++) {
-    pack_leds[i] = getHueAsRGB(POWERCELL, i_colour_scheme);
+    powercellMgr.setPixelColor(i, i_colour_scheme);
   }
 
-  i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, SPECTRAL_CUSTOM, true);
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, SPECTRAL_CUSTOM, true);
   for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-    pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme);
+    cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, i_colour_scheme);
   }
 
-  i_colour_scheme = getDeviceColour(CYCLOTRON_INNER, SPECTRAL_CUSTOM, true);
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
+  i_colour_scheme = getDeviceColorID(DEVICE_INNER_CAKE, SPECTRAL_CUSTOM, true);
   for(uint8_t i = i_ic_cake_start; i <= i_ic_cake_end; i++) {
-    if(CAKE_LED_TYPE == GRB_LED) {
-      cyclotron_leds[i] = getHueAsGRB(CYCLOTRON_INNER, i_colour_scheme);
-    }
-    else {
-      cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_INNER, i_colour_scheme);
-    }
+    innerCakeMgr.setPixelColor(i, i_colour_scheme);
   }
 
   attenuatorSerialSend(A_SPECTRAL_COLOUR_DATA);
@@ -1777,7 +1970,7 @@ void checkSwitches() {
       b_cyclotron_lid_on = true;
 
       // Tell the connected devices.
-      packSerialSend(P_CYCLOTRON_LID_ON);
+      wandSerialSend(A_CYCLOTRON_LID_ON);
       attenuatorSerialSend(A_CYCLOTRON_LID_ON);
 
       // Turn off Inner Cyclotron LEDs.
@@ -1842,7 +2035,7 @@ void checkSwitches() {
         b_cyclotron_lid_on = true;
 
         // Tell the connected devices.
-        packSerialSend(P_CYCLOTRON_LID_ON);
+        wandSerialSend(A_CYCLOTRON_LID_ON);
         attenuatorSerialSend(A_CYCLOTRON_LID_ON);
 
         // Turn off Inner Cyclotron LEDs.
@@ -1859,7 +2052,7 @@ void checkSwitches() {
         cyclotronLidLedsOff();
 
         // Tell the connected devices.
-        packSerialSend(P_CYCLOTRON_LID_OFF);
+        wandSerialSend(A_CYCLOTRON_LID_OFF);
         attenuatorSerialSend(A_CYCLOTRON_LID_OFF);
 
         // Make sure the Inner Cyclotron turns on if we are in the EEPROM LED menu.
@@ -1886,7 +2079,7 @@ void checkSwitches() {
         playEffect(S_VOICE_CYCLOTRON_COUNTER_CLOCKWISE);
 
         // Tell wand to play Cyclotron counter clockwise voice.
-        packSerialSend(P_CYCLOTRON_COUNTER_CLOCKWISE);
+        wandSerialSend(A_CYCLOTRON_COUNTER_CLOCKWISE);
       }
     }
     else {
@@ -1897,7 +2090,7 @@ void checkSwitches() {
         playEffect(S_VOICE_CYCLOTRON_CLOCKWISE);
 
         // Tell wand to play Cyclotron clockwise voice.
-        packSerialSend(P_CYCLOTRON_CLOCKWISE);
+        wandSerialSend(A_CYCLOTRON_CLOCKWISE);
       }
     }
   }
@@ -1918,7 +2111,7 @@ void checkSwitches() {
         playEffect(S_VOICE_SMOKE_DISABLED);
 
         // Tell wand to play smoke disabled voice.
-        packSerialSend(P_SMOKE_DISABLED);
+        wandSerialSend(A_SET_SMOKE, 0);
       }
     }
     else {
@@ -1931,7 +2124,7 @@ void checkSwitches() {
         playEffect(S_VOICE_SMOKE_ENABLED);
 
         // Tell wand to play smoke enabled voice.
-        packSerialSend(P_SMOKE_ENABLED);
+        wandSerialSend(A_SET_SMOKE, 1);
       }
     }
   }
@@ -1949,7 +2142,7 @@ void checkSwitches() {
 
       if(!b_vibration_switch_on) {
         // Tell the wand to enable vibration.
-        packSerialSend(P_VIBRATION_ENABLED);
+        wandSerialSend(A_SET_WAND_VIBRATION_MODE, 1); // 1 = ALWAYS
 
         b_vibration_switch_on = true;
 
@@ -1959,7 +2152,7 @@ void checkSwitches() {
     else {
       if(b_vibration_switch_on) {
         // Tell the wand to disable vibration.
-        packSerialSend(P_VIBRATION_DISABLED);
+        wandSerialSend(A_SET_WAND_VIBRATION_MODE, 3); // 3 = NEVER
 
         b_vibration_switch_on = false;
 
@@ -2028,7 +2221,7 @@ void checkSwitches() {
       }
 
       // Tell the Neutrona Wand that power to the Proton Pack is on.
-      packSerialSend(P_ION_ARM_SWITCH_ON);
+      wandSerialSend(A_ION_ARM_SWITCH_ON);
 
       // Tell the Attenuator or any other device that the power to the Proton Pack is on.
       attenuatorSerialSend(A_ION_ARM_SWITCH_ON);
@@ -2041,7 +2234,7 @@ void checkSwitches() {
       }
 
       // Tell the Neutrona Wand that power to the Proton Pack is off.
-      packSerialSend(P_ION_ARM_SWITCH_OFF);
+      wandSerialSend(A_ION_ARM_SWITCH_OFF);
 
       // Tell the Attenuator or any other device that the power to the Proton Pack is off.
       attenuatorSerialSend(A_ION_ARM_SWITCH_OFF);
@@ -2063,7 +2256,7 @@ void checkSwitches() {
               // Tell the wand to switch to 1984 mode.
               gpstarPack.setSystemTheme(SYSTEM_1984);
 
-              packSerialSend(P_YEAR_1984);
+              wandSerialSend(A_YEAR_1984);
 
               attenuatorSerialSend(A_YEAR_1984);
             break;
@@ -2072,7 +2265,7 @@ void checkSwitches() {
               // Tell the wand to switch to 1989 mode.
               gpstarPack.setSystemTheme(SYSTEM_1989);
 
-              packSerialSend(P_YEAR_1989);
+              wandSerialSend(A_YEAR_1989);
 
               attenuatorSerialSend(A_YEAR_1989);
             break;
@@ -2081,7 +2274,7 @@ void checkSwitches() {
               // Tell the wand to switch to Frozen Empire mode.
               gpstarPack.setSystemTheme(SYSTEM_FROZEN_EMPIRE);
 
-              packSerialSend(P_YEAR_FROZEN_EMPIRE);
+              wandSerialSend(A_YEAR_FROZEN_EMPIRE);
 
               attenuatorSerialSend(A_YEAR_FROZEN_EMPIRE);
             break;
@@ -2092,7 +2285,7 @@ void checkSwitches() {
               gpstarPack.setSystemTheme(SYSTEM_AFTERLIFE);
               SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
 
-              packSerialSend(P_YEAR_AFTERLIFE);
+              wandSerialSend(A_YEAR_AFTERLIFE);
 
               attenuatorSerialSend(A_YEAR_AFTERLIFE);
             break;
@@ -2107,10 +2300,12 @@ void checkSwitches() {
 }
 
 void cyclotronSwitchLEDUpdate() {
+  auto& panelMgr = LightingManager::getInstance(DEVICE_INNER_PANEL);
+
   // When lid is off, updates the switch panel lights using either the stock connectors for individual LEDs,
   // or via the addressable LEDs if the user has installed the custom PCB between the Pack Controller and Cake.
   if(!b_cyclotron_lid_on) {
-    uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_PANEL, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
+    ColorID i_colour_scheme = getDeviceColorID(DEVICE_INNER_PANEL, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
     uint8_t i_brightness = getBrightness(i_cyclotron_panel_brightness);
 
     if(b_pack_alarm) {
@@ -2125,17 +2320,17 @@ void cyclotronSwitchLEDUpdate() {
 #endif
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
           if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC) {
-            cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-            cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-            cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-            cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-            cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
-            cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+            panelMgr.setPixelColor(0, C_RED, i_brightness);
+            panelMgr.setPixelColor(1, C_RED, i_brightness);
+            panelMgr.setPixelColor(2, C_YELLOW, i_brightness);
+            panelMgr.setPixelColor(3, C_YELLOW, i_brightness);
+            panelMgr.setPixelColor(4, C_GREEN, i_brightness);
+            panelMgr.setPixelColor(5, C_GREEN, i_brightness);
           }
           else {
             // Uses all red for the alarm sequence.
             for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-              cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
+              panelMgr.setPixelColor(i, C_RED, i_brightness);
             }
           }
         }
@@ -2151,7 +2346,7 @@ void cyclotronSwitchLEDUpdate() {
 #endif
         if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
           for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-            cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+            panelMgr.setPixelColor(i, C_BLACK);
           }
         }
       }
@@ -2170,7 +2365,7 @@ void cyclotronSwitchLEDUpdate() {
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
             // All but the switch LEDs are turned off
             for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-              cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(i, C_BLACK);
             }
           }
         break;
@@ -2185,18 +2380,18 @@ void cyclotronSwitchLEDUpdate() {
           digitalWriteFast(CYCLOTRON_SWITCH_LED_G2_PIN, HIGH);
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-            cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-            cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-            cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-            cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+            panelMgr.setPixelColor(0, C_BLACK);
+            panelMgr.setPixelColor(1, C_BLACK);
+            panelMgr.setPixelColor(2, C_BLACK);
+            panelMgr.setPixelColor(3, C_BLACK);
 
             if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getStreamMode() == PROTON) {
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(4, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(5, C_GREEN, i_brightness);
             }
             else {
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(4, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(5, i_colour_scheme, i_brightness);
             }
           }
         break;
@@ -2211,20 +2406,20 @@ void cyclotronSwitchLEDUpdate() {
           digitalWriteFast(CYCLOTRON_SWITCH_LED_G2_PIN, HIGH);
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-            cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-            cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+            panelMgr.setPixelColor(0, C_BLACK);
+            panelMgr.setPixelColor(1, C_BLACK);
 
             if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getStreamMode() == PROTON) {
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(2, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(3, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(4, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(5, C_GREEN, i_brightness);
             }
             else {
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(2, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(3, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(4, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(5, i_colour_scheme, i_brightness);
             }
           }
         break;
@@ -2241,16 +2436,16 @@ void cyclotronSwitchLEDUpdate() {
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
             if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getStreamMode() == PROTON) {
-              cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(0, C_RED, i_brightness);
+              panelMgr.setPixelColor(1, C_RED, i_brightness);
+              panelMgr.setPixelColor(2, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(3, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(4, C_GREEN, i_brightness);
+              panelMgr.setPixelColor(5, C_GREEN, i_brightness);
             }
             else {
               for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-                cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
+                panelMgr.setPixelColor(i, i_colour_scheme, i_brightness);
               }
             }
           }
@@ -2267,20 +2462,20 @@ void cyclotronSwitchLEDUpdate() {
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
             if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getStreamMode() == PROTON) {
-              cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_brightness);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(0, C_RED, i_brightness);
+              panelMgr.setPixelColor(1, C_RED, i_brightness);
+              panelMgr.setPixelColor(2, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(3, C_YELLOW, i_brightness);
+              panelMgr.setPixelColor(4, C_BLACK);
+              panelMgr.setPixelColor(5, C_BLACK);
             }
             else {
-              cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(0, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(1, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(2, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(3, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(4, C_BLACK);
+              panelMgr.setPixelColor(5, C_BLACK);
             }
           }
         break;
@@ -2296,20 +2491,20 @@ void cyclotronSwitchLEDUpdate() {
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
             if(INNER_CYC_PANEL_MODE == PANEL_RGB_STATIC || gpstarPack.getStreamMode() == PROTON) {
-              cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_brightness);
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(0, C_RED, i_brightness);
+              panelMgr.setPixelColor(1, C_RED, i_brightness);
+              panelMgr.setPixelColor(2, C_BLACK);
+              panelMgr.setPixelColor(3, C_BLACK);
+              panelMgr.setPixelColor(4, C_BLACK);
+              panelMgr.setPixelColor(5, C_BLACK);
             }
             else {
-              cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, i_colour_scheme, i_brightness);
-              cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-              cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(0, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(1, i_colour_scheme, i_brightness);
+              panelMgr.setPixelColor(2, C_BLACK);
+              panelMgr.setPixelColor(3, C_BLACK);
+              panelMgr.setPixelColor(4, C_BLACK);
+              panelMgr.setPixelColor(5, C_BLACK);
             }
           }
         break;
@@ -2325,7 +2520,7 @@ void cyclotronSwitchLEDUpdate() {
 #endif
           if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
             for(uint8_t i = i_ic_panel_start; i <= i_ic_panel_end - 2; i++) {
-              cyclotron_leds[i] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+              panelMgr.setPixelColor(i, C_BLACK);
             }
           }
         break;
@@ -2411,7 +2606,7 @@ void cyclotronSwitchLEDLoop() {
         stopEffect(S_FROZEN_EMPIRE_BOOT_EFFECT_LOOP);
         b_brass_pack_sound_loop = false;
         updateEffectsVolume();
-        packSerialSend(P_REQUEST_BEEP_SYNC);
+        wandSerialSend(A_REQUEST_BEEP_SYNC);
       }
     }
 
@@ -2465,6 +2660,7 @@ void powercellRampDown() {
       // Do Nothing.
     }
     else {
+      auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
       uint8_t i_tmp_powercell_led = 0;
 
       if(b_powercell_invert) {
@@ -2484,7 +2680,7 @@ void powercellRampDown() {
         }
       }
 
-      pack_leds[i_tmp_powercell_led] = getHueAsRGB(POWERCELL, C_BLACK);
+      powercellMgr.setPixelColor(i_tmp_powercell_led, C_BLACK);
 
       i_powercell_led--;
     }
@@ -2690,8 +2886,9 @@ void powercellLoop() {
 }
 
 void powercellDraw(uint8_t i_start) {
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_POWERCELL, gpstarPack.getStreamMode(), b_powercell_colour_toggle);
   uint8_t i_brightness = getBrightness(i_powercell_brightness); // Calculate desired brightness.
-  uint8_t i_colour_scheme = getDeviceColour(POWERCELL, gpstarPack.getStreamMode(), b_powercell_colour_toggle);
 
   // Sets the colour for each Power Cell LED, subject to colour toggle setting.
   for(uint8_t i = i_start; i <= i_powercell_led; i++) {
@@ -2716,7 +2913,7 @@ void powercellDraw(uint8_t i_start) {
       }
 
       // Note: Always assumed to be RGB for built-in.
-      pack_leds[i_tmp_powercell_led] = getHueAsRGB(POWERCELL, i_colour_scheme, i_brightness);
+      powercellMgr.setPixelColor(i_tmp_powercell_led, i_colour_scheme, i_brightness);
     }
   }
 }
@@ -2780,12 +2977,13 @@ uint8_t cyclotron84LookupTable(uint8_t index) {
 
 // Reset the Cyclotron LED colours.
 void cyclotronColourReset() {
-  uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
 
   // We override the colour changes when using stock HasLab Cyclotron LEDs, returning full white.
   // Changing the colour space with a CHSV Object affects the brightness slightly for non RGB pixels.
   if(i_cyclotron_num_leds == HASLAB_CYCLOTRON_LED_COUNT && !b_cyclotron_haslab_chsv_colour_change) {
-    i_colour_scheme = C_HASLAB;
+    i_colour_scheme = C_WHITE;
   }
 
   switch(gpstarPack.getSystemTheme()) {
@@ -2794,39 +2992,53 @@ void cyclotronColourReset() {
     default:
       for(uint8_t i = 0; i < OUTER_CYCLOTRON_LED_MAX; i++) {
         if(cyclotronLookupTable(i) > 0) {
-          pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_cyclotron_led_value[i]);
+          cyclotronLidMgr.setPixelColor(cyclotronLookupTable(i) + i_cyclotron_led_start - 1, i_colour_scheme, i_cyclotron_led_value[i]);
         }
       }
     break;
 
     case SYSTEM_1984:
     case SYSTEM_1989:
+      // Clear all physical LEDs to remove stale illumination from previous stream animations
       for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-        pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_cyclotron_led_value[i]);
+        cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, C_BLACK);
       }
+
+      // Clear animation state to reset fade objects and brightness tracking
+      clearCyclotronFades();
     break;
   }
 }
 
 // Controls the slime cyclotron fadeout effect.
 void slimeCyclotronFadeout() {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
   bool b_leds_fading = false;
 
   if(b_cyclotron_lid_on) {
     for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-      pack_leds[i + i_cyclotron_led_start].fadeToBlackBy(1);
+      uint16_t i_led_index = i + i_cyclotron_led_start;
+      LED_RGB current_color = cyclotronLidMgr.getPixelColor(i_led_index);
 
-      if(!b_leds_fading && pack_leds[i + i_cyclotron_led_start]) {
+      // Check if LED is not black (any RGB component > 0)
+      if(current_color.r > 0 || current_color.g > 0 || current_color.b > 0) {
         b_leds_fading = true;
+        // Fade by scaling down RGB components while preserving color ratio
+        cyclotronLidMgr.scalePixelBrightness(i_led_index, 1);
       }
     }
   }
   else {
     for(uint8_t i = 0; i < i_inner_cyclotron_cake_num_leds; i++) {
-      cyclotron_leds[i + i_ic_cake_start].fadeToBlackBy(1);
+      uint16_t i_led_index = i + i_ic_cake_start;
+      LED_RGB current_color = innerCakeMgr.getPixelColor(i_led_index);
 
-      if(!b_leds_fading && cyclotron_leds[i + i_ic_cake_start]) {
+      // Check if LED is not black (any RGB component > 0)
+      if(current_color.r > 0 || current_color.g > 0 || current_color.b > 0) {
         b_leds_fading = true;
+        // Fade by scaling down RGB components while preserving color ratio
+        innerCakeMgr.scalePixelBrightness(i_led_index, 1);
       }
     }
   }
@@ -2844,6 +3056,9 @@ void slimeCyclotronFadeout() {
 
 // Controls the slime cyclotron effect.
 void slimeCyclotronEffect() {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
+
   if(ms_cyclotron_slime_effect.justFinished()) {
     if(PACK_STATE == MODE_OFF && b_ramp_down) {
       slimeCyclotronFadeout();
@@ -2886,19 +3101,14 @@ void slimeCyclotronEffect() {
 
     if(b_cyclotron_lid_on) {
       for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-        uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
-        pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, random(i_random_lower, i_random_upper));
+        ColorID i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
+        cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, i_colour_scheme, random(i_random_lower, i_random_upper));
       }
     }
     else {
       for(uint8_t i = 0; i < i_inner_cyclotron_cake_num_leds; i++) {
-        uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_INNER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
-        if(CAKE_LED_TYPE == GRB_LED) {
-          cyclotron_leds[i + i_ic_cake_start] = getHueAsGRB(CYCLOTRON_INNER, i_colour_scheme, random(i_random_lower, i_random_upper));
-        }
-        else {
-          cyclotron_leds[i + i_ic_cake_start] = getHueAsRGB(CYCLOTRON_INNER, i_colour_scheme, random(i_random_lower, i_random_upper));
-        }
+        ColorID i_colour_scheme = getDeviceColorID(DEVICE_INNER_CAKE, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
+        innerCakeMgr.setPixelColor(i + i_ic_cake_start, i_colour_scheme, random(i_random_lower, i_random_upper));
       }
     }
 
@@ -2938,6 +3148,8 @@ void slimeCyclotronEffect() {
 }
 
 void cyclotronIceAnimation() {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
   // The slime overheat animation, but blue for ice.
   if(ms_cyclotron_slime_effect.justFinished()) {
     uint8_t i_random_lower = 5;
@@ -2945,18 +3157,13 @@ void cyclotronIceAnimation() {
 
     if(b_cyclotron_lid_on) {
       for(uint8_t i = 0; i < i_cyclotron_num_leds; i++) {
-        pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, C_LIGHT_BLUE, random(i_random_lower, i_random_upper));
+        cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, C_LIGHT_BLUE, random(i_random_lower, i_random_upper));
       }
     }
     else {
       for(uint8_t i = 0; i < i_inner_cyclotron_cake_num_leds; i++) {
         if((i + i_ic_cake_start) != i_led_cyclotron_ring - 1 || (!b_fading_out_frozen && !b_inner_ramp_down)) {
-          if(CAKE_LED_TYPE == GRB_LED) {
-            cyclotron_leds[i + i_ic_cake_start] = getHueAsGRB(CYCLOTRON_INNER, C_LIGHT_BLUE, random(i_random_lower, i_random_upper));
-          }
-          else {
-            cyclotron_leds[i + i_ic_cake_start] = getHueAsRGB(CYCLOTRON_INNER, C_LIGHT_BLUE, random(i_random_lower, i_random_upper));
-          }
+          innerCakeMgr.setPixelColor(i + i_ic_cake_start, C_LIGHT_BLUE, random(i_random_lower, i_random_upper));
         }
       }
     }
@@ -2965,13 +3172,39 @@ void cyclotronIceAnimation() {
   }
 }
 
+/**
+ * cyclotronFade - Manages LED fade animations for cyclotron lid positions (4 w/ variable LED counts).
+ *
+ * PURPOSE:
+ * Updates brightness ramps for LED fade-in and fade-out animations based on theme.
+ * Called every animation frame to progress the fade states.
+ *
+ * SYSTEM_AFTERLIFE / SYSTEM_FROZEN_EMPIRE:
+ *   - Simulated Ring Effect: Rotates a glowing ring around the entire cyclotron
+ *   - Loops through 40 LED positions (OUTER_CYCLOTRON_LED_MAX)
+ *   - Each position manages fade-in (LED brightens as puck approaches) and
+ *     fade-out (LED darkens as puck leaves)
+ *   - Creates continuous rotating light illusion
+ *   - Multiple LEDs illuminated simultaneously at different brightness levels
+ *   - Ring rotation masks animation timing issues (smooth continuous effect
+ *     even if dynamic color frame counter increments heavily)
+ *
+ * SYSTEM_1984 / SYSTEM_1989:
+ *   - Discrete Center LED Effect: Only 1-3 center LEDs light up at a time
+ *   - Puck jumps discretely to next position (doesn't smoothly rotate)
+ *   - Still loops through 13-15 LED positions tracking fade state, but
+ *     only 1 position is actively lit (center) at any moment
+ *   - When puck moves: old position fades out while new position fades in
+ *   - Color can be static (e.g., C_WHITE) or dynamic (e.g., C_RAINBOW)
+ */
 void cyclotronFade() {
-  uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
 
   // We override the colour changes when using stock HasLab Cyclotron LEDs.
   // Changing the colour space with a CHSV Object affects the brightness slightly for non RGB pixels.
   if(i_cyclotron_num_leds == HASLAB_CYCLOTRON_LED_COUNT && !b_cyclotron_haslab_chsv_colour_change) {
-    i_colour_scheme = C_HASLAB;
+    i_colour_scheme = C_WHITE;
   }
 
   switch(gpstarPack.getSystemTheme()) {
@@ -2986,7 +3219,7 @@ void cyclotronFade() {
           i_cyclotron_led_value[i] = i_curr_brightness;
 
           if(cyclotronLookupTable(i) > 0) {
-            pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_curr_brightness);
+            cyclotronLidMgr.setPixelColor(cyclotronLookupTable(i) + i_cyclotron_led_start - 1, i_colour_scheme, i_curr_brightness);
           }
         }
 
@@ -2996,23 +3229,23 @@ void cyclotronFade() {
           i_cyclotron_led_value[i] = i_new_brightness;
           b_cyclotron_led_fading_in[i] = false;
 
-          r_cyclotron_led_fade_out[i].go(i_new_brightness);
+          r_cyclotron_led_fade_out[i].init(i_new_brightness);
 
           switch(i_cyclotron_num_leds) {
             case OUTER_CYCLOTRON_LED_MAX:
             case FRUTTO_CYCLOTRON_LED_COUNT:
             case MAX_CYCLOTRON_LED_COUNT:
             default:
-              r_cyclotron_led_fade_out[i].go(0, i_outer_current_ramp_speed * 3, CIRCULAR_OUT);
+              r_cyclotron_led_fade_out[i].update(0, i_outer_current_ramp_speed * 3, CIRCULAR_OUT);
             break;
 
             case HASLAB_CYCLOTRON_LED_COUNT:
-              r_cyclotron_led_fade_out[i].go(0, i_outer_current_ramp_speed * 2, CIRCULAR_OUT);
+              r_cyclotron_led_fade_out[i].update(0, i_outer_current_ramp_speed * 2, CIRCULAR_OUT);
             break;
           }
 
           if(cyclotronLookupTable(i) > 0) {
-            pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_new_brightness);
+            cyclotronLidMgr.setPixelColor(cyclotronLookupTable(i) + i_cyclotron_led_start - 1, i_colour_scheme, i_new_brightness);
           }
         }
 
@@ -3021,7 +3254,7 @@ void cyclotronFade() {
           i_cyclotron_led_value[i] = i_curr_brightness;
 
           if(cyclotronLookupTable(i) > 0) {
-            pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_curr_brightness);
+            cyclotronLidMgr.setPixelColor(cyclotronLookupTable(i) + i_cyclotron_led_start - 1, i_colour_scheme, i_curr_brightness);
           }
         }
 
@@ -3030,7 +3263,7 @@ void cyclotronFade() {
           b_cyclotron_led_fading_in[i] = true;
 
           if(cyclotronLookupTable(i) > 0) {
-            pack_leds[cyclotronLookupTable(i) + i_cyclotron_led_start - 1] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+            cyclotronLidMgr.setPixelColor(cyclotronLookupTable(i) + i_cyclotron_led_start - 1, C_BLACK);
           }
         }
       }
@@ -3051,25 +3284,31 @@ void cyclotronFade() {
             b_cyclotron_led_fading_in[i] = true;
             uint8_t i_curr_brightness = r_cyclotron_led_fade_in[i].update();
 
-            pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_curr_brightness, false, !b_overheating);
+            // Fetch fresh color when animation state begins to allow dynamic colors to advance
+            LED_RGB i_puck_color_rgb = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_curr_brightness);
+            cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, i_puck_color_rgb);
             i_cyclotron_led_value[i] = i_curr_brightness;
           }
 
           if(r_cyclotron_led_fade_in[i].isFinished() && i_cyclotron_led_value[i] == (i_new_brightness - 1) && b_cyclotron_led_fading_in[i]) {
-            pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_new_brightness, false, !b_overheating);
+            // Fetch fresh color when transitioning to full brightness
+            LED_RGB i_puck_color_rgb = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_new_brightness);
+            cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, i_puck_color_rgb);
             i_cyclotron_led_value[i] = i_new_brightness;
           }
 
           if(r_cyclotron_led_fade_out[i].isRunning()) {
             uint8_t i_curr_brightness = r_cyclotron_led_fade_out[i].update();
 
-            pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_curr_brightness, false, !b_overheating);
+            // Fetch fresh color when fade-out begins to allow dynamic colors to advance
+            LED_RGB i_puck_color_rgb = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_curr_brightness);
+            cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, i_puck_color_rgb);
             i_cyclotron_led_value[i] = i_curr_brightness;
             b_cyclotron_led_fading_in[i] = false;
           }
 
           if(r_cyclotron_led_fade_out[i].isFinished() && !b_cyclotron_led_fading_in[i]) {
-            pack_leds[i + i_cyclotron_led_start] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+            cyclotronLidMgr.setPixelColor(i + i_cyclotron_led_start, C_BLACK);
             i_cyclotron_led_value[i] = 0;
             b_cyclotron_led_fading_in[i] = true;
           }
@@ -3079,9 +3318,10 @@ void cyclotronFade() {
   }
 }
 
-void cyclotron84LightOn(uint8_t cLed) {
+void cyclotron84LightOn(uint8_t i_led) {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
   uint8_t i_brightness = getBrightness(i_cyclotron_brightness);
-  uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
   uint8_t i_led_array_width = 1; // Variable to store the number of LEDs to either side of the center LED.
 
   /*
@@ -3096,35 +3336,36 @@ void cyclotron84LightOn(uint8_t cLed) {
   // We override the colour changes when using stock HasLab Cyclotron LEDs, returning full white.
   // Changing the colour space with a CHSV Object affects the brightness slightly for non RGB pixels.
   if(i_cyclotron_num_leds == HASLAB_CYCLOTRON_LED_COUNT && !b_cyclotron_haslab_chsv_colour_change) {
-    i_colour_scheme = C_HASLAB;
+    i_colour_scheme = C_WHITE;
   }
 
-  CRGB i_puck_color = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_brightness);
-  pack_leds[cLed] = i_puck_color;
-  i_cyclotron_led_value[cLed - i_cyclotron_led_start] = i_brightness;
+  LED_RGB i_puck_color = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_brightness);
+  cyclotronLidMgr.setPixelColor(i_led, i_puck_color);
+  i_cyclotron_led_value[i_led - i_cyclotron_led_start] = i_brightness;
 
   // Turn on the other 2 LEDs if we are allowing 3 to light up.
   if(!b_cyclotron_single_led) {
     for(uint8_t i = 1; i <= i_led_array_width; i++) {
-      pack_leds[cLed + i] = i_puck_color;
-      i_cyclotron_led_value[cLed + i - i_cyclotron_led_start] = i_brightness;
+      cyclotronLidMgr.setPixelColor(i_led + 1, i_puck_color);
+      i_cyclotron_led_value[i_led + i - i_cyclotron_led_start] = i_brightness;
 
-      uint8_t cLedTemp = cLed; // Create new temporary variable for the negative side.
+      uint8_t i_led_temp = i_led; // Create new temporary variable for the negative side.
 
-      if(cLed - i < i_cyclotron_led_start) {
-        cLedTemp = i_pack_num_leds - i_nfilter_jewel_leds - i;
+      if(i_led - i < i_cyclotron_led_start) {
+        i_led_temp = i_pack_num_leds - i_nfilter_jewel_leds - i;
       }
       else {
-        cLedTemp = cLed - i;
+        i_led_temp = i_led - i;
       }
 
-      pack_leds[cLedTemp] = i_puck_color;
-      i_cyclotron_led_value[cLedTemp - i_cyclotron_led_start] = i_brightness;
+      cyclotronLidMgr.setPixelColor(i_led_temp, i_puck_color);
+      i_cyclotron_led_value[i_led_temp - i_cyclotron_led_start] = i_brightness;
     }
   }
 }
 
-void cyclotron84LightOff(uint8_t cLed) {
+void cyclotron84LightOff(uint8_t i_led) {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
   uint8_t i_brightness = getBrightness(i_cyclotron_brightness); // Calculate desired brightness.
   uint8_t i_led_array_width = 1; // Variable to store the number of LEDs to either side of the center LED.
 
@@ -3141,54 +3382,54 @@ void cyclotron84LightOff(uint8_t cLed) {
   */
 
   if(!b_fade_cyclotron_led) {
-    pack_leds[cLed] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+    cyclotronLidMgr.setPixelColor(i_led, C_BLACK);
 
     // Turn off the other 2 LEDs if we are allowing 3 to light up.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
-        pack_leds[cLed + i] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+        cyclotronLidMgr.setPixelColor(i_led + i, C_BLACK);
 
-        uint8_t cLedTemp = cLed; // Create new temporary variable for the negative side.
+        uint8_t i_led_temp = i_led; // Create new temporary variable for the negative side.
 
-        if(cLed - i < i_cyclotron_led_start) {
-          cLedTemp = i_pack_num_leds - i_nfilter_jewel_leds - i;
+        if(i_led - i < i_cyclotron_led_start) {
+          i_led_temp = i_pack_num_leds - i_nfilter_jewel_leds - i;
         }
         else {
-          cLedTemp = cLed - i;
+          i_led_temp = i_led - i;
         }
 
-        pack_leds[cLedTemp] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+        cyclotronLidMgr.setPixelColor(i_led_temp, C_BLACK);
       }
     }
   }
   else {
     uint8_t i_brightness_tmp = 0;
 
-    if(i_cyclotron_led_value[cLed - i_cyclotron_led_start] == i_brightness) {
-      r_cyclotron_led_fade_out[cLed - i_cyclotron_led_start].go(i_brightness);
-      r_cyclotron_led_fade_out[cLed - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+    if(i_cyclotron_led_value[i_led - i_cyclotron_led_start] == i_brightness) {
+      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].init(i_brightness);
+      r_cyclotron_led_fade_out[i_led - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
     }
 
     // Turn off the other 2 LEDs if we are allowing 3 to light up.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
-        if(i_cyclotron_led_value[cLed + i - i_cyclotron_led_start] == i_brightness) {
-          r_cyclotron_led_fade_out[cLed + i - i_cyclotron_led_start].go(i_brightness);
-          r_cyclotron_led_fade_out[cLed + i - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+        if(i_cyclotron_led_value[i_led + i - i_cyclotron_led_start] == i_brightness) {
+          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].init(i_brightness);
+          r_cyclotron_led_fade_out[i_led + i - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
         }
 
-        uint8_t cLedTemp = cLed; // Create new temporary variable for the negative side.
+        uint8_t i_led_temp = i_led; // Create new temporary variable for the negative side.
 
-        if(cLed - i < i_cyclotron_led_start) {
-          cLedTemp = i_pack_num_leds - i_nfilter_jewel_leds - i;
+        if(i_led - i < i_cyclotron_led_start) {
+          i_led_temp = i_pack_num_leds - i_nfilter_jewel_leds - i;
         }
         else {
-          cLedTemp = cLed - i;
+          i_led_temp = i_led - i;
         }
 
-        if(i_cyclotron_led_value[cLedTemp - i_cyclotron_led_start] == i_brightness) {
-          r_cyclotron_led_fade_out[cLedTemp - i_cyclotron_led_start].go(i_brightness);
-          r_cyclotron_led_fade_out[cLedTemp - i_cyclotron_led_start].go(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
+        if(i_cyclotron_led_value[i_led_temp - i_cyclotron_led_start] == i_brightness) {
+          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].init(i_brightness);
+          r_cyclotron_led_fade_out[i_led_temp - i_cyclotron_led_start].update(i_brightness_tmp, (i_1984_delay * 1.5) / i_cyclotron_multiplier, LINEAR);
         }
       }
     }
@@ -3196,8 +3437,6 @@ void cyclotron84LightOff(uint8_t cLed) {
 }
 
 void cyclotron1984(uint16_t iRampDelay) {
-  i_fast_led_delay = FAST_LED_UPDATE_MS;
-
   // Guard against divide-by-zero just in case.
   sanitizeCyclotronMultipliers();
 
@@ -3279,8 +3518,6 @@ void cyclotron2021(uint16_t iRampDelay) {
     uint8_t i_cyclotron_matrix_led = cyclotronLookupTable(i_curr_cyclotron_position);
 
     if(b_ramp_up) {
-      i_fast_led_delay = FAST_LED_UPDATE_MS;
-
       if(r_outer_cyclotron_ramp.isFinished()) {
         b_ramp_up = false;
         i_outer_current_ramp_speed = iRampDelay;
@@ -3306,8 +3543,6 @@ void cyclotron2021(uint16_t iRampDelay) {
       }
     }
     else if(b_ramp_down) {
-      i_fast_led_delay = FAST_LED_UPDATE_MS;
-
       if(r_outer_cyclotron_ramp.isFinished()) {
         b_ramp_down = false;
       }
@@ -3344,27 +3579,11 @@ void cyclotron2021(uint16_t iRampDelay) {
             else {
               t_iRampDelay = 0;
             }
-
-            if(b_cyclotron_lid_on) {
-              i_fast_led_delay = FAST_LED_UPDATE_MS + i_cyclotron_multiplier;
-            }
-            else {
-              i_fast_led_delay = FAST_LED_UPDATE_MS;
-            }
-          }
-          else {
-            i_fast_led_delay = FAST_LED_UPDATE_MS;
-          }
-
-          if(i_fast_led_delay > 10) {
-            i_fast_led_delay = 10;
           }
         break;
 
         case FRUTTO_CYCLOTRON_LED_COUNT:
         case HASLAB_CYCLOTRON_LED_COUNT:
-          i_fast_led_delay = FAST_LED_UPDATE_MS;
-
           if(i_cyclotron_multiplier > 1) {
             if(t_iRampDelay - i_cyclotron_multiplier > 0) {
               t_iRampDelay = t_iRampDelay - i_cyclotron_multiplier;
@@ -3444,8 +3663,8 @@ void cyclotron2021(uint16_t iRampDelay) {
     }
 
     if(i_cyclotron_led_value[i_curr_cyclotron_position] == 0 && i_cyclotron_matrix_led > 0 && b_cyclotron_lid_on) {
-      r_cyclotron_led_fade_in[i_curr_cyclotron_position].go(0);
-      r_cyclotron_led_fade_in[i_curr_cyclotron_position].go(i_brightness, iRampDelay, CIRCULAR_IN);
+      r_cyclotron_led_fade_in[i_curr_cyclotron_position].init(0);
+      r_cyclotron_led_fade_in[i_curr_cyclotron_position].update(i_brightness, iRampDelay, CIRCULAR_IN);
     }
 
     uint8_t i_cyclotron_lens_gap = 0;
@@ -3631,8 +3850,9 @@ void cyclotronNoCable() {
 }
 
 void cyclotron1984Alarm() {
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  ColorID i_colour_scheme = getDeviceColorID(DEVICE_CYCLOTRON_LID, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
   uint8_t i_brightness = getBrightness(i_cyclotron_brightness);
-  uint8_t i_colour_scheme = getDeviceColour(CYCLOTRON_OUTER, gpstarPack.getStreamMode(), b_cyclotron_colour_toggle);
   uint8_t led1 = i_cyclotron_led_start + cyclotron84LookupTable(0);
   uint8_t led2 = i_cyclotron_led_start + cyclotron84LookupTable(1);
   uint8_t led3 = i_cyclotron_led_start + cyclotron84LookupTable(2);
@@ -3654,19 +3874,19 @@ void cyclotron1984Alarm() {
   */
 
   if(!b_fade_cyclotron_led) {
-    CRGB i_puck_color_1 = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_brightness);
-    CRGB i_puck_color_2 = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_brightness);
-    CRGB i_puck_color_3 = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_brightness);
-    CRGB i_puck_color_4 = getHueAsRGB(CYCLOTRON_OUTER, i_colour_scheme, i_brightness);
-    pack_leds[led1] = i_puck_color_1;
-    pack_leds[led2] = i_puck_color_2;
-    pack_leds[led3] = i_puck_color_3;
-    pack_leds[led4] = i_puck_color_4;
+    LED_RGB rgb_puck_color_1 = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_brightness);
+    LED_RGB rgb_puck_color_2 = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_brightness);
+    LED_RGB rgb_puck_color_3 = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_brightness);
+    LED_RGB rgb_puck_color_4 = cyclotronLidMgr.getColorRGB(i_colour_scheme, i_brightness);
+    cyclotronLidMgr.setPixelColor(led1, rgb_puck_color_1);
+    cyclotronLidMgr.setPixelColor(led2, rgb_puck_color_2);
+    cyclotronLidMgr.setPixelColor(led3, rgb_puck_color_3);
+    cyclotronLidMgr.setPixelColor(led4, rgb_puck_color_4);
 
     // Turn on all the other cyclotron LEDs if required.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
-        pack_leds[led1 + i] = i_puck_color_1;
+        cyclotronLidMgr.setPixelColor(led1 + i, rgb_puck_color_1);
 
         if(led1 - i < i_cyclotron_led_start) {
           led1 = i_pack_num_leds - i_nfilter_jewel_leds - 1;
@@ -3675,8 +3895,8 @@ void cyclotron1984Alarm() {
           led1 = led1 - i;
         }
 
-        pack_leds[led1] = i_puck_color_1;
-        pack_leds[led2 + i] = i_puck_color_2;
+        cyclotronLidMgr.setPixelColor(led1, rgb_puck_color_1);
+        cyclotronLidMgr.setPixelColor(led2 + i, rgb_puck_color_2);
 
         if(led2 - i < i_cyclotron_led_start) {
           led2 = i_pack_num_leds - i_nfilter_jewel_leds - 1;
@@ -3685,8 +3905,8 @@ void cyclotron1984Alarm() {
           led2 = led2 - i;
         }
 
-        pack_leds[led2] = i_puck_color_2;
-        pack_leds[led3 + i] = i_puck_color_3;
+        cyclotronLidMgr.setPixelColor(led2, rgb_puck_color_2);
+        cyclotronLidMgr.setPixelColor(led3 + i, rgb_puck_color_3);
 
         if(led3 - i < i_cyclotron_led_start) {
           led3 = i_pack_num_leds - i_nfilter_jewel_leds - 1;
@@ -3695,8 +3915,8 @@ void cyclotron1984Alarm() {
           led3 = led3 - i;
         }
 
-        pack_leds[led3] = i_puck_color_3;
-        pack_leds[led4 + i] = i_puck_color_4;
+        cyclotronLidMgr.setPixelColor(led3, rgb_puck_color_3);
+        cyclotronLidMgr.setPixelColor(led4 + i, rgb_puck_color_4);
 
         if(led4 - i < i_cyclotron_led_start) {
           led4 = i_pack_num_leds - i_nfilter_jewel_leds - 1;
@@ -3705,7 +3925,7 @@ void cyclotron1984Alarm() {
           led4 = led4 - i;
         }
 
-        pack_leds[led4] = i_puck_color_4;
+        cyclotronLidMgr.setPixelColor(led4, rgb_puck_color_4);
       }
     }
   }
@@ -3718,17 +3938,17 @@ void cyclotron1984Alarm() {
 
     if(b_fade_in_now) {
       clearCyclotronFades();
-      r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
-      r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
+      r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
     }
 
     // Turn on all the other cyclotron LEDs if required.
     if(!b_cyclotron_single_led) {
       for(uint8_t i = 1; i <= i_led_array_width; i++) {
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led1 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led1 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led1 - i < i_cyclotron_led_start) {
@@ -3739,11 +3959,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led1 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led2 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led2 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led2 - i < i_cyclotron_led_start) {
@@ -3754,11 +3974,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led2 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led3 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led3 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led3 - i < i_cyclotron_led_start) {
@@ -3769,11 +3989,11 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led3 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led4 + i - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led4 + i - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
 
         if(led4 - i < i_cyclotron_led_start) {
@@ -3784,7 +4004,7 @@ void cyclotron1984Alarm() {
         }
 
         if(b_fade_in_now) {
-          r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].go(i_brightness, (i_1984_delay * 1.5), LINEAR);
+          r_cyclotron_led_fade_in[led4 - i_cyclotron_led_start].update(i_brightness, (i_1984_delay * 1.5), LINEAR);
         }
       }
     }
@@ -3793,7 +4013,7 @@ void cyclotron1984Alarm() {
 
 void packOverheatingFinished() {
   if(WAND_CONN_STATE != WAND_SYNCING) {
-    packSerialSend(P_OVERHEATING_FINISHED);
+    wandSerialSend(A_OVERHEATING_FINISHED);
   }
 
   ms_overheating_length.stop();
@@ -3860,6 +4080,8 @@ void packOverheatingFinished() {
 }
 
 void packOverheatingStart() {
+  i_overheat_remaining = 0;
+
   if(gpstarPack.inStreamMode(SLIME)) {
     playEffect(S_SLIME_EMPTY);
   }
@@ -4057,6 +4279,8 @@ void cyclotronOverheating() {
 }
 
 void cyclotronControl() {
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
+
   // Only reset the starting LED when the pack is first started up.
   if(b_reset_start_led) {
     b_reset_start_led = false;
@@ -4103,7 +4327,7 @@ void cyclotronControl() {
       packAlarm();
 
       // Tell the wand the pack alarm is on.
-      packSerialSend(P_ALARM_ON, ribbonCableAttached() ? 1 : 0);
+      wandSerialSend(A_ALARM_ON, ribbonCableAttached() ? 1 : 0);
 
       // Tell any add-on devices that the alarm is on.
       attenuatorSerialSend(A_ALARM_ON, ribbonCableAttached() ? 1 : 0);
@@ -4147,14 +4371,14 @@ void cyclotronControl() {
     if(b_ramp_up_start) {
       b_ramp_up_start = false;
 
-      r_outer_cyclotron_ramp.go(i_outer_current_ramp_speed); // Reset the ramp.
-      r_inner_cyclotron_ramp.go(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
+      r_outer_cyclotron_ramp.init(i_outer_current_ramp_speed); // Reset the ramp.
+      r_inner_cyclotron_ramp.init(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
 
       switch(gpstarPack.getSystemTheme()) {
         case SYSTEM_1984:
         case SYSTEM_1989:
-          r_outer_cyclotron_ramp.go(i_1984_delay, i_1984_ramp_length, CIRCULAR_OUT);
-          r_inner_cyclotron_ramp.go(i_1984_inner_delay, i_1984_ramp_length, CIRCULAR_OUT);
+          r_outer_cyclotron_ramp.update(i_1984_delay, i_1984_ramp_length, CIRCULAR_OUT);
+          r_inner_cyclotron_ramp.update(i_1984_inner_delay, i_1984_ramp_length, CIRCULAR_OUT);
         break;
 
         case SYSTEM_AFTERLIFE:
@@ -4162,14 +4386,14 @@ void cyclotronControl() {
         default:
           if(ms_idle_fire_fade.remaining() > 0) {
             // Full Afterlife startup sequence ramps.
-            r_outer_cyclotron_ramp.go(i_2021_delay, i_2021_ramp_length, QUARTIC_OUT);
-            r_inner_cyclotron_ramp.go(i_2021_inner_delay, i_2021_ramp_length, QUARTIC_OUT);
+            r_outer_cyclotron_ramp.update(i_2021_delay, i_2021_ramp_length, QUARTIC_OUT);
+            r_inner_cyclotron_ramp.update(i_2021_inner_delay, i_2021_ramp_length, QUARTIC_OUT);
           }
           else {
             if(isBrassPack()) {
               // Faster startup for brass pack.
-              r_outer_cyclotron_ramp.go(i_2021_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
-              r_inner_cyclotron_ramp.go(i_2021_inner_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
+              r_outer_cyclotron_ramp.update(i_2021_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
+              r_inner_cyclotron_ramp.update(i_2021_inner_delay, (uint16_t)(i_2021_ramp_length / 4), QUADRATIC_OUT);
             }
             else {
               // Abbreviated Afterlife/Frozen Empire startup.
@@ -4183,33 +4407,33 @@ void cyclotronControl() {
     else if(b_ramp_down_start) {
       b_ramp_down_start = false;
 
-      r_outer_cyclotron_ramp.go(i_outer_current_ramp_speed); // Reset the ramp.
-      r_inner_cyclotron_ramp.go(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
+      r_outer_cyclotron_ramp.init(i_outer_current_ramp_speed); // Reset the ramp.
+      r_inner_cyclotron_ramp.init(i_inner_current_ramp_speed); // Reset the Inner Cyclotron ramp.
 
       if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
-        r_outer_cyclotron_ramp.go((uint16_t)(i_1984_delay * 1.3), i_1984_ramp_down_length, CIRCULAR_IN);
-        r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_1984_ramp_down_length, CIRCULAR_IN);
+        r_outer_cyclotron_ramp.update((uint16_t)(i_1984_delay * 1.3), i_1984_ramp_down_length, CIRCULAR_IN);
+        r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_1984_ramp_down_length, CIRCULAR_IN);
       }
       else if(gpstarPack.getSystemTheme() == SYSTEM_1989) {
-        r_outer_cyclotron_ramp.go((uint16_t)(i_1984_delay * 1.3), i_1989_ramp_down_length, CIRCULAR_IN);
-        r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_1989_ramp_down_length, CIRCULAR_IN);
+        r_outer_cyclotron_ramp.update((uint16_t)(i_1984_delay * 1.3), i_1989_ramp_down_length, CIRCULAR_IN);
+        r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_1989_ramp_down_length, CIRCULAR_IN);
       }
       else {
         if(ms_mash_lockout.isRunning()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, ms_mash_lockout.delay() / 3, QUARTIC_IN);
         }
         else if(gpstarPack.getSystemTheme() == SYSTEM_FROZEN_EMPIRE && !isBrassPack()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_2021_ramp_down_length / 4, QUARTIC_IN);
         }
         else if(isBrassPack()) {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_brass_ramp_down_length, QUARTIC_IN);
         }
         else {
-          r_outer_cyclotron_ramp.go(i_2021_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
-          r_inner_cyclotron_ramp.go(i_inner_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
+          r_outer_cyclotron_ramp.update(i_2021_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
+          r_inner_cyclotron_ramp.update(i_inner_ramp_delay, i_2021_ramp_down_length, QUARTIC_IN);
         }
       }
     }
@@ -4245,39 +4469,39 @@ void cyclotronControl() {
         }
 
         uint8_t i_brightness = getBrightness(i_brightness_percent);
-        if(b_clockwise) {
+        if((b_clockwise && !b_inner_cyclotron_inverted) || (!b_clockwise && b_inner_cyclotron_inverted)) {
           if(i_led_cyclotron_ring == i_ic_cake_start) {
             if(CAKE_LED_TYPE == GRB_LED) {
-              cyclotron_leds[i_ic_cake_end] = getHueAsGRB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_ic_cake_end, C_ORANGE, i_brightness);
             }
             else {
-              cyclotron_leds[i_ic_cake_end] = getHueAsRGB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_ic_cake_end, C_ORANGE, i_brightness);
             }
           }
           else {
             if(CAKE_LED_TYPE == GRB_LED) {
-              cyclotron_leds[i_led_cyclotron_ring - 1] = getHueAsGRB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_led_cyclotron_ring - 1, C_ORANGE, i_brightness);
             }
             else {
-              cyclotron_leds[i_led_cyclotron_ring - 1] = getHueAsRGB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_led_cyclotron_ring - 1, C_ORANGE, i_brightness);
             }
           }
         }
         else {
           if(i_led_cyclotron_ring + 1 > i_ic_cake_end) {
             if(CAKE_LED_TYPE == GRB_LED) {
-              cyclotron_leds[i_ic_cake_start] = getHueAsGRB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_ic_cake_start, C_ORANGE, i_brightness);
             }
             else {
-              cyclotron_leds[i_ic_cake_start] = getHueAsRGB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_ic_cake_start, C_ORANGE, i_brightness);
             }
           }
           else {
             if(CAKE_LED_TYPE == GRB_LED) {
-              cyclotron_leds[i_led_cyclotron_ring + 1] = getHueAsGRB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_led_cyclotron_ring + 1, C_ORANGE, i_brightness);
             }
             else {
-              cyclotron_leds[i_led_cyclotron_ring + 1] = getHueAsRGB(CYCLOTRON_INNER, C_ORANGE, i_brightness);
+              innerCakeMgr.setPixelColor(i_led_cyclotron_ring + 1, C_ORANGE, i_brightness);
             }
           }
         }
@@ -4297,7 +4521,7 @@ void cyclotronControl() {
   }
 
   if(b_cyclotron_lid_on) {
-    cyclotronFade();
+    cyclotronFade(); // Lid is on, so run the animation logic for the outer cyclotron.
   }
 }
 
@@ -4317,7 +4541,7 @@ void stopOverheatBeepWarnings() {
 }
 
 void packVentingFinished() {
-  packSerialSend(P_VENTING_FINISHED);
+  wandSerialSend(A_VENTING_FINISHED);
 
   ms_overheating_length.stop();
   ms_smoke_on.stop();
@@ -4741,7 +4965,7 @@ void mixExtraFiringEffects() {
 #endif
 }
 
-void wandFiring() {
+void wandFiring(uint16_t i_firing_mode) {
   if(b_powercell_sound_loop) {
     // Turn off the powercell sound effect.
     stopEffect(S_POWERCELL);
@@ -4758,7 +4982,7 @@ void wandFiring() {
   modeFireStartSounds();
 
   b_wand_firing = true;
-  attenuatorSerialSend(A_FIRING);
+  attenuatorSerialSend(A_FIRING, i_firing_mode);
 
   if(b_stream_effects && STATUS_CTS == CTS_NOT_FIRING) {
     uint16_t i_s_random = random(7,15) * 1000;
@@ -4900,6 +5124,8 @@ void modeFireStopSounds(bool tailSounds = true) {
 }
 
 void wandStoppedFiring(bool playSounds) {
+  i_overheat_remaining = 0;
+
   modeFireStopSounds(playSounds);
 
   ms_firing_sound_mix.stop();
@@ -4963,11 +5189,11 @@ void checkMenuVibration() {
     else if(ms_menu_vibration.isRunning()) {
       if(PACK_STATE == MODE_OFF) {
         // If we're off we must be in the EEPROM Config Menu; vibrate at 59%.
-        analogWrite(VIBRATION_PIN, 150);
+        setPackVibrationOutput(150);
       }
       else {
         // If we're on we must be firing a semi-auto blast; vibrate at 71%.
-        analogWrite(VIBRATION_PIN, 180);
+        setPackVibrationOutput(180);
       }
     }
   }
@@ -5117,7 +5343,7 @@ void restartFromWandMash() {
 
           // Restart the Cyclotron motor, if enabled.
           if(gpstarPack.getVibrationMode() == CYCLOTRON_MOTOR && b_vibration_switch_on) {
-            analogWrite(VIBRATION_PIN, 255);
+            setPackVibrationOutput(255);
           }
         break;
       }
@@ -5301,6 +5527,11 @@ void updateProtonPackLEDCounts() {
     i_ic_cake_end = i_ic_cake_start + i_inner_cyclotron_cake_num_leds - 1;
     i_ic_cavity_start = i_ic_cake_end + 1;
     i_ic_cavity_end = i_ic_cavity_start + i_inner_cyclotron_cavity_num_leds - 1;
+
+    // Make sure we have a sane end value for the cavity.
+    if(i_ic_cavity_end < i_ic_cavity_start) {
+      i_ic_cavity_end = i_ic_cavity_start;
+    }
   }
   else {
     i_ic_panel_end = 0;
@@ -5308,6 +5539,11 @@ void updateProtonPackLEDCounts() {
     i_ic_cake_end = i_ic_cake_start + i_inner_cyclotron_cake_num_leds - 1;
     i_ic_cavity_start = i_ic_cake_end + 1;
     i_ic_cavity_end = i_ic_cavity_start + i_inner_cyclotron_cavity_num_leds - 1;
+
+    // Make sure we have a sane end value for the cavity.
+    if(i_ic_cavity_end < i_ic_cavity_start) {
+      i_ic_cavity_end = i_ic_cavity_start;
+    }
   }
 }
 
@@ -5456,12 +5692,11 @@ void startWandMashLockout(uint16_t i_timeout) {
   }
 }
 
-uint8_t getRampPercentage(ramp &input) {
-  // Gets the whole percentage completion of a given ramp.
-  return (100 * input.getPosition()) / input.getDuration();
-}
-
 void systemPOST() {
+  auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
+  auto& cyclotronLidMgr = LightingManager::getInstance(DEVICE_CYCLOTRON_LID);
+  auto& panelMgr = LightingManager::getInstance(DEVICE_INNER_PANEL);
+  auto& innerCakeMgr = LightingManager::getInstance(DEVICE_INNER_CAKE);
   uint8_t i_tmp_led1 = i_cyclotron_led_start + cyclotron84LookupTable(0);
   uint8_t i_tmp_led2 = i_cyclotron_led_start + cyclotron84LookupTable(1);
   uint8_t i_tmp_led3 = i_cyclotron_led_start + cyclotron84LookupTable(2);
@@ -5469,8 +5704,7 @@ void systemPOST() {
   uint8_t i_tmp_led5 = i_pack_num_leds - 1;
 
   uint8_t i_tmp_powercell_led = i_post_powercell_up;
-
-  colours c_outer_cyclotron_colour = ((i_cyclotron_num_leds == HASLAB_CYCLOTRON_LED_COUNT && !b_cyclotron_haslab_chsv_colour_change) ? C_WHITE : C_RED);
+  ColorID c_outer_cyclotron_colour = ((i_cyclotron_num_leds == HASLAB_CYCLOTRON_LED_COUNT && !b_cyclotron_haslab_chsv_colour_change) ? C_WHITE : C_RED);
 
   if(i_post_powercell_up < i_powercell_num_leds && ms_delay_post.justFinished()) {
     if(b_powercell_invert) {
@@ -5490,24 +5724,24 @@ void systemPOST() {
       }
     }
 
-    pack_leds[i_tmp_powercell_led] = getHueAsRGB(POWERCELL, C_MID_BLUE);
+    powercellMgr.setPixelColor(i_tmp_powercell_led, C_MID_BLUE);
 
     if((i_post_powercell_up % 5) == 0) {
-      pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_WHITE);
+      cyclotronLidMgr.setPixelColor(i_tmp_led1, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led2, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led3, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led4, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led5, C_WHITE);
 
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-        cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED);
-        cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED);
-        cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
-        cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
-        cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
+        panelMgr.setPixelColor(0, C_RED);
+        panelMgr.setPixelColor(1, C_RED);
+        panelMgr.setPixelColor(2, C_YELLOW);
+        panelMgr.setPixelColor(3, C_YELLOW);
+        panelMgr.setPixelColor(4, C_GREEN);
+        panelMgr.setPixelColor(5, C_GREEN);
+        panelMgr.setPixelColor(i_ic_panel_end - 1, C_GREEN);
+        panelMgr.setPixelColor(i_ic_panel_end, C_YELLOW);
       }
 #ifndef ESP32
       else {
@@ -5523,21 +5757,21 @@ void systemPOST() {
 #endif
     }
     else {
-      pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led1, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led2, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led3, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led4, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led5, C_BLACK);
 
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-        cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+        panelMgr.setPixelColor(0, C_BLACK);
+        panelMgr.setPixelColor(1, C_BLACK);
+        panelMgr.setPixelColor(2, C_BLACK);
+        panelMgr.setPixelColor(3, C_BLACK);
+        panelMgr.setPixelColor(4, C_BLACK);
+        panelMgr.setPixelColor(5, C_BLACK);
+        panelMgr.setPixelColor(i_ic_panel_end - 1, C_BLACK);
+        panelMgr.setPixelColor(i_ic_panel_end, C_BLACK);
       }
 #ifndef ESP32
       else {
@@ -5582,25 +5816,25 @@ void systemPOST() {
       }
     }
 
-    pack_leds[(i_powercell_num_leds - 1) - i_tmp_powercell_led] = getHueAsRGB(POWERCELL, C_BLACK); // Ramp up and ramp down.
-    //pack_leds[i_post_powercell_down] = getHueAsRGB(POWERCELL, C_BLACK); // Ramp up and ramp away.
+    powercellMgr.setPixelColor((i_powercell_num_leds - 1) - i_tmp_powercell_led, C_BLACK); // Ramp up and ramp down.
+    //powercellMgr.setPixelColor(i_post_powercell_down, C_BLACK); // Ramp up and ramp away.
 
     if((i_post_powercell_down % 5) == 0) {
-      pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour);
-      pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_WHITE);
+      cyclotronLidMgr.setPixelColor(i_tmp_led1, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led2, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led3, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led4, c_outer_cyclotron_colour);
+      cyclotronLidMgr.setPixelColor(i_tmp_led5, C_WHITE);
 
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-        cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED);
-        cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED);
-        cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
-        cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
-        cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN);
-        cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW);
+        panelMgr.setPixelColor(0, C_RED);
+        panelMgr.setPixelColor(1, C_RED);
+        panelMgr.setPixelColor(2, C_YELLOW);
+        panelMgr.setPixelColor(3, C_YELLOW);
+        panelMgr.setPixelColor(4, C_GREEN);
+        panelMgr.setPixelColor(5, C_GREEN);
+        panelMgr.setPixelColor(i_ic_panel_end - 1, C_GREEN);
+        panelMgr.setPixelColor(i_ic_panel_end, C_YELLOW);
       }
 #ifndef ESP32
       else {
@@ -5616,21 +5850,21 @@ void systemPOST() {
 #endif
     }
     else {
-      pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led1, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led2, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led3, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led4, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led5, C_BLACK);
 
       if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-        cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
-        cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_BLACK);
+        panelMgr.setPixelColor(0, C_BLACK);
+        panelMgr.setPixelColor(1, C_BLACK);
+        panelMgr.setPixelColor(2, C_BLACK);
+        panelMgr.setPixelColor(3, C_BLACK);
+        panelMgr.setPixelColor(4, C_BLACK);
+        panelMgr.setPixelColor(5, C_BLACK);
+        panelMgr.setPixelColor(i_ic_panel_end - 1, C_BLACK);
+        panelMgr.setPixelColor(i_ic_panel_end, C_BLACK);
       }
 #ifndef ESP32
       else {
@@ -5658,21 +5892,21 @@ void systemPOST() {
   }
 
   if(i_post_fade > 0 && ms_delay_post_3.justFinished()) {
-    pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour, i_post_fade);
-    pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour, i_post_fade);
-    pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour, i_post_fade);
-    pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, c_outer_cyclotron_colour, i_post_fade);
-    pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_WHITE, i_post_fade);
+    cyclotronLidMgr.setPixelColor(i_tmp_led1, c_outer_cyclotron_colour, i_post_fade);
+    cyclotronLidMgr.setPixelColor(i_tmp_led2, c_outer_cyclotron_colour, i_post_fade);
+    cyclotronLidMgr.setPixelColor(i_tmp_led3, c_outer_cyclotron_colour, i_post_fade);
+    cyclotronLidMgr.setPixelColor(i_tmp_led4, c_outer_cyclotron_colour, i_post_fade);
+    cyclotronLidMgr.setPixelColor(i_tmp_led5, C_WHITE, i_post_fade);
 
     if(INNER_CYC_PANEL_MODE != PANEL_DISABLED) {
-      cyclotron_leds[0] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_post_fade);
-      cyclotron_leds[1] = getHueAsRGB(CYCLOTRON_PANEL, C_RED, i_post_fade);
-      cyclotron_leds[2] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_post_fade);
-      cyclotron_leds[3] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_post_fade);
-      cyclotron_leds[4] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_post_fade);
-      cyclotron_leds[5] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_post_fade);
-      cyclotron_leds[i_ic_panel_end - 1] = getHueAsRGB(CYCLOTRON_PANEL, C_GREEN, i_post_fade);
-      cyclotron_leds[i_ic_panel_end] = getHueAsRGB(CYCLOTRON_PANEL, C_YELLOW, i_post_fade);
+      panelMgr.setPixelColor(0, C_RED, i_post_fade);
+      panelMgr.setPixelColor(1, C_RED, i_post_fade);
+      panelMgr.setPixelColor(2, C_YELLOW, i_post_fade);
+      panelMgr.setPixelColor(3, C_YELLOW, i_post_fade);
+      panelMgr.setPixelColor(4, C_GREEN, i_post_fade);
+      panelMgr.setPixelColor(5, C_GREEN, i_post_fade);
+      panelMgr.setPixelColor(i_ic_panel_end - 1, C_GREEN, i_post_fade);
+      panelMgr.setPixelColor(i_ic_panel_end, C_YELLOW, i_post_fade);
     }
 
     uint8_t i_inner_cake_divisor = 7;
@@ -5693,7 +5927,7 @@ void systemPOST() {
       break;
     }
 
-    if(b_clockwise) {
+    if((b_clockwise && !b_inner_cyclotron_inverted) || (!b_clockwise && b_inner_cyclotron_inverted)) {
       i_inner_cake_counter = ((255 - i_post_fade) / i_inner_cake_divisor) + i_ic_cake_start;
     }
     else {
@@ -5701,22 +5935,17 @@ void systemPOST() {
     }
 
     if(i_inner_cake_counter <= i_ic_cake_end) {
-      if(CAKE_LED_TYPE == GRB_LED) {
-        cyclotron_leds[i_inner_cake_counter] = getHueAsGRB(CYCLOTRON_INNER, C_RED);
-      }
-      else {
-        cyclotron_leds[i_inner_cake_counter] = getHueAsRGB(CYCLOTRON_INNER, C_RED);
-      }
+      innerCakeMgr.setPixelColor(i_inner_cake_counter, C_RED);
     }
 
-    if(b_clockwise) {
+    if((b_clockwise && !b_inner_cyclotron_inverted) || (!b_clockwise && b_inner_cyclotron_inverted)) {
       if(i_inner_cake_counter - 1 >= i_ic_cake_start && i_inner_cake_counter - 1 <= i_ic_cake_end) {
-        cyclotron_leds[i_inner_cake_counter - 1] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+        innerCakeMgr.setPixelColor(i_inner_cake_counter - 1, C_BLACK);
       }
     }
     else {
       if(i_inner_cake_counter + 1 <= i_ic_cake_end) {
-        cyclotron_leds[i_inner_cake_counter + 1] = getHueAsRGB(CYCLOTRON_INNER, C_BLACK);
+        innerCakeMgr.setPixelColor(i_inner_cake_counter + 1, C_BLACK);
       }
     }
 
@@ -5725,18 +5954,19 @@ void systemPOST() {
     if(i_post_fade == 0) {
       ms_delay_post_3.stop();
 
-      pack_leds[i_tmp_led1] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led2] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led3] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led4] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
-      pack_leds[i_tmp_led5] = getHueAsRGB(CYCLOTRON_OUTER, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led1, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led2, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led3, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led4, C_BLACK);
+      cyclotronLidMgr.setPixelColor(i_tmp_led5, C_BLACK);
 
       cyclotronSwitchLEDOff();
       innerCyclotronCakeOff();
 
       b_pack_post_finish = true;
-      updateLEDs();
-      delay(FAST_LED_UPDATE_MS); // Delay to give the LEDs a chance to finish updating.
+      powercellMgr.show();
+      cyclotronLidMgr.show();
+      delay(DEVICE_REFRESH_MS); // Delay to give the LEDs a chance to finish updating.
     }
     else {
       ms_delay_post_3.start(5);
@@ -5744,7 +5974,8 @@ void systemPOST() {
   }
 
   // Push the update to the LEDs.
-  updateLEDs();
+  powercellMgr.show();
+  cyclotronLidMgr.show();
 }
 
 void resetWifiCommand() {
@@ -5774,7 +6005,8 @@ void resetWifiCommand() {
  */
 bool canChangeStreamMode() {
   if(PACK_STATE != MODE_ON) {
-    sendDebug(F("canChangeStreamMode() -> BLOCKED: Pack is not on"));
+    // Debug is commented out as it can be quite verbose when enabled.
+    //sendDebug(F("canChangeStreamMode() -> BLOCKED: Pack is not on"));
     return false;
   }
 

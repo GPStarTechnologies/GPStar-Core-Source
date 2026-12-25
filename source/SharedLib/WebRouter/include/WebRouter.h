@@ -26,6 +26,9 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 
+// Local Includes
+#include "WebResponses.h"
+
 // Store MDNS name and IP addresses for OpenAPI spec generation
 String deviceMdnsName = "";
 String deviceIpAddress = "";
@@ -213,6 +216,7 @@ struct RouteDefinition {
   const char* description;  // Detailed description for OpenAPI
   const char* tag;          // Category/tag for OpenAPI grouping
   const char* responseDesc; // Description of successful response
+  void (*responseSchema)(JsonObject&); // Optional response schema builder
 };
 
 // Structure to define a body handler route (POST with JSON body)
@@ -236,7 +240,7 @@ const size_t MAX_BODY_ROUTES = 50;
 
 // Pre-allocated route arrays with sentinel values
 RouteDefinition apiRoutes[MAX_API_ROUTES] = {
-  {nullptr, HTTP_ANY, nullptr, nullptr, nullptr, nullptr, nullptr} // Sentinel entry
+  {nullptr, HTTP_ANY, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr} // Sentinel entry
 };
 
 BodyHandlerDefinition bodyHandlerRoutes[MAX_BODY_ROUTES] = {
@@ -256,6 +260,7 @@ size_t bodyRouteCount = 0;
  *   - description: Detailed explanation of the endpoint's functionality (used in OpenAPI spec)
  *   - tag: Category/group for organizing endpoints in API documentation (e.g., "System", "Pack Control", "Music Control")
  *   - responseDesc: Description of what a successful response contains (used in OpenAPI spec)
+ *   - responseSchema: Optional function to populate the response schema
  */
 bool addSimpleRoute(const char* path,
                     WebRequestMethodComposite method,
@@ -263,17 +268,18 @@ bool addSimpleRoute(const char* path,
                     const char* summary,
                     const char* description,
                     const char* tag,
-                    const char* responseDesc = RESP_SUCCESS_STATUS) {
+                    const char* responseDesc = RESP_SUCCESS_STATUS,
+                    void (*responseSchema)(JsonObject&) = nullptr) {
   if(apiRouteCount >= MAX_API_ROUTES - 1) {
     return false; // Array full (need space for sentinel)
   }
 
   // Add the new route at the current position
-  apiRoutes[apiRouteCount] = {path, method, handler, summary, description, tag, responseDesc};
+  apiRoutes[apiRouteCount] = {path, method, handler, summary, description, tag, responseDesc, responseSchema};
   apiRouteCount++;
 
   // Ensure sentinel remains at the end
-  apiRoutes[apiRouteCount] = {nullptr, HTTP_ANY, nullptr, nullptr, nullptr, nullptr, nullptr};
+  apiRoutes[apiRouteCount] = {nullptr, HTTP_ANY, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 
   return true;
 }
@@ -430,6 +436,15 @@ String generateOpenAPISpec() {
     if(openApiPath.equals("/volume/master/set/*")) {
       openApiPath = "/volume/master/set/{percentage}";
     }
+    if(openApiPath.equals("/device/actuator/*")) {
+      openApiPath = "/device/actuator/{id}";
+    }
+    if(openApiPath.equals("/animations/record/save/*")) {
+      openApiPath = "/animations/record/save/{id}";
+    }
+    if(openApiPath.equals("/animations/play/*")) {
+      openApiPath = "/animations/play/{id}";
+    }
 
     // Create path object
     JsonObject pathItem = paths[openApiPath].to<JsonObject>();
@@ -455,18 +470,16 @@ String generateOpenAPISpec() {
     }
     if(openApiPath.equals("/infrared/signal")) {
       JsonArray parameters = operation["parameters"].to<JsonArray>();
-      JsonObject trackParam = parameters.add<JsonObject>();
-      trackParam[JSON_PROPERTY_NAME] = F("type");
-      trackParam["in"] = F("query");
-      trackParam[JSON_PROPERTY_DESCRIPTION] = F("IR signal type to send");
-      trackParam[JSON_PROPERTY_REQUIRED] = true;
-      JsonObject paramSchema = trackParam[JSON_PROPERTY_SCHEMA].to<JsonObject>();
-      paramSchema[JSON_PROPERTY_TYPE] = F("string");
-      JsonArray enumValues = paramSchema["enum"].to<JsonArray>();
-      enumValues.add(F("ghostintrap"));
-      enumValues.add(F("firing"));
-      enumValues.add(F("gpstartest"));
-      paramSchema["default"] = F("ghostintrap");
+
+      JsonObject commandParam = parameters.add<JsonObject>();
+      commandParam[JSON_PROPERTY_NAME] = F("command");
+      commandParam["in"] = F("query");
+      commandParam[JSON_PROPERTY_DESCRIPTION] = F("Infrared command index");
+      commandParam[JSON_PROPERTY_REQUIRED] = false;
+      JsonObject commandSchema = commandParam[JSON_PROPERTY_SCHEMA].to<JsonObject>();
+      commandSchema[JSON_PROPERTY_TYPE] = F("integer");
+      commandSchema["minimum"] = 0;
+      commandSchema["maximum"] = 19; // Up to 20 entries.
     }
 
     // Add path parameters for specific, consistent routes
@@ -505,6 +518,18 @@ String generateOpenAPISpec() {
       paramSchema["minimum"] = 0;
       paramSchema["maximum"] = 100;
     }
+    if(openApiPath.equals("/device/actuator/{id}")) {
+      JsonArray parameters = operation["parameters"].to<JsonArray>();
+      JsonObject idParam = parameters.add<JsonObject>();
+      idParam[JSON_PROPERTY_NAME] = F("id");
+      idParam["in"] = F("path");
+      idParam[JSON_PROPERTY_DESCRIPTION] = F("Actuator ID (1-4)");
+      idParam[JSON_PROPERTY_REQUIRED] = true;
+      JsonObject paramSchema = idParam[JSON_PROPERTY_SCHEMA].to<JsonObject>();
+      paramSchema[JSON_PROPERTY_TYPE] = F("integer");
+      paramSchema["minimum"] = 1;
+      paramSchema["maximum"] = 4;
+    }
 
     JsonObject responses = operation[JSON_PROPERTY_RESPONSES].to<JsonObject>();
     JsonObject response200 = responses["200"].to<JsonObject>();
@@ -513,7 +538,12 @@ String generateOpenAPISpec() {
     JsonObject content = response200[JSON_PROPERTY_CONTENT].to<JsonObject>();
     JsonObject appJson = content[MIME_JSON].to<JsonObject>();
     JsonObject schema = appJson[JSON_PROPERTY_SCHEMA].to<JsonObject>();
-    schema[JSON_PROPERTY_TYPE] = JSON_TYPE_OBJECT;
+    if(route.responseSchema != nullptr) {
+      route.responseSchema(schema);
+    }
+    else {
+      schema[JSON_PROPERTY_TYPE] = JSON_TYPE_OBJECT;
+    }
   }
 
   // Add body handler routes (POST with JSON body, loop until sentinel with nullptr handler)

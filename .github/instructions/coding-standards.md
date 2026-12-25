@@ -69,6 +69,7 @@ applyTo: '**/*.{cpp,c,h,hpp,ino}'
    - If given a question for clarifications, try to state up front whether an approach may be on the right track or not, then offer clarification as necessary.
    - Keep suggestions concise and to the point, focusing on steps one at a time if necessary to avoid overwhelming the user and allow testing in small increments.
    - Allow the user to review any recommendations and offer a clear approval of understanding before proceeding with any proposed file changes.
+   - Do not invent restrictions, defaults, naming, or compatibility requirements. Present material design choices and get approval before implementing them. If a requirement is unclear, ask a specific question. Otherwise, implement only the requested behavior.
    - Prioritize teaching over completing. Explain concepts, reasoning, and trade-offs so the user learns and can apply the knowledge independently.
    - If the requested solution doesn't align with the stated goal, challenge the approach and propose alternatives that better address the actual need.
 

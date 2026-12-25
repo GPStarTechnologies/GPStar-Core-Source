@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -62,6 +62,9 @@ struct objLEDEEPROM {
   uint8_t rgb_vent_light;
   uint8_t vent_light_stream_colours;
   uint8_t gpstar_audio_led;
+  uint8_t rgb_clippard_enable;
+  uint8_t rgb_top_hat_enable;
+  uint8_t vu_color_theme;
 };
 
 /*
@@ -135,7 +138,7 @@ void readEEPROM() {
       gpstarWand.setStreamMode(DEFAULT_STREAM_MODE);
 
       if(gpstarWand.inStreamMode(MESON)) {
-        if(AUDIO_DEVICE == A_GPSTAR_AUDIO || AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+        if(AUDIO_DEVICE == AUDIO_GPSTAR || AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
           // Tell GPStar Audio we need short audio mode.
           audio.gpstarShortTrackOverload(false);
         }
@@ -260,39 +263,29 @@ void readEEPROM() {
     if(obj_config_eeprom.default_wand_volume > 0 && obj_config_eeprom.default_wand_volume < 102) {
       // EEPROM value is from 1 to 101; subtract 1 to get the correct percentage.
       i_volume_master_percentage = obj_config_eeprom.default_wand_volume - 1;
-      i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+      i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
       i_volume_revert = i_volume_master_eeprom;
       i_volume_master = i_volume_master_eeprom;
     }
 
     if(obj_config_eeprom.overheat_start_timer_level_5 > 0 && obj_config_eeprom.overheat_start_timer_level_5 < 61) {
       i_ms_overheat_initiate_level_5 = obj_config_eeprom.overheat_start_timer_level_5 * 1000;
-
-      i_ms_overheat_initiate[4] = i_ms_overheat_initiate_level_5;
     }
 
     if(obj_config_eeprom.overheat_start_timer_level_4 > 0 && obj_config_eeprom.overheat_start_timer_level_4 < 61) {
       i_ms_overheat_initiate_level_4 = obj_config_eeprom.overheat_start_timer_level_4 * 1000;
-
-      i_ms_overheat_initiate[3] = i_ms_overheat_initiate_level_4;
     }
 
     if(obj_config_eeprom.overheat_start_timer_level_3 > 0 && obj_config_eeprom.overheat_start_timer_level_3 < 61) {
       i_ms_overheat_initiate_level_3 = obj_config_eeprom.overheat_start_timer_level_3 * 1000;
-
-      i_ms_overheat_initiate[2] = i_ms_overheat_initiate_level_3;
     }
 
     if(obj_config_eeprom.overheat_start_timer_level_2 > 0 && obj_config_eeprom.overheat_start_timer_level_2 < 61) {
       i_ms_overheat_initiate_level_2 = obj_config_eeprom.overheat_start_timer_level_2 * 1000;
-
-      i_ms_overheat_initiate[1] = i_ms_overheat_initiate_level_2;
     }
 
     if(obj_config_eeprom.overheat_start_timer_level_1 > 0 && obj_config_eeprom.overheat_start_timer_level_1 < 61) {
       i_ms_overheat_initiate_level_1 = obj_config_eeprom.overheat_start_timer_level_1 * 1000;
-
-      i_ms_overheat_initiate[0] = i_ms_overheat_initiate_level_1;
     }
 
     if(obj_config_eeprom.overheat_level_5 > 0 && obj_config_eeprom.overheat_level_5 < 3) {
@@ -385,6 +378,11 @@ void readEEPROM() {
       i_spectral_wand_custom_saturation = obj_led_eeprom.barrel_spectral_saturation_custom;
     }
 
+    // Transfer custom color values to the Lighting library so they're available when rendering
+    LED_HSV barrelCustom = {i_spectral_wand_custom_colour, i_spectral_wand_custom_saturation, 255};
+    LightingManager::getInstance(CHAIN_BARREL).setCustomColorHSV(barrelCustom);
+    LightingManager::getInstance(CHAIN_VENT).setCustomColorHSV(barrelCustom);
+
     if(obj_led_eeprom.vent_light_auto_intensity > 0 && obj_led_eeprom.vent_light_auto_intensity < 3) {
       b_vent_light_control = (obj_led_eeprom.vent_light_auto_intensity > 1);
     }
@@ -427,6 +425,16 @@ void readEEPROM() {
       b_gpstar_audio_led_enabled = (obj_led_eeprom.gpstar_audio_led > 1);
       setAudioLED(b_gpstar_audio_led_enabled);
     }
+
+    if(obj_led_eeprom.rgb_clippard_enable > 0 && obj_led_eeprom.rgb_clippard_enable < 3) {
+      b_rgb_clippard = (obj_led_eeprom.rgb_clippard_enable > 1);
+    }
+
+    if(obj_led_eeprom.rgb_top_hat_enable > 0 && obj_led_eeprom.rgb_top_hat_enable < 3) {
+      b_rgb_top_hat = (obj_led_eeprom.rgb_top_hat_enable > 1);
+    }
+
+    setVUColorTheme(obj_led_eeprom.vu_color_theme);
   }
   else {
     // CRC doesn't match; let's clear the EEPROMs to be safe.
@@ -458,6 +466,8 @@ void saveLEDEEPROM() {
   uint8_t i_vent_light_stream_colours = b_vent_light_stream_colours ? 2 : 1; // 1 = Vent Light stream colours disabled, 2 = Vent Light stream colours enabled
   uint8_t i_rgb_vent_light = b_rgb_vent_light ? 2 : 1; // 1 = RGB Vent Light disabled, 2 = RGB Vent Light enabled
   uint8_t i_gpstar_audio_led = b_gpstar_audio_led_enabled ? 2 : 1; // 1 = GPStar Audio LED disabled, 2 = GPStar Audio LED enabled
+  uint8_t i_rgb_clippard_enable = b_rgb_clippard ? 2 : 1; // 1 = RGB Clippard disabled, 2 = RGB Clippard enabled
+  uint8_t i_rgb_top_hat_enable = b_rgb_top_hat ? 2 : 1; // 1 = RGB Top Hat disabled, 2 = RGB Top Hat enabled
 
   // Build the LED EEPROM object with the new data.
   objLEDEEPROM obj_led_eeprom = {
@@ -468,7 +478,10 @@ void saveLEDEEPROM() {
     i_bargraph_led_count,
     i_rgb_vent_light,
     i_vent_light_stream_colours,
-    i_gpstar_audio_led
+    i_gpstar_audio_led,
+    i_rgb_clippard_enable,
+    i_rgb_top_hat_enable,
+    vuMeter->getColorTheme()
   };
 
   // Save to the EEPROM.
@@ -488,7 +501,7 @@ void clearConfigEEPROM() {
 
 void saveConfigEEPROM() {
   // Convert the current EEPROM volume value into a percentage.
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // 1 = false, 2 = true.
   uint8_t i_cross_the_streams = (gpstarWand.isFiringModeCTS() || gpstarWand.isFiringModeCTSMix()) ? 2 : 1;

@@ -57,9 +57,9 @@
 
 .barrel-box {
   border-radius: 5px;
-  left: 268px;
+  left: 267px;
   height: 60px;
-  top: 338px;
+  top: 337px;
   width: 20px;
   z-index: 2;
 }
@@ -75,9 +75,9 @@
 
 .cyc-circle {
   border-radius: 50%;
-  left: 77.5px;
+  left: 76.5px;
   height: 140px;
-  top: 277px;
+  top: 276px;
   width: 140px;
   z-index: 2;
 }
@@ -85,7 +85,7 @@
 .cyc-circle::before {
   background-color: #fff;
   border-radius: 50%;
-  bottom: -5.5px;
+  bottom: -4.5px;
   content: "";
   height: 39px;
   left: 74.5px;
@@ -93,11 +93,49 @@
   width: 40px;
 }
 
+/* Lens animation now controlled by JavaScript, not CSS keyframes.
+   Opacity is set directly by the lens cycle timer. */
+
+/* Cyclotron Lens */
+.cyc-lens-1,
+.cyc-lens-2,
+.cyc-lens-3,
+.cyc-lens-4 {
+  border-radius: 50%;
+  height: 2px;
+  width: 2px;
+  opacity: 0;
+  z-index: 3;
+}
+
+.cyc-lens-1 {
+  left: 173px;
+  top: 317px;
+}
+
+.cyc-lens-2 {
+  left: 167px;
+  top: 363px;
+}
+
+.cyc-lens-3 {
+  left: 124px;
+  top: 363px;
+}
+
+.cyc-lens-4 {
+  left: 119px;
+  top: 317px;
+}
+
+/* Animation classes removed; JavaScript now controls lens visibility and opacity directly.
+   No CSS animation needed. */
+
 .filter-circle {
   border-radius: 50%;
-  left: 152px;
+  left: 151px;
   height: 41px;
-  top: 382.8px;
+  top: 381px;
   width: 40px;
   z-index: 3;
 }
@@ -122,8 +160,8 @@
 
 .safety-box {
   border-radius: 5px;
-  left: 305px;
-  height: 32px;
+  left: 303px;
+  height: 31px;
   top: 156px;
   width: 16px;
   z-index: 2;

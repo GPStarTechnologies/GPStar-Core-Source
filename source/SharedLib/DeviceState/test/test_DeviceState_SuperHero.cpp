@@ -19,6 +19,49 @@ protected:
     }
 };
 
+TEST_F(DeviceStateDefaultFixture, EncodesWandControlsInAgreedBitOrder) {
+    WandControlState controls{};
+
+    // The {} initialization sets every field to false.
+    EXPECT_EQ(serializeWandControlState(controls), 0);
+
+    // Set one field at a time; each adds its assigned bit value.
+    controls.activateUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 1);
+
+    controls.lowerToggleUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 3);
+
+    controls.upperToggleUp = true;
+    EXPECT_EQ(serializeWandControlState(controls), 7);
+
+    controls.intensifyPressed = true;
+    EXPECT_EQ(serializeWandControlState(controls), 15);
+
+    controls.barrelWingPressed = true;
+    EXPECT_EQ(serializeWandControlState(controls), 31);
+}
+
+TEST_F(DeviceStateDefaultFixture, DecodesWandControlsAndIgnoresReservedBits) {
+    WandControlState controls{};
+
+    // Exercise all 32 combinations of the five control bits.
+    for (uint16_t value = 0; value < 32; ++value) {
+        // Set all unused upper bits too; decoding must ignore them.
+        deserializeWandControlState(value | 0xFFE0, controls);
+
+        // Convert bitfields to bool so EXPECT_EQ can compare them.
+        EXPECT_EQ(bool(controls.activateUp), (value & FLAG_TOGGLE_ACTIVATE) != 0);
+        EXPECT_EQ(bool(controls.lowerToggleUp), (value & FLAG_TOGGLE_LOWER) != 0);
+        EXPECT_EQ(bool(controls.upperToggleUp), (value & FLAG_TOGGLE_UPPER) != 0);
+        EXPECT_EQ(bool(controls.intensifyPressed), (value & FLAG_BUTTON_INTENSIFY) != 0);
+        EXPECT_EQ(bool(controls.barrelWingPressed), (value & FLAG_BUTTON_BARREL_WING) != 0);
+
+        // Encoding again keeps the five control bits, not the unused bits.
+        EXPECT_EQ(serializeWandControlState(controls), value);
+    }
+}
+
 TEST_F(DeviceStateDefaultFixture, CanInstantiate) {
     SUCCEED(); // If we reach this point, instantiation succeeded.
 }
@@ -26,7 +69,7 @@ TEST_F(DeviceStateDefaultFixture, CanInstantiate) {
 // Confirms the expected defaults are set for this mode.
 TEST_F(DeviceStateDefaultFixture, ConstructorDefaults) {
     EXPECT_EQ(state.getSystemMode(), MODE_SUPER_HERO);
-    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_ON); // Always reported ON for Super Hero mode.
+    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_OFF);
     EXPECT_EQ(state.getSystemTheme(), SYSTEM_AFTERLIFE);
     EXPECT_FALSE(state.isTheme80s());
     EXPECT_TRUE(state.isThemeModern());
@@ -259,12 +302,11 @@ TEST_F(DeviceStateDefaultFixture, FiringModeChecks) {
 
 // Test red switch mode getter/setter
 TEST_F(DeviceStateDefaultFixture, IonArmSwitch) {
-    // Default in SUPER_HERO always reports ON
+    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_OFF);
+    EXPECT_TRUE(state.setIonArmSwitch(RED_SWITCH_ON));
     EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_ON);
-
-    // Changing red switch mode should have no effect in SUPER_HERO
     EXPECT_TRUE(state.setIonArmSwitch(RED_SWITCH_OFF));
-    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_ON);
+    EXPECT_EQ(state.getIonArmSwitch(), RED_SWITCH_OFF);
 }
 
 // Test vibration mode getter/setter
@@ -286,6 +328,7 @@ TEST_F(DeviceStateDefaultFixture, ExportToWandSyncData) {
     // Set up DeviceState with specific values
     state.setSystemTheme(SYSTEM_1984);
     state.setStreamMode(SPECTRAL);
+    state.setIonArmSwitch(RED_SWITCH_ON);
     state.setPowerLevel(LEVEL_3);
     state.setVibrationMode(VIBRATION_ALWAYS); // Mode changed, but won't be exported.
 
@@ -333,6 +376,7 @@ TEST_F(DeviceStateDefaultFixture, RoundTripWandSync) {
     state.setSystemTheme(SYSTEM_1984);
     state.setStreamMode(SLIME);
     state.setPowerLevel(LEVEL_3);
+    state.setIonArmSwitch(RED_SWITCH_OFF);
     state.setVibrationMode(VIBRATION_FIRING_ONLY); // Mode changed, but won't be exported.
 
     // Export to sync data
@@ -343,11 +387,14 @@ TEST_F(DeviceStateDefaultFixture, RoundTripWandSync) {
     DeviceState newState;
     newState.importData(syncData);
 
+    // Wand handles setting ion arm with a dedicated function; simulate this here
+    state.setIonArmSwitch(syncData.ionArmSwitch ? RED_SWITCH_ON : RED_SWITCH_OFF);
+
     // Values should match (considering type conversions)
     EXPECT_EQ(newState.getSystemMode(), MODE_SUPER_HERO);
     EXPECT_EQ(newState.getSystemTheme(), SYSTEM_1984);
     EXPECT_EQ(newState.getStreamMode(), SLIME);
-    EXPECT_EQ(newState.getIonArmSwitch(), RED_SWITCH_ON);
+    EXPECT_EQ(newState.getIonArmSwitch(), RED_SWITCH_OFF);
     EXPECT_EQ(newState.getPowerLevel(), LEVEL_3);
     EXPECT_EQ(newState.getVibrationMode(), VIBRATION_NEVER); // Expect the default for the state.
 }

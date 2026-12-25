@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -63,7 +63,7 @@ void readEEPROM() {
     // Successfully loaded a valid configuration, apply to other variables.
     toggleAudioBoost(blasterConfig.audioVolumeBoosted);
     i_volume_master_percentage = blasterConfig.defaultSystemVolume;
-    i_volume_master = getGainValue(i_volume_master_percentage);
+    i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_revert = i_volume_master;
     b_rgb_vent_light = blasterConfig.ventLightRGB;
     setAudioLED(blasterConfig.gpstarAudioLed);

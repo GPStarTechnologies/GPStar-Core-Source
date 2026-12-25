@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -20,10 +20,6 @@
 
 // Required for PlatformIO
 #include <Arduino.h>
-
-// Suppress warning about SPI hardware pins
-// Define this before including <FastLED.h>
-#define FASTLED_INTERNAL
 
 // Set to 1 to enable built-in debug messages via Serial device output.
 // Use with DEBUG_SEND_TO_CONSOLE and other DEBUG_'s in Configuration.h
@@ -48,7 +44,6 @@
 
 // 3rd-Party Libraries
 #include <millisDelay.h>
-#include <FastLED.h>
 #include <ezButton.h>
 #include <ht16k33.h>
 #include <Wire.h>
@@ -77,7 +72,8 @@ void sendDebug(const String& message) {
 #include <WebRouter.h>
 
 // Global instance of DeviceState class for the overall system.
-DeviceState gpstarSystem;
+DeviceState gpstarSystem; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates wand user inputs.
 
 // References to global instances of all preference/sync structs.
 extern PackPrefs packConfig;
@@ -86,10 +82,11 @@ extern SmokePrefs smokeConfig;
 extern AttenuatorSyncData attenuatorSyncData;
 
 // Local Files
+#include "LightConfig.h"
 #include "Configuration.h"
 #include "Header.h"
+#include "VU.h"
 #include "Bargraph.h"
-#include "Colours.h"
 #include "Serial.h"
 #include "Wireless.h"
 #include "Webhandler.h"
@@ -145,22 +142,22 @@ void AnimationTask(void *parameter) {
       debugln(uxTaskGetStackHighWaterMark(NULL));
     #endif
 
-    // Call this on each loop in case the user changed their preference.
-    if(b_invert_leds) {
-      // Flip the identification of the LEDs.
-      i_device_led[0] = 2; // Top
-      i_device_led[1] = 1; // Upper
-      i_device_led[2] = 0; // Lower
-    }
-    else {
-      // Use the expected order for the LEDs.
-      i_device_led[0] = 0; // Top
-      i_device_led[1] = 1; // Upper
-      i_device_led[2] = 2; // Lower
+    // Update LED mapping if the user's LED invert preference has changed.
+    // The manager only applies changes to the LED mapping only when the
+    // state differs from last call, avoiding redundant modifications.
+    LightingManager::getInstance().updateLEDMapping(b_invert_leds);
+
+    bool b_vu_active = vuMeter->updateState();
+
+    // Clear the VU output in the animation task before normal lighting takes over.
+    if(vuMeter->hasDisplayed() && (!b_playing_music || b_pack_on || b_wand_on)) {
+      vuMeter->clear();
     }
 
     // Update LEDs using appropriate colour scheme and environment vars.
-    if(b_enable_device_leds && b_pack_on) {
+    if(b_enable_device_leds && b_vu_active) {
+      vuMeter->draw();
+    } else if(b_enable_device_leds && b_pack_on) {
       // When device LEDs are enabled and pack is on, update them as necessary.
       updateBodyLEDs();
     } else {
@@ -172,15 +169,21 @@ void AnimationTask(void *parameter) {
     // Update bargraph elements, leveraging cyclotron speed modifier.
     // In reality this multiplier is a divisor to the standard delay.
     if(b_enable_bargraph) {
-      // When enabled, update the bargraph display.
-      bargraphUpdate(i_cyclotron_multiplier);
+      if(b_vu_active) {
+        if(BARGRAPH_STATE == BG_OFF) {
+          bargraphReset();
+        }
+        bargraphMusicVU();
+      } else {
+        bargraphUpdate(i_cyclotron_multiplier);
+      }
     } else {
       // When disabled, ensure the bargraph is turned off.
       bargraphOff();
     }
 
     // Update the device LEDs and restart the timer.
-    FastLED.show();
+    LightingManager::getInstance().show();
 
     vTaskDelay(8 / portTICK_PERIOD_MS); // 8ms delay
   }
@@ -235,12 +238,18 @@ void PreferencesTask(void *parameter) {
     // Return stored values if available, otherwise use a default value.
     encoder.setRotationInverted(preferences.getBool("invert_dial", false));
     b_left_toggle_inverted = preferences.getBool("invert_left_toggle", false);
-    b_right_toggle_inverted = preferences.getBool("invert_right_toggle, false");
+    b_right_toggle_inverted = preferences.getBool("invert_right_toggle", false);
     b_invert_leds = preferences.getBool("invert_led", false);
     b_grb_leds = preferences.getBool("grb_led", false);
     b_enable_buzzer = preferences.getBool("use_buzzer", true);
     b_enable_vibration = preferences.getBool("use_vibration", true);
     b_enable_bargraph = preferences.getBool("use_bargraph", true);
+    uint8_t storedSegments = preferences.getUChar("bargraph_segments", 28);
+    BARGRAPH_TYPE = (storedSegments == 30) ? SEGMENTS_30 : SEGMENTS_28;
+    i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
+    i_bargraph_steps = i_bargraph_elements / 2;
+    b_bargraph_inverted = preferences.getBool("bargraph_inverted", false);
+    vuMeter->setColorTheme(preferences.getUChar("vu_color_theme", VU_COLOR_THEME_DEFAULT));
     b_enable_device_leds = preferences.getBool("use_leds", true);
     b_overheat_feedback = preferences.getBool("use_overheat", true);
     b_firing_feedback = preferences.getBool("fire_feedback", false);
@@ -249,13 +258,11 @@ void PreferencesTask(void *parameter) {
 
     switch(preferences.getUChar("radiation_idle", 0)) {
       case 0:
+      default:
         RAD_LENS_IDLE = AMBER_PULSE;
       break;
       case 1:
         RAD_LENS_IDLE = ORANGE_FADE;
-      break;
-      case 2:
-        RAD_LENS_IDLE = RED_FADE;
       break;
     }
 
@@ -286,6 +293,7 @@ void PreferencesTask(void *parameter) {
       preferences.putBool("use_buzzer", b_enable_buzzer);
       preferences.putBool("use_vibration", b_enable_vibration);
       preferences.putBool("use_bargraph", b_enable_bargraph);
+      preferences.putUChar("vu_color_theme", vuMeter->getColorTheme());
       preferences.putBool("use_leds", b_enable_device_leds);
       preferences.putBool("use_overheat", b_overheat_feedback);
       preferences.putBool("fire_feedback", b_firing_feedback);
@@ -324,7 +332,7 @@ void SerialCommsTask(void *parameter) {
     if(PACK_CONN_STATE != PACK_CONNECTED) {
       if(ms_packsync.justFinished()) {
         // Tell the pack we are trying to sync.
-        attenuatorSerialSend(A_SYNC_START, PROTOCOL_SIGNATURE);
+        packSerialSend(A_SYNC_START, PROTOCOL_SIGNATURE);
 
         // Keep the on-board LED dark until sync'd.
         digitalWrite(BUILT_IN_LED, LOW);
@@ -458,12 +466,8 @@ void WiFiSetupTask(void *parameter) {
 }
 
 void setup() {
-  // RGB LEDs for effects (upper/lower) and user status (top).
-  FastLED.addLeds<NEOPIXEL, DEVICE_LED_PIN>(device_leds, DEVICE_NUM_LEDS).setCorrection(TypicalLEDStrip);
-  FastLED.setMaxRefreshRate(0); // Disable FastLED's blocking 2.5ms delay.
-
-  // Update all addressable LEDs to prevent stale LED states.
-  FastLED.show();
+  // Initialize the LED driver via the lighting manager abstraction layer.
+  LightingManager::getInstance().initializeDriver();
 
   Serial.begin(115200); // Serial monitor via USB connection.
 
@@ -508,6 +512,9 @@ void setup() {
   // Setup the bargraph after a brief delay.
   delay(10);
   setupBargraph();
+
+  // Initialize the VU Meter for music visualization
+  vuMeter = new LocalVUMeter();
 
   // Feedback devices (piezo buzzer and vibration motor)
   pinMode(BUZZER_PIN, OUTPUT);
