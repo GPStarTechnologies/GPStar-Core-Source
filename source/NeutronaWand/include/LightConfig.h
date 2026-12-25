@@ -32,6 +32,19 @@
 // Include global palette definitions
 #include <LightingPalettes.h>
 
+enum WAND_BARREL_LEDS : uint8_t {
+  UNKNOWN_BARREL, // Need this since EEPROM cannot read 0 values
+  HASBRO_BARREL,
+  FRUTTO_BARREL,
+  GPSTAR_BARREL,
+  GPSTAR_BARREL_II,
+  GPSTAR_BARREL_MINI
+};
+enum WAND_BARREL_LEDS WAND_BARREL_LED = GPSTAR_BARREL;
+const uint16_t i_barrel_firing_ramp_duration = 1000; // Barrel firing brightness ramp time in milliseconds.
+FadeRamp r_barrel_firing_fade; // Brightness ramp for barrel LEDs (for LED counts > 5).
+bool b_use_barrel_ramping = false; // Track whether barrel brightness ramping is used.
+
 // ============================================================================
 // LOCAL LIGHTING VARIABLES
 // ============================================================================
@@ -272,8 +285,50 @@ public:
 
   // Update LED display
   void show() {
+    if(assignedSlot == CHAIN_BARREL && b_use_barrel_ramping && r_barrel_firing_fade.isRunning()) {
+      uint8_t i_brightness = r_barrel_firing_fade.update(); // Advance the ramping for brightness.
+      if(i_brightness < 255) {
+        switch(WAND_BARREL_LED) {
+          case FRUTTO_BARREL:
+            showBarrelRamp(frutto_barrel, i_brightness);
+            return;
+          case GPSTAR_BARREL:
+            showBarrelRamp(gpstar_barrel, i_brightness);
+            return;
+          case GPSTAR_BARREL_II:
+            showBarrelRamp(gpstar_barrel_ii, i_brightness);
+            return;
+          default:
+          break;
+        }
+      }
+    }
+
     auto& pixels = getDevicePixels(assignedSlot);
     pixels.show(); // Pass through to the LED driver library to update LED states.
+  }
+
+  // Scale the barrel brightness for this frame without changing its stored colors.
+  void showBarrelRamp(const uint8_t* ledMap, uint8_t brightness) {
+    LED_RGB originalColors[48];
+
+    for(uint8_t i = 0; i < 48; i++) {
+      uint8_t i_index = PROGMEM_READU8(ledMap[i]);
+      originalColors[i] = getPixelColor(i_index);
+      // Use unsigned 16-bit products to avoid signed overflow on AVR.
+      LED_RGB scaled = {
+        static_cast<uint8_t>((static_cast<uint16_t>(originalColors[i].r) * brightness) / 255),
+        static_cast<uint8_t>((static_cast<uint16_t>(originalColors[i].g) * brightness) / 255),
+        static_cast<uint8_t>((static_cast<uint16_t>(originalColors[i].b) * brightness) / 255)
+      };
+      setPixelColor(i_index, scaled);
+    }
+
+    getDevicePixels(assignedSlot).show();
+
+    for(uint8_t i = 0; i < 48; i++) {
+      setPixelColor(PROGMEM_READU8(ledMap[i]), originalColors[i]);
+    }
   }
 
   // Returns a color-ordered RGB color for the Barrel (and possibly the Vent)

@@ -157,20 +157,15 @@ const uint16_t i_meson_blast_delay_level_2 = 245;
 const uint16_t i_meson_blast_delay_level_1 = 275;
 
 /*
- * How many LEDs are in your Neutrona Wand Barrel.
+ * How many LEDs are in the Neutrona Wand Barrel.
  * Default setting is 48 (Frutto/GPStar Neutrona Barrels).
- * Supported options: Hasbro (5), Frutto Technology (48 + Strobe Tip), GPStar Neturona Barrel (48 + 2 Strobe Tips), GPStar Neutrona Barrel II (48 + Strobe Tip + IR), and GPStar Barrel LED Mini (2)
+ * Supported Options:
+ *  - Hasbro (5), Frutto Technology (48 + Strobe Tip)
+ *  - GPStar Neturona Barrel (48 + 2 Strobe Tips)
+ *  - GPStar Neutrona Barrel II (48 + Strobe Tip + IR)
+ *  - GPStar Barrel LED Mini (2)
  */
 uint8_t i_num_barrel_leds = 48;
-enum WAND_BARREL_LEDS : uint8_t {
-  UNKNOWN_BARREL, // Need this since EEPROM cannot read 0 values
-  HASBRO_BARREL,
-  FRUTTO_BARREL,
-  GPSTAR_BARREL,
-  GPSTAR_BARREL_II,
-  GPSTAR_BARREL_MINI
-};
-enum WAND_BARREL_LEDS WAND_BARREL_LED = GPSTAR_BARREL;
 
 /*
  * Time in milliseconds for blinking the top white LED while the wand is on.

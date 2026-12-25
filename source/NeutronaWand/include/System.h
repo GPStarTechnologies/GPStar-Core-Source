@@ -1504,6 +1504,15 @@ void checkFiringTimers() {
 // Maintain shared firing timers on every board; infrared dispatch is ESP32-only.
 void firingEventStart() {
   i_firing_start_ms = millis();
+
+  // Reduces initial power draw by ramping barrel brightness from 50% to 100%.
+  r_barrel_firing_fade.init(128);
+  r_barrel_firing_fade.update(255, i_barrel_firing_ramp_duration, LINEAR);
+
+  // Apply the ramp only to the 48-LED barrel bodies, excluding their tips.
+  b_use_barrel_ramping = WAND_BARREL_LED == FRUTTO_BARREL ||
+                         WAND_BARREL_LED == GPSTAR_BARREL ||
+                         WAND_BARREL_LED == GPSTAR_BARREL_II;
 #ifdef ESP32
   sendInfraredTrigger(IR_TRIGGER_FIRING_START);
 #endif
@@ -1518,6 +1527,9 @@ void firingEventEnd() {
   resetInfraredTriggers();
 #endif
   i_firing_start_ms = 0;
+  // Stop applying the ramp; the next firing sequence starts it again at 50%.
+  r_barrel_firing_fade.reset(255);
+  b_use_barrel_ramping = false;
 }
 
 // Maintain shared CTS state and timing; dispatch the optional ESP32 infrared edge action.
