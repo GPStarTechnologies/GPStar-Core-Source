@@ -23,6 +23,7 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Declare the external binary data markers for embedded files.
 // Common Assets
@@ -434,20 +435,17 @@ String getEquipmentStatus() {
   }
 
   try {
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarPack.getModeName();
     jsonBody["modeID"] = gpstarPack.getSystemMode();
     jsonBody["theme"] = gpstarPack.getThemeName();
     jsonBody["themeID"] = gpstarPack.getSystemTheme();
-    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || WAND_CONN_STATE != WAND_CONNECTED);
-    jsonBody["smoke"] = b_smoke_enabled;
-    jsonBody["vibration"] = b_vibration_switch_on;
-    jsonBody["direction"] = b_clockwise;
     jsonBody["switch"] = gpstarPack.getIonArmSwitchState();
     jsonBody["pack"] = (PACK_STATE == MODE_ON ? "Powered" : "Idle");
-    jsonBody["ramping"] = b_pack_shutting_down;
     jsonBody["power"] = gpstarPack.getPowerLevelName();
     jsonBody["safety"] = gpstarPack.getBarrelStateName();
-    jsonBody["wand"] = (WAND_CONN_STATE == WAND_CONNECTED ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarPack.getStreamModeName();
     jsonBody["wandActivate"] = bool(wandControlState.activateUp);
@@ -474,11 +472,20 @@ String getEquipmentStatus() {
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Pack-Specific
+    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || WAND_CONN_STATE != WAND_CONNECTED);
+    jsonBody["smoke"] = b_smoke_enabled;
+    jsonBody["vibration"] = b_vibration_switch_on;
+    jsonBody["direction"] = b_clockwise;
+    jsonBody["ramping"] = b_pack_shutting_down;
+    jsonBody["wand"] = (WAND_CONN_STATE == WAND_CONNECTED ? "Connected" : "Not Connected");
     jsonBody["battVoltage"] = roundFloat(f_batt_volts);
     jsonBody["packTempC"] = roundFloat(f_temperature_c);
     jsonBody["packTempF"] = roundFloat(f_temperature_f);
     jsonBody["wandAmps"] = roundFloat(f_wand_amps);
     jsonBody["canChangeStream"] = canChangeStreamMode();
+
   }
   catch (...) {
   }
@@ -1658,12 +1665,12 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
     bool b_ssid_changed = false;
 
+    // Create Preferences object to handle non-volatile storage (NVS).
+    Preferences preferences;
+
     // Update the private network name ONLY if the new value differs from the current SSID.
     if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
       if(newSSID.length() >= 8 && newSSID.length() <= 32) {
-        // Create Preferences object to handle non-volatile storage (NVS).
-        Preferences preferences;
-
         // Accesses namespace in read/write mode.
         if(preferences.begin("credentials", false)) {
           #if defined(DEBUG_SEND_TO_CONSOLE)
@@ -1706,9 +1713,6 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     // Get the track listing from the text field.
     String songList = jsonBody["songList"].as<String>();
     bool b_list_err = false;
-
-    // Create Preferences object to handle non-volatile storage (NVS).
-    Preferences preferences;
 
     // Accesses namespace in read/write mode.
     if(preferences.begin("device", false)) {

@@ -23,6 +23,7 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Declare the external binary data markers for embedded files.
 // Common Assets
@@ -100,13 +101,14 @@ void registerWebRoutes(); // From Webrouting.h
 
 // Rounds a float to 2 decimal places.
 float roundFloat(float value) {
+  // Shifts the decimal point, rounds, then shifts back.
   return roundf(value * 100.0f) / 100.0f;
 }
 
 String getCyclotronState() {
   switch(i_cyclotron_multiplier) {
     case 1:
-       // Indicates an "idle" state, subject to the overheat status.
+      // Indicates an "idle" state, subject to the overheat status.
       return (b_overheating ? "Recovery" : "Normal");
     break;
     case 2:
@@ -425,22 +427,19 @@ String getEquipmentStatus() {
   String equipStatus;
   JsonDocument jsonBody;
 
+  // Only prepare status when not waiting on the pack
   if(PACK_CONN_STATE == PACK_CONNECTED) {
-    // Only prepare status when not waiting on the pack
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarSystem.getModeName();
     jsonBody["modeID"] = gpstarSystem.getSystemMode();
     jsonBody["theme"] = gpstarSystem.getThemeName();
     jsonBody["themeID"] = gpstarSystem.getSystemTheme();
-    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || !b_wand_connected);
-    jsonBody["smoke"] = b_smoke_enabled;
-    jsonBody["vibration"] = b_vibration_switch_on;
-    jsonBody["direction"] = b_clockwise;
     jsonBody["switch"] = gpstarSystem.getIonArmSwitchState();
     jsonBody["pack"] = (b_pack_on ? "Powered" : "Idle");
-    jsonBody["ramping"] = b_pack_shutting_down;
     jsonBody["power"] = gpstarSystem.getPowerLevelName();
     jsonBody["safety"] = gpstarSystem.getBarrelStateName();
-    jsonBody["wand"] = (b_wand_connected ? "Connected" : "Not Connected");
     jsonBody["wandPower"] = (b_wand_on ? "Powered" : "Idle");
     jsonBody["wandMode"] = gpstarSystem.getStreamModeName();
     jsonBody["wandActivate"] = bool(wandControlState.activateUp);
@@ -460,17 +459,27 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = "";
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = b_master_muted;
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Pack-Specific
+    jsonBody["vgMode"] = (wandConfig.defaultFiringMode == FLAG_VG_MODE || !b_wand_connected);
+    jsonBody["smoke"] = b_smoke_enabled;
+    jsonBody["vibration"] = b_vibration_switch_on;
+    jsonBody["direction"] = b_clockwise;
+    jsonBody["ramping"] = b_pack_shutting_down;
+    jsonBody["wand"] = (b_wand_connected ? "Connected" : "Not Connected");
     jsonBody["battVoltage"] = roundFloat(f_batt_volts);
     jsonBody["packTempC"] = roundFloat(f_temperature_c);
     jsonBody["packTempF"] = roundFloat(f_temperature_f);
     jsonBody["wandAmps"] = roundFloat(f_wand_amps);
     jsonBody["canChangeStream"] = canChangeStreamMode();
+
   }
 
   // Serialize JSON object to string.
@@ -662,9 +671,26 @@ void startWebServer() {
 
 // Send a debug event to connected clients via Server-Sent Events (SSE).
 void sendDebugEvent(const char* message) {
-  events.send(message, "debug", millis());
+  if(b_httpd_started) {
+    events.send(message, "debug", millis());
+  }
 }
 
+// Push the music VU data received from the Proton Pack via Server-Sent Events (SSE).
+// Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
+  if(b_httpd_started) {
+    JsonDocument jsonVU;
+    jsonVU["vu"] = i_vu;
+    jsonVU["pos"] = roundf(i_position / 255.0f * 1000.0f) / 1000.0f;
+    jsonVU["zone"] = i_zone;
+    String vuPayload;
+    serializeJson(jsonVU, vuPayload);
+    events.send(vuPayload.c_str(), "vu", millis());
+  }
+}
+
+// Send a motion event to connected clients via Server-Sent Events (SSE).
 void sendWandTelemetry() {
   if(b_httpd_started) {
     JsonDocument jsonTelemetry;
@@ -686,20 +712,6 @@ void sendNetworkStatus() {
   if(b_httpd_started) {
     // Push network status via Server-Sent Events to all connected clients.
     events.send(getNetworkStatus().c_str(), "network", millis());
-  }
-}
-
-// Push the music VU data received from the Proton Pack via Server-Sent Events (SSE).
-// Payload matches the Proton Pack's "vu" event: position is scaled from 0-255.
-void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position) {
-  if(b_httpd_started) {
-    JsonDocument jsonVU;
-    jsonVU["vu"] = i_vu;
-    jsonVU["pos"] = roundf(i_position / 255.0f * 1000.0f) / 1000.0f;
-    jsonVU["zone"] = i_zone;
-    String vuPayload;
-    serializeJson(jsonVU, vuPayload);
-    events.send(vuPayload.c_str(), "vu", millis());
   }
 }
 
@@ -1533,8 +1545,7 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
 
   if(c_music_track.toInt() != 0 && c_music_track.toInt() >= i_music_track_min) {
     uint16_t i_music_track = c_music_track.toInt();
-    debug(F("Web: Selected Music Track: "));
-    debugln(i_music_track);
+    debugln(String(F("Web: Selected Music Track: ")) + String(i_music_track));
     packSerialSend(A_MUSIC_PLAY_TRACK, i_music_track); // Inform the pack of the new track.
     request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
   }
@@ -1793,6 +1804,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
 
       preferences.end();
     }
+
     if(b_list_err) {
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated, but song list exceeds the 2,000 bytes maximum and was not saved."));
     } else if(b_ssid_changed) {

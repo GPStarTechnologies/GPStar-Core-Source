@@ -602,6 +602,16 @@ void handleCommonJS(AsyncWebServerRequest *request) {
   request->send(response); // Serve page content.
 }
 
+void handleContextHelp(AsyncWebServerRequest *request) {
+  // Serves the contextual help JSON file for web UI field descriptions.
+  debugln(F("Sending -> Help JSON"));
+  size_t i_file_len = embeddedFileSize(_binary_assets_help_json_gz_start, _binary_assets_help_json_gz_end);
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, _binary_assets_help_json_gz_start, i_file_len);
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  response->addHeader(HEADER_CONTENT_ENCODING, ENCODING_GZIP);
+  request->send(response);
+}
+
 void handleStylesheet(AsyncWebServerRequest *request) {
   // Used for the common stylesheet of the web server.
   debugln(F("Sending -> Main StyleSheet"));

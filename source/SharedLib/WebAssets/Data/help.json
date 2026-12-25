@@ -56,7 +56,7 @@
     "autoResetDelay": "Milliseconds before target automatically resets"
   },
   "infrared": {
-    "irWhileFiring": "Enables IR output while firing streams (disabled by default to preserve animation speeds).",
+    "irWhileFiring": "Enables IR output while firing streams (disabled by default to preserve animation speeds)."
   },
   "network": {
     "extEnabled": "Enables the device to connect to an external 2.4GHz WiFi network (e.g., your home network) instead of only operating as an access point.",

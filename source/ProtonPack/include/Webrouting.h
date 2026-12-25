@@ -118,7 +118,7 @@ void registerWebRoutes() {
   addSimpleRoute("/eeprom/wand", HTTP_DELETE, handleResetWandEEPROM, "Reset wand to factory defaults", "Resets wand settings to factory defaults", TAG_EEPROM);
 
   // System Status and Control
-  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS);
+  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS, buildEquipmentStatusSchema);
   addSimpleRoute("/wand/orientation", HTTP_PUT, handleRequestWandOrientation, "Request wand orientation", "Requests the latest wand orientation", TAG_SYSTEM);
   addSimpleRoute("/restart", HTTP_DELETE, handleRestart, "Restart device", "Performs a restart of the device", TAG_SYSTEM, RESP_NO_CONTENT_RESTART);
 

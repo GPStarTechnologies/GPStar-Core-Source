@@ -23,6 +23,7 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
+#include <WebResponses.h>
 
 // Extern declaration for global infrared handler
 extern InfraredManager* irManager;
@@ -39,12 +40,12 @@ const char* const IR_TRIGGER_EVENT_NAMES[IR_TRIGGER_EVENT_COUNT] = {
 // Declare the external binary data markers for embedded files.
 // Common Assets
 #include "../../SharedLib/WebAssets/CommonAssets.h"
-// common.js
-extern const uint8_t _binary_assets_common_js_gz_start[];
-extern const uint8_t _binary_assets_common_js_gz_end[];
 // geometry.stl
 extern const uint8_t _binary_assets_geometry_stl_gz_start[];
 extern const uint8_t _binary_assets_geometry_stl_gz_end[];
+// common.js
+extern const uint8_t _binary_assets_common_js_gz_start[];
+extern const uint8_t _binary_assets_common_js_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -60,21 +61,21 @@ extern const uint8_t _binary_assets_three_min_js_gz_end[];
 // device.html
 extern const uint8_t _binary_assets_device_html_gz_start[];
 extern const uint8_t _binary_assets_device_html_gz_end[];
-// infrared.html
-extern const uint8_t _binary_assets_infrared_html_gz_start[];
-extern const uint8_t _binary_assets_infrared_html_gz_end[];
 // network.html
 extern const uint8_t _binary_assets_network_html_gz_start[];
 extern const uint8_t _binary_assets_network_html_gz_end[];
 // password.html
 extern const uint8_t _binary_assets_password_html_gz_start[];
 extern const uint8_t _binary_assets_password_html_gz_end[];
-// smoke.html
-extern const uint8_t _binary_assets_smoke_html_gz_start[];
-extern const uint8_t _binary_assets_smoke_html_gz_end[];
+// infrared.html
+extern const uint8_t _binary_assets_infrared_html_gz_start[];
+extern const uint8_t _binary_assets_infrared_html_gz_end[];
 // wand.html
 extern const uint8_t _binary_assets_wand_html_gz_start[];
 extern const uint8_t _binary_assets_wand_html_gz_end[];
+// smoke.html
+extern const uint8_t _binary_assets_smoke_html_gz_start[];
+extern const uint8_t _binary_assets_smoke_html_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -122,6 +123,23 @@ float roundFloat(float value) {
 float roundDouble(double value) {
   // Shifts the decimal point, rounds, then shifts back.
   return (float)round(value * 1000.0) / 1000.0;
+}
+String getCyclotronState() {
+  switch(i_cyclotron_multiplier) {
+    case 1:
+      // Indicates an "idle" state, subject to the overheat status.
+      return (WAND_ACTION_STATUS == ACTION_OVERHEATING ? "Recovery" : "Normal");
+    break;
+    case 2:
+      return "Active"; // After throwing a stream for an extended period.
+    break;
+    case 3:
+      return "Warning"; // Considered to be in a "pre-overheat" state.
+    break;
+    default:
+      return "Critical"; // For anything above a 3x speed increase.
+    break;
+  }
 }
 
 String getSensorState() {
@@ -292,46 +310,6 @@ String getDeviceConfig() {
   return equipSettings;
 }
 
-String getSmokeConfig() {
-  // Prepare a JSON object with information we have gleaned from the system.
-  String equipSettings;
-  JsonDocument jsonBody;
-
-  try {
-    // Provide a flag to indicate prefs were received via serial coms.
-    jsonBody["prefsAvailable"] = true; // Always true for the immediate device.
-
-    // Return current powered state for pack and wand.
-    jsonBody["packPowered"] = (b_pack_on || b_pack_shutting_down || gpstarWand.isPackActiveModeOriginal());
-    jsonBody["wandPowered"] = (WAND_STATUS == MODE_ON);
-    jsonBody["wandConnected"] = (WAND_CONN_STATE == PACK_CONNECTED);
-
-    // Neutrona Wand
-
-    // Power Level 5
-    jsonBody["overheatLevel5"] = smokeConfig.overheatLevel5; // true|false
-    jsonBody["overheatDelay5"] = smokeConfig.overheatDelay5; // 2-60 Seconds
-    // Power Level 4
-    jsonBody["overheatLevel4"] = smokeConfig.overheatLevel4; // true|false
-    jsonBody["overheatDelay4"] = smokeConfig.overheatDelay4; // 2-60 Seconds
-    // Power Level 3
-    jsonBody["overheatLevel3"] = smokeConfig.overheatLevel3; // true|false
-    jsonBody["overheatDelay3"] = smokeConfig.overheatDelay3; // 2-60 Seconds
-    // Power Level 2
-    jsonBody["overheatLevel2"] = smokeConfig.overheatLevel2; // true|false
-    jsonBody["overheatDelay2"] = smokeConfig.overheatDelay2; // 2-60 Seconds
-    // Power Level 1
-    jsonBody["overheatLevel1"] = smokeConfig.overheatLevel1; // true|false
-    jsonBody["overheatDelay1"] = smokeConfig.overheatDelay1; // 2-60 Seconds
-  }
-  catch (...) {
-  }
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, equipSettings);
-  return equipSettings;
-}
-
 String getWandConfig() {
   // Prepare a JSON object with information we have gleaned from the system.
   String equipSettings;
@@ -406,6 +384,46 @@ String getWandConfig() {
   return equipSettings;
 }
 
+String getSmokeConfig() {
+  // Prepare a JSON object with information we have gleaned from the system.
+  String equipSettings;
+  JsonDocument jsonBody;
+
+  try {
+    // Provide a flag to indicate prefs were received via serial coms.
+    jsonBody["prefsAvailable"] = true; // Always true for the immediate device.
+
+    // Return current powered state for pack and wand.
+    jsonBody["packPowered"] = (b_pack_on || b_pack_shutting_down || gpstarWand.isPackActiveModeOriginal());
+    jsonBody["wandPowered"] = (WAND_STATUS == MODE_ON);
+    jsonBody["wandConnected"] = (WAND_CONN_STATE == PACK_CONNECTED);
+
+    // Neutrona Wand
+
+    // Power Level 5
+    jsonBody["overheatLevel5"] = smokeConfig.overheatLevel5; // true|false
+    jsonBody["overheatDelay5"] = smokeConfig.overheatDelay5; // 2-60 Seconds
+    // Power Level 4
+    jsonBody["overheatLevel4"] = smokeConfig.overheatLevel4; // true|false
+    jsonBody["overheatDelay4"] = smokeConfig.overheatDelay4; // 2-60 Seconds
+    // Power Level 3
+    jsonBody["overheatLevel3"] = smokeConfig.overheatLevel3; // true|false
+    jsonBody["overheatDelay3"] = smokeConfig.overheatDelay3; // 2-60 Seconds
+    // Power Level 2
+    jsonBody["overheatLevel2"] = smokeConfig.overheatLevel2; // true|false
+    jsonBody["overheatDelay2"] = smokeConfig.overheatDelay2; // 2-60 Seconds
+    // Power Level 1
+    jsonBody["overheatLevel1"] = smokeConfig.overheatLevel1; // true|false
+    jsonBody["overheatDelay1"] = smokeConfig.overheatDelay1; // 2-60 Seconds
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, equipSettings);
+  return equipSettings;
+}
+
 String getEquipmentStatus() {
   // Prepare a JSON object with information we have gleaned from the system.
   String equipStatus;
@@ -420,7 +438,9 @@ String getEquipmentStatus() {
   }
 
   try {
-    jsonBody["standalone"] = b_wand_standalone;
+    initializeEquipmentStatus(jsonBody);
+
+    // Common Status Properties
     jsonBody["mode"] = gpstarWand.getModeName();
     jsonBody["modeID"] = gpstarWand.getSystemMode();
     jsonBody["theme"] = gpstarWand.getThemeName(getSystemYearMode());
@@ -440,6 +460,7 @@ String getEquipmentStatus() {
     jsonBody["crossedStreams"] = (b_firing && b_firing_cross_streams);
     jsonBody["lockout"] = b_wand_mash_lockout;
     jsonBody["cable"] = (b_ribbon_cable_attached ? "Connected" : "Disconnected");
+    jsonBody["cyclotron"] = getCyclotronState();
     jsonBody["cyclotronLid"] = b_pack_cyclotron_lid_on;
     jsonBody["temperature"] = (WAND_ACTION_STATUS == ACTION_OVERHEATING ? "Venting" : "Normal");
     jsonBody["musicPlaying"] = b_playing_music;
@@ -447,12 +468,16 @@ String getEquipmentStatus() {
     jsonBody["musicLooping"] = b_repeat_track;
     jsonBody["musicShuffled"] = b_shuffle_tracks;
     jsonBody["musicCurrent"] = i_current_music_track;
+    jsonBody["musicTitle"] = s_song_title;
     jsonBody["musicStart"] = i_music_track_min;
     jsonBody["musicEnd"] = i_music_track_max;
     jsonBody["volMuted"] = (i_volume_master == i_volume_abs_min);
     jsonBody["volMaster"] = i_volume_master_percentage;
     jsonBody["volEffects"] = i_volume_effects_percentage;
     jsonBody["volMusic"] = i_volume_music_percentage;
+
+    // Wand-Specific
+    jsonBody["standalone"] = b_wand_standalone;
     jsonBody["sensors"] = getSensorState();
   }
   catch (...) {

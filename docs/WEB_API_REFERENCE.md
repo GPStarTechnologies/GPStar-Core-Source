@@ -6,6 +6,8 @@ All web-enabled devices expose behavior which can be managed via RESTful API end
 
 As of the v6.1.1 release, all devices will now directly self-report their available API's in a standard format called [OpenAPI](https://swagger.io/specification/) which is widely understood by many services across the internet, meaning the data can be integrated easily with a large variety of services and tools, if desired. The specification for the APIs is produced using the OpenAPI 3.x specification and can be obtained directly via `GET /openapi.json`
 
+The pack, Wand, and Attenuator include a shared `/status` response schema. Fields unavailable on a device are `null`; the Attenuator returns `null` for the whole response while disconnected from the pack.
+
 A new HTML page has also been added to every device which can display the API's, along with a description of their purpose, and a means to directly run the API from your web browser. To access this special page you will need to navigate to this location for your device: `GET /swaggerui`
 
 **Note:** This page uses a CDN to download the necessary SwaggerUI stylesheets and JavaScript libraries from the internet, meaning it may be necessary to switch between the private WiFi of the device and a network interface that allows access to the internet at least to download the contents. Ideally this is best done using a computer which may have both a wired and WiFi interface, so that you can connect wirelessly to your device while handling internet downloads via the wired interface.

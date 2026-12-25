@@ -87,7 +87,7 @@ function initializeHelp(section) {
           const parent = element.closest(".setting");
           if (parent) {
             // Find the label text
-            const label = parent.querySelector("b, .label");
+            const label = parent.querySelector("b, .label, label[for]");
             let labelText = fieldId; // Fallback to field ID
 
             if (label) {
