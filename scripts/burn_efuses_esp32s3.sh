@@ -125,8 +125,6 @@ fi
 
 echo "This script will permanently burn the following eFuses on your ESP32-S3-N16R8:"
 echo "  - UART_PRINT_CONTROL = 3 (disables UART0 boot debug, enables GPIO46)"
-echo "  - VDD_SPI_FORCE = 1 (Forces VDD_SPI to use eFuse value, enables GPIO45)"
-echo "  - VDD_SPI_TIEH = 1 (Sets VDD_SPI to use VDD3P3_RTC for power, as default)"
 echo "  - DIS_PAD_JTAG = 1 (disables JTAG on GPIO39-42, enables GPIO3)"
 echo "WARNING: THIS OPERATION IS IRREVERSIBLE!"
 read -p "Are you sure you want to continue? (yes/NO): " CONFIRM
@@ -135,7 +133,7 @@ if [[ "$CONFIRM" != "yes" ]]; then
   exit 0
 fi
 
-# Burn UART_PRINT_CONTROL
+# Burn UART_PRINT_CONTROL and DIS_PAD_JTAG
 BURN_CMD=("$ESPEFUSE_BIN" --chip esp32s3 --do-not-confirm --port "$PORT" burn-efuse UART_PRINT_CONTROL 3 DIS_PAD_JTAG 1)
 echo "Burning UART_PRINT_CONTROL using: ${BURN_CMD[*]}"
 "${BURN_CMD[@]}"

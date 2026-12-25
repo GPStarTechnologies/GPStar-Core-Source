@@ -171,8 +171,8 @@
             setValue("password", selected.password || "");
 
             // Double negation ensures the value is a boolean.
-            // eg. true if staticIP is truthy, false otherwise.
-            if (!!selected.staticIP) {
+            // eg. true if useStaticIP is truthy, false otherwise.
+            if (!!selected.useStaticIP) {
               setToggle("useStaticIP", true);
               enableEl("address");
               enableEl("subnet");
@@ -203,7 +203,7 @@
               setToggle("extEnabled", settings.active.enabled);
               setValue("ssid", settings.active.ssid || "");
               setValue("password", settings.active.password || "");
-              setToggle("staticIP", settings.active.staticIP || false);
+              setToggle("useStaticIP", settings.active.useStaticIP || false);
               setValue("address", settings.active.address || "");
               setValue("subnet", settings.active.subnet || "");
               setValue("gateway", settings.active.gateway || "");
@@ -426,7 +426,7 @@
             enabled: wEnabled,
             ssid: wSSID,
             password: wPassword,
-            staticIP: wStatic || false,
+            useStaticIP: wStatic || false,
             address: wAddress || "",
             subnet: wSubnet || "",
             gateway: wGateway || "",

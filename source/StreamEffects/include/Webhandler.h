@@ -1028,14 +1028,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

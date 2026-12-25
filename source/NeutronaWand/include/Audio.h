@@ -1192,6 +1192,14 @@ void checkMusicAdvance() {
         break;
 
         case MUSIC_STATE_WAITING:
+          // Playback stays active during the normal gap between tracks.
+          // If stopped during the gap, cancel the pending automatic advance.
+          if(!b_playing_music) {
+            i_wait_counter = 0;
+            music_state = MUSIC_STATE_IDLE;
+            break;
+          }
+
           // Waiting for audio device to settle between tracks.
           // Increment counter on each 250ms task execution.
           i_wait_counter++;

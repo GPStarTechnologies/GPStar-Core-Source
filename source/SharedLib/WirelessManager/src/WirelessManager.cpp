@@ -482,7 +482,7 @@ void WirelessManager::getExtWifiNetworkAsJson(JsonObject& obj) const {
   obj["enabled"] = extWifiEnabled;
   obj["ssid"] = extWifiNetworkName;
   obj["password"] = extWifiPassword;
-  obj["staticIP"] = extWifiStaticIP;
+  obj["useStaticIP"] = extWifiStaticIP;
   obj["address"] = extWifiAddress.toString();
   obj["subnet"] = extWifiSubnet.toString();
   obj["gateway"] = extWifiGateway.toString();
@@ -848,14 +848,14 @@ uint8_t WirelessManager::getPreferredNetworkCount() {
  * Inputs:
  *   - ssid: Network SSID
  *   - password: Network password
- *   - staticIP: Whether to use static IP configuration
+ *   - useStaticIP: Whether to use static IP configuration
  *   - address: Static IP address (optional)
  *   - subnet: Subnet mask (optional)
  *   - gateway: Gateway IP (optional)
  * Outputs:
  *   - bool: True if successfully added/updated, false if list is full or error occurred.
  */
-bool WirelessManager::savePreferredNetwork(const String& ssid, const String& password, bool staticIP, const String& address, const String& subnet, const String& gateway) {
+bool WirelessManager::savePreferredNetwork(const String& ssid, const String& password, bool useStaticIP, const String& address, const String& subnet, const String& gateway) {
   if (ssid.length() < 2 || password.length() < 8) {
     return false;
   }
@@ -873,7 +873,7 @@ bool WirelessManager::savePreferredNetwork(const String& ssid, const String& pas
   for (JsonVariant network : networks) {
     if (network["ssid"].as<String>() == ssid) {
       network["password"] = password;
-      network["staticIP"] = staticIP;
+      network["useStaticIP"] = useStaticIP;
       network["address"] = address;
       network["subnet"] = subnet;
       network["gateway"] = gateway;
@@ -894,7 +894,7 @@ bool WirelessManager::savePreferredNetwork(const String& ssid, const String& pas
   JsonObject newNetwork = networks.add<JsonObject>();
   newNetwork["ssid"] = ssid;
   newNetwork["password"] = password;
-  newNetwork["staticIP"] = staticIP;
+  newNetwork["useStaticIP"] = useStaticIP;
   newNetwork["address"] = address;
   newNetwork["subnet"] = subnet;
   newNetwork["gateway"] = gateway;

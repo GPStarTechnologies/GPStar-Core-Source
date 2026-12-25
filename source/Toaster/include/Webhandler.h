@@ -207,7 +207,9 @@ void buildAnimationJson(JsonObject& animationObj) {
     // Find the last actuator that was triggered up to the current frame (search backwards from currentFrame)
     // This shows the most recent trigger during playback, updating as we progress through the animation
     uint8_t lastRecordedActuator = 0;
-    for(int16_t i = (int16_t)currentFrame; i >= 0; i--) {
+    // Never search beyond the last frame in the recording buffer.
+    uint16_t lastFrame = currentFrame < ANIM_MAX_FRAMES ? currentFrame : ANIM_MAX_FRAMES - 1;
+    for(int16_t i = (int16_t)lastFrame; i >= 0; i--) {
       if(currentAnimation.data.frames[i] > 0) {
         lastRecordedActuator = currentAnimation.data.frames[i];
         break;
@@ -1418,14 +1420,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

@@ -182,7 +182,7 @@ class WirelessManager {
     String getPreferredNetworks();
     bool applyPreferredNetwork(uint8_t index);
     uint8_t getPreferredNetworkCount();
-    bool savePreferredNetwork(const String& ssid, const String& password, bool staticIP, const String& address = "", const String& subnet = "", const String& gateway = "");
+    bool savePreferredNetwork(const String& ssid, const String& password, bool useStaticIP, const String& address = "", const String& subnet = "", const String& gateway = "");
     bool removePreferredNetwork(uint8_t index);
     bool hasPreferredNetwork(const String& ssid);
     int8_t getPreferredNetworkIndex(const String& ssid);

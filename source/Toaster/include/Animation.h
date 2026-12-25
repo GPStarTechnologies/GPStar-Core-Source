@@ -404,6 +404,12 @@ inline bool loadAnimationFromNVS(uint8_t animIndex) {
  * Loads from NVS, sets state to PLAYBACK, captures wall time
  */
 inline bool startPlayback(uint8_t animIndex, TriggerSource triggerSource) {
+  // Preserve the active recording until the user stops it.
+  if (currentAnimation.state == ANIM_RECORDING) {
+    debugln(F("Cannot start animation playback while recording"));
+    return false;
+  }
+
   if (!loadAnimationFromNVS(animIndex)) {
     return false;
   }
