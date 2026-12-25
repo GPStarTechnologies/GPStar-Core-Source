@@ -25,94 +25,95 @@
 // JSON Includes
 #include <ArduinoJson.h>
 
-// Create a standard JSON body for the Pack, Wand, an Attenuator devices.
+// Create a standard JSON body for the Pack, Wand, and Attenuator devices.
+// These typed defaults also define the OpenAPI status schema.
 void initializeEquipmentStatus(JsonDocument& status) {
   // Common Status Properties
-  status["mode"] = nullptr;
-  status["modeID"] = nullptr;
-  status["theme"] = nullptr;
-  status["themeID"] = nullptr;
-  status["switch"] = nullptr;
-  status["pack"] = nullptr;
-  status["power"] = nullptr;
-  status["safety"] = nullptr;
-  status["wandPower"] = nullptr;
-  status["wandMode"] = nullptr;
-  status["wandActivate"] = nullptr;
-  status["wandLowerToggle"] = nullptr;
-  status["wandUpperToggle"] = nullptr;
-  status["wandIntensify"] = nullptr;
-  status["wandBarrelWing"] = nullptr;
-  status["firing"] = nullptr;
-  status["crossedStreams"] = nullptr;
-  status["lockout"] = nullptr;
-  status["cable"] = nullptr;
-  status["cyclotron"] = nullptr;
-  status["cyclotronLid"] = nullptr;
-  status["temperature"] = nullptr;
-  status["musicPlaying"] = nullptr;
-  status["musicPaused"] = nullptr;
-  status["musicLooping"] = nullptr;
-  status["musicShuffled"] = nullptr;
-  status["musicCurrent"] = nullptr;
-  status["musicTitle"] = nullptr;
-  status["musicStart"] = nullptr;
-  status["musicEnd"] = nullptr;
-  status["volMuted"] = nullptr;
-  status["volMaster"] = nullptr;
-  status["volEffects"] = nullptr;
-  status["volMusic"] = nullptr;
+  status["mode"] = "";
+  status["modeID"] = 0;
+  status["theme"] = "";
+  status["themeID"] = 0;
+  status["switch"] = "";
+  status["pack"] = "";
+  status["power"] = "";
+  status["safety"] = "";
+  status["wandPower"] = "";
+  status["wandMode"] = "";
+  status["wandActivate"] = false;
+  status["wandLowerToggle"] = false;
+  status["wandUpperToggle"] = false;
+  status["wandIntensify"] = false;
+  status["wandBarrelWing"] = false;
+  status["firing"] = "";
+  status["crossedStreams"] = false;
+  status["lockout"] = false;
+  status["cable"] = "";
+  status["cyclotron"] = "";
+  status["cyclotronLid"] = false;
+  status["temperature"] = "";
+  status["musicPlaying"] = false;
+  status["musicPaused"] = false;
+  status["musicLooping"] = false;
+  status["musicShuffled"] = false;
+  status["musicCurrent"] = 0;
+  status["musicTitle"] = "";
+  status["musicStart"] = 0;
+  status["musicEnd"] = 0;
+  status["volMuted"] = false;
+  status["volMaster"] = 0;
+  status["volEffects"] = 0;
+  status["volMusic"] = 0;
 
   // Pack-Specific
-  status["vgMode"] = nullptr;
-  status["smoke"] = nullptr;
-  status["vibration"] = nullptr;
-  status["direction"] = nullptr;
-  status["ramping"] = nullptr;
-  status["wand"] = nullptr;
-  status["battVoltage"] = nullptr;
-  status["packTempC"] = nullptr;
-  status["packTempF"] = nullptr;
-  status["wandAmps"] = nullptr;
-  status["canChangeStream"] = nullptr;
+  status["vgMode"] = false;
+  status["smoke"] = false;
+  status["vibration"] = false;
+  status["direction"] = false;
+  status["ramping"] = false;
+  status["wand"] = "";
+  status["battVoltage"] = 0.0f;
+  status["packTempC"] = 0.0f;
+  status["packTempF"] = 0.0f;
+  status["wandAmps"] = 0.0f;
+  status["canChangeStream"] = false;
 
   // Wand-Specific
-  status["standalone"] = nullptr;
-  status["sensors"] = nullptr;
+  status["standalone"] = false;
+  status["sensors"] = "";
 }
 
-void addEquipmentStatusSchemaFields(JsonObject& properties, const char* const* fields, size_t count, const char* type) {
-  for(size_t i = 0; i < count; i++) {
-    JsonObject field = properties[fields[i]].to<JsonObject>();
-    field["type"] = type;
-    field["nullable"] = true;
+// Generic schema build for a JSON object (infers datatypes via properties).
+void buildObjectSchema(JsonObjectConst sourceBody, JsonObject& schema) {
+  schema["type"] = "object";
+  JsonObject properties = schema["properties"].to<JsonObject>();
+
+  for(JsonPairConst field : sourceBody) {
+    JsonVariantConst value = field.value();
+    const char* type = nullptr;
+
+    if(value.is<const char*>()) {
+      type = "string";
+    }
+    else if(value.is<bool>()) {
+      type = "boolean";
+    }
+    else if(value.is<int>()) {
+      type = "integer";
+    }
+    else if(value.is<float>()) {
+      type = "number";
+    }
+
+    if(type != nullptr) {
+      JsonObject property = properties[field.key()].to<JsonObject>();
+      property["type"] = type;
+    }
   }
 }
 
+// Dedicated schema builder for the default equipment status object.
 void buildEquipmentStatusSchema(JsonObject& schema) {
-  const char* const stringFields[] = {
-    "mode", "theme", "switch", "pack", "power", "safety", "wandPower", "wandMode",
-    "firing", "cable", "cyclotron", "temperature", "musicTitle", "wand", "sensors"
-  };
-  const char* const integerFields[] = {
-    "modeID", "themeID", "musicCurrent", "musicStart", "musicEnd",
-    "volMaster", "volEffects", "volMusic"
-  };
-  const char* const numberFields[] = {
-    "battVoltage", "packTempC", "packTempF", "wandAmps"
-  };
-  const char* const booleanFields[] = {
-    "wandActivate", "wandLowerToggle", "wandUpperToggle", "wandIntensify", "wandBarrelWing",
-    "crossedStreams", "lockout", "cyclotronLid", "musicPlaying", "musicPaused", "musicLooping",
-    "musicShuffled", "volMuted", "vgMode", "smoke", "vibration", "direction", "ramping",
-    "canChangeStream", "standalone"
-  };
-
-  schema["type"] = "object";
-  schema["nullable"] = true;
-  JsonObject properties = schema["properties"].to<JsonObject>();
-  addEquipmentStatusSchemaFields(properties, stringFields, sizeof(stringFields) / sizeof(stringFields[0]), "string");
-  addEquipmentStatusSchemaFields(properties, integerFields, sizeof(integerFields) / sizeof(integerFields[0]), "integer");
-  addEquipmentStatusSchemaFields(properties, numberFields, sizeof(numberFields) / sizeof(numberFields[0]), "number");
-  addEquipmentStatusSchemaFields(properties, booleanFields, sizeof(booleanFields) / sizeof(booleanFields[0]), "boolean");
+  JsonDocument equipmentStatus;
+  initializeEquipmentStatus(equipmentStatus);
+  buildObjectSchema(equipmentStatus.as<JsonObjectConst>(), schema);
 }
