@@ -114,6 +114,7 @@ struct objConfigEEPROM {
   uint8_t disable_lid_detection; // Enable/disable cyclotron lid detection (useful for DIY packs).
   uint8_t fadeout_idle_sounds; // Enable/disable fading out of idle SFX after booting.
   uint8_t fadeout_idle_delay; // How long before the idle fadeout takes place (20-60 seconds).
+  uint8_t lite_device;
 };
 
 /*
@@ -336,6 +337,10 @@ void readEEPROM() {
     uint16_t i_eepromConfigAddress = i_eepromAddress + sizeof(objLEDEEPROM);
 
     EEPROM.get(i_eepromConfigAddress, obj_config_eeprom);
+
+    if(obj_config_eeprom.lite_device == HASLAB_WAND || obj_config_eeprom.lite_device == GPSTAR_WAND) {
+      packConfig.liteDevice = (WAND_TYPES)obj_config_eeprom.lite_device;
+    }
 
     if(obj_config_eeprom.brass_startup_loop > 0 && obj_config_eeprom.brass_startup_loop < 3) {
       b_brass_startup_loop = (obj_config_eeprom.brass_startup_loop > 1);
@@ -737,7 +742,8 @@ void saveConfigEEPROM() {
     i_use_ribbon_cable,
     i_disable_lid_detection,
     i_fadeout_idle_sounds,
-    i_fadeout_idle_delay
+    i_fadeout_idle_delay,
+    (uint8_t)packConfig.liteDevice
   };
 
   // Save and update our object in the EEPROM.

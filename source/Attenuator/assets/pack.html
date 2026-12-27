@@ -56,6 +56,13 @@
           <option value="5">Motorized Cyclotron</option>
         </select>
       </div>
+      <div class="setting select-row">
+        <label for="liteDevice">Connected Wand:</label>
+        <select id="liteDevice" name="liteDevice">
+          <option selected value="0">Haslab Wand</option>
+          <option value="1">GPStar Wand</option>
+        </select>
+      </div>
       <div class="setting">
         <label class="toggle-switchy" data-text="yesno" data-label="left">
           <input id="overheatLightsOff" name="overheatLightsOff" type="checkbox" />
@@ -548,6 +555,7 @@
         setValue("defaultPackVolume", settings.defaultPackVolume || 100);
         setHtml("masterVolOut", getValue("defaultPackVolume"));
         setValue("packVibration", settings.packVibration || 4);
+        setValue("liteDevice", settings.liteDevice || 0);
         setToggle("fadeoutIdleSounds", settings.fadeoutIdleSounds);
         setValue("fadeoutIdleDelay", settings.fadeoutIdleDelay || 30);
         setHtml("fadeoutDelayOut", getValue("fadeoutIdleDelay"));
@@ -699,6 +707,7 @@
           currentYearThemePack: getInt("currentYearThemePack") || 4,
           defaultPackVolume: getInt("defaultPackVolume") || 100,
           packVibration: getInt("packVibration") || 4,
+          liteDevice: getInt("liteDevice") || 0,
           fadeoutIdleSounds: getToggle("fadeoutIdleSounds"),
           fadeoutIdleDelay: getInt("fadeoutIdleDelay") || 30,
           brassStartupLoop: getToggle("brassStartupLoop"),

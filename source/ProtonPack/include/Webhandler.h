@@ -223,7 +223,6 @@ String getPackConfig() {
     // Use the device-reported values so we can fine-tune the UI options.
     jsonBody["esp32Pack"] = packConfig.isESP32;
     jsonBody["enableWiFiDefault"] = packConfig.enableWiFiDefault;
-    jsonBody["isWiFiEnabled"] = packConfig.isWiFiEnabled;
     jsonBody["resetWifiPassword"] = false;
     jsonBody["gpstarAudio"] = (i_audio_version > 1);
 
@@ -239,6 +238,7 @@ String getPackConfig() {
     jsonBody["fadeoutIdleSounds"] = packConfig.fadeoutIdleSounds; // true|false
     jsonBody["fadeoutIdleDelay"] = packConfig.fadeoutIdleDelay; // 20-60
     jsonBody["packVibration"] = packConfig.packVibration; // [1=ALWAYS,2=FIRING,3=NEVER,4=TOGGLE,5=MOTORIZED_CYCLOTRON]
+    jsonBody["liteDevice"] = packConfig.liteDevice; // [0=Haslab,1=GPStar]
     jsonBody["brassStartupLoop"] = packConfig.brassStartupLoop; // true|false
     jsonBody["ribbonCableAlarm"] = packConfig.ribbonCableAlarm; // true|false
     jsonBody["wandQuickBootup"] = packConfig.wandQuickBootup; // true|false
@@ -1774,6 +1774,7 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
       packConfig.defaultYearThemePack = (SYSTEM_THEMES)jsonBody["defaultYearThemePack"].as<uint8_t>();
       packConfig.currentYearThemePack = (SYSTEM_THEMES)jsonBody["currentYearThemePack"].as<uint8_t>();
       packConfig.packVibration = (VIBRATION_MODES)jsonBody["packVibration"].as<uint8_t>();
+      packConfig.liteDevice = (WAND_TYPES)jsonBody["liteDevice"].as<uint8_t>();
       packConfig.fadeoutIdleDelay = jsonBody["fadeoutIdleDelay"].as<uint8_t>();
       packConfig.defaultPackVolume = jsonBody["defaultPackVolume"].as<uint8_t>();
       if(jsonBody["vuColorTheme"].is<uint8_t>() && VUMeter::isValidVUColorTheme(jsonBody["vuColorTheme"].as<uint8_t>())) {
@@ -1808,7 +1809,6 @@ AsyncCallbackJsonWebHandler *handleSavePackConfig = new AsyncCallbackJsonWebHand
 
       // GPStar II WiFi Toggles
       packConfig.enableWiFiDefault = extractBoolFromJson(jsonBody, "enableWiFiDefault", packConfig.enableWiFiDefault);
-      packConfig.isWiFiEnabled = extractBoolFromJson(jsonBody, "isWiFiEnabled", packConfig.isWiFiEnabled);
       packConfig.resetWifiPassword = extractBoolFromJson(jsonBody, "resetWifiPassword", packConfig.resetWifiPassword);
 
       // Numeric fields - Cyclotron Lid options

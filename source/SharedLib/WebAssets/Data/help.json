@@ -78,6 +78,7 @@
     "defaultYearThemePack": "Sets which movie era theme the pack uses by default at startup: System Toggle (determined by switch inside cyclotron cavity), 1984 (GB1), 1989 (GB2), Afterlife, or Frozen Empire.",
     "currentYearThemePack": "Immediately changes the active theme without restarting: 1984 (GB1), 1989 (GB2), Afterlife, or Frozen Empire.",
     "packVibration": "Controls when the pack's vibration motor activates: Always, When Firing, Never, Via Toggle (determined by switch inside cyclotron cavity), or Motorized Cyclotron (for driving external motor relay).",
+    "liteDevice": "Specify the type of Neutrona Wand plugged into the LITE port for power-detection purposes. Select 'Haslab' for a fully stock Haslab (Spengler or 1984). Select 'GPStar' for any form of GPStar.",
     "overheatLightsOff": "When enabled, all pack lights turn off during an overheat event before the cooldown sequence.",
     "overheatStrobeNF": "When enabled, causes the N-Filter LED to strobe rapidly during an overheat event.",
     "overheatSyncToFan": "When enabled, the smoke machine and fan will come on at the exact same time rather than having the smoke machine start before the fan.",

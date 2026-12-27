@@ -76,10 +76,6 @@ void initializeEquipmentStatus(JsonDocument& status) {
   status["packTempF"] = 0.0f;
   status["wandAmps"] = 0.0f;
   status["canChangeStream"] = false;
-
-  // Wand-Specific
-  status["standalone"] = false;
-  status["sensors"] = "";
 }
 
 // Generic schema build for a JSON object (infers datatypes via properties).

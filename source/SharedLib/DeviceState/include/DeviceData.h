@@ -24,6 +24,12 @@
 #include "Themes.h"
 #include "Vibration.h"
 
+// Wand electronics types supported by the system.
+enum WAND_TYPES : uint8_t {
+  HASLAB_WAND = 0,
+  GPSTAR_WAND = 1
+};
+
 // Preferences for the Proton Pack device.
 // All bool values are treated as bits and purposefully placed at the end of the struct to ensure proper and efficient packing.
 struct __attribute__((packed)) PackPrefs {
@@ -31,6 +37,7 @@ struct __attribute__((packed)) PackPrefs {
   SYSTEM_THEMES defaultYearThemePack = SYSTEM_TOGGLE_SWITCH; // [1=TOGGLE,2=1984,3=1989,4=AFTERLIFE,5=FROZEN_EMPIRE]
   SYSTEM_THEMES currentYearThemePack = SYSTEM_AFTERLIFE; // [2=1984,3=1989,4=AFTERLIFE,5=FROZEN_EMPIRE]
   VIBRATION_MODES packVibration = VIBRATION_DEFAULT; // [1=ALWAYS,2=FIRING_ONLY,3=NEVER,4=DEFAULT,5=CYCLOTRON_MOTOR]
+  WAND_TYPES liteDevice = HASLAB_WAND; // [0=Haslab,1=GPStar]
   uint8_t defaultPackVolume = 50; // 5-100
   uint8_t fadeoutIdleDelay = 30; // 20-60
   uint8_t ledCycLidCount = 12; // Cyclotron Lid LED Count [12,20,36,40]
@@ -165,6 +172,8 @@ struct __attribute__((packed)) WandControlState {
 // Data for synchronizing the Neutrona Wand.
 // All bool values treated as bits and are purposefully placed at the end of the struct to ensure proper and efficient packing.
 struct __attribute__((packed)) WandSyncData {
+  WandSyncData() : vibrationToggle(false) {}
+
   SYSTEM_MODES systemMode = MODE_SUPER_HERO;
   SYSTEM_THEMES systemTheme = SYSTEM_AFTERLIFE;
   uint8_t streamFlags = FLAG_PROTON;

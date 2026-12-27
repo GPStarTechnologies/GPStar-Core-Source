@@ -131,9 +131,9 @@ struct PowerMeter {
   float RawPower = 0;     // W - Calculation of power based on raw V*A values (non-smoothed)
   float AvgPower = 0;     // A - Running average from the RawPower value (smoothed)
   uint16_t PowerReadDelay = 20; // How often (ms) to read levels for changes
-  unsigned long LastRead = 0;     // Used to calculate Ah consumed since battery power-on
-  unsigned long ReadTick = 0;     // Difference of current read time - last read
-  millisDelay ReadTimer;          // Timer for reading latest values from power meter
+  unsigned long LastRead = 0;   // Used to calculate Ah consumed since battery power-on
+  unsigned long ReadTick = 0;   // Difference of current read time - last read
+  millisDelay ReadTimer;        // Timer for reading latest values from power meter
 };
 
 // Create instances of the PowerMeter object.
@@ -341,17 +341,10 @@ void doPackPowerReading() {
  *   - Standard technique for time-series analysis
  */
 
-// Take actions based on current power state, specifically when there is no GPStar Neutrona Wand connected.
-void updateWandPowerState() {
-  static uint8_t si_update; // Static var to keep up with update requests for responding to the latest readings.
-  si_update = (si_update + 1) % 20; // Keep a count of updates, rolling over every 20th time.
-
-  // Every X updates send the averaged, stable value which would determine a state change.
-  // This is called whenever the power meter is available--for wand hot-swapping purposes.
-  // Data is sent as integer so this is sent multiplied by 100 to get 2 decimal precision.
-  if(si_update == 0) {
-    f_wand_amps = f_sliding_window[19] * 100;
-    attenuatorSerialSend(A_WAND_POWER_AMPS, f_wand_amps);
+// Take actions based on current power state, but only when there is a stock Haslab Neutrona Wand connected.
+void applyPowerStateActions() {
+  if(packConfig.liteDevice != HASLAB_WAND) {
+    return; // Guard against executing changes when a non-stock wand is attached.
   }
 
   // Handle packside overheat sequence.
@@ -541,6 +534,21 @@ void updateWandPowerState() {
   }
 }
 
+// Read the latest wand power data and report as necessary to connected devices.
+void updateWandPowerState() {
+  const uint8_t i_update_interval = (packConfig.liteDevice == HASLAB_WAND) ? 20 : 40;
+  static uint8_t si_update; // Static var to keep up with update requests for responding to the latest readings.
+  si_update = (si_update + 1) % i_update_interval; // Keep a count of updates, rolling over at the selected interval.
+
+  // Every X updates send the averaged, stable value which would determine a state change.
+  // This is called whenever the power meter is available--for wand hot-swapping purposes.
+  // Data is sent as integer so this is sent multiplied by 100 to get 2 decimal precision.
+  if(si_update == 0) {
+    f_wand_amps = f_sliding_window[19] * 100;
+    attenuatorSerialSend(A_WAND_POWER_AMPS, f_wand_amps);
+  }
+}
+
 // Send latest voltage value to the Attenuator, if connected.
 void updatePackPowerState() {
   f_batt_volts = packReading.BusVoltage;
@@ -593,11 +601,17 @@ void wandPowerDisplay() {
 // Check the available timers for reading power meter data.
 void checkPowerMeter() {
   if(wandReading.ReadTimer.justFinished()) {
+    doWandPowerReading(); // Get latest V/A readings.
+    updateWandPowerState(); // Send data to other devices.
+
     // Only perform GPStar Lite functions if a GPStar Neutrona Wand is not connected/syncing.
     if(WAND_CONN_STATE != WAND_CONNECTED && WAND_CONN_STATE != WAND_SYNCING) {
-      doWandPowerReading(); // Get latest V/A readings.
-      wandPowerDisplay(); // Show values on serial plotter.
-      updateWandPowerState(); // Take action on V/A values.
+      wandPowerDisplay(); // Report values to a serial plotter, when activated.
+
+      // Take appropriate action only when a Haslab wand is set as the attached device.
+      if(packConfig.liteDevice == HASLAB_WAND) {
+        applyPowerStateActions();
+      }
     }
     else {
       // If previously started via the power meter but a GPStar wand is connected,
