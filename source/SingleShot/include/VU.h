@@ -56,10 +56,25 @@ class LocalVUMeter : public VUMeter {
     millisDelay ms_music_vu_draw;
 
   public:
-    // Music is playing, not paused, and the device is off and idle.
+    // Determines when the VU data is actively read and reported across serial devices.
     bool isVUActive() const override {
-      return b_playing_music && !b_music_paused && DEVICE_STATUS == MODE_OFF
-        && (DEVICE_ACTION_STATUS == ACTION_IDLE || DEVICE_ACTION_STATUS == ACTION_OFF);
+    #ifdef ESP32
+      // Music is playing (includes paused state).
+      return b_playing_music;
+    #else
+      // Music is playing (includes paused state), and device is powered off.
+      return b_playing_music && DEVICE_STATUS == MODE_OFF
+            && (DEVICE_ACTION_STATUS == ACTION_IDLE || DEVICE_ACTION_STATUS == ACTION_OFF);
+    #endif
+    }
+
+    // Determines when the VU data is utilized for display via LEDs as a jukebox mode.
+    bool isVUDisplayed() const override {
+      if(isVUActive()) {
+        return DEVICE_STATUS == MODE_OFF && (DEVICE_ACTION_STATUS == ACTION_IDLE || DEVICE_ACTION_STATUS == ACTION_OFF);
+      }
+
+      return false; // Fallback response when VU data is not actively being read.
     }
 
     // Processes a changed VU reading from the local audio device.
@@ -91,7 +106,7 @@ class LocalVUMeter : public VUMeter {
 
     // Updates the bargraph and mini cyclotron LEDs based on current VU level
     void draw() {
-      if(!isVUActive()) {
+      if(!isVUDisplayed()) {
         return; // Only update when VU display is active
       }
 
@@ -138,14 +153,12 @@ void clearMusicVU() {
  * Updates VU data from the local GPStar Audio device when available.
  */
 void LocalVUMeter::pollMusicVU() {
-#ifdef ESP32
   if(isVUActive() && AUDIO_DEVICE == AUDIO_GPSTAR_ADV && i_audio_version >= 112) {
     uint8_t i_vu = audio.getVu();
     if(i_vu != vuData.vu) {
       VUMeter::update(i_vu, millis());
     }
   }
-#endif
 }
 
 /*
@@ -155,7 +168,7 @@ void LocalVUMeter::pollMusicVU() {
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool LocalVUMeter::updateState() {
-  if(!isVUActive()) {
+  if(!isVUDisplayed()) {
     return false;
   }
 
@@ -164,6 +177,10 @@ bool LocalVUMeter::updateState() {
 }
 
 void LocalVUMeter::drawCyclotron() {
+  if(!isVUDisplayed()) {
+    return;
+  }
+
   const uint8_t i_rows = i_num_cyclotron_leds - 1;
   uint8_t i_zone = min((uint8_t)(getDisplayPosition() * VU_ZONE_COUNT), VU_ZONE_MAX);
   uint8_t i_lit_rows = getDisplaySegments(i_rows);

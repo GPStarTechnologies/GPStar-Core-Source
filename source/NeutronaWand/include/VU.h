@@ -63,16 +63,31 @@ class LocalVUMeter : public VUMeter {
     void drawBarrel();
 
   public:
-    // Music is playing, not paused, and the wand and any connected pack are off.
+    // Determines when the VU data is actively read and reported across serial devices.
     bool isVUActive() const override {
-      // Only show music VU while playback is active and the wand is off and idle.
-      if(!b_playing_music || b_music_paused || WAND_STATUS != MODE_OFF ||
-         (WAND_ACTION_STATUS != ACTION_IDLE && WAND_ACTION_STATUS != ACTION_OFF)) {
-        return false;
+    #ifdef ESP32
+      // Music is playing (includes paused state), which may come from the pack or wand.
+      return b_playing_music;
+    #else
+      // Only report music VU while playback is active (from pack or wand) and the wand is off and idle.
+      return b_playing_music && WAND_STATUS == MODE_OFF &&
+            (WAND_ACTION_STATUS == ACTION_IDLE || WAND_ACTION_STATUS == ACTION_OFF);
+    #endif
+    }
+
+    // Determines when the VU data is utilized for display via LEDs as a jukebox mode.
+    bool isVUDisplayed() const override {
+      if(isVUActive()) {
+        // Only show music VU while playback is active and the wand is off and idle.
+        if(WAND_STATUS != MODE_OFF || (WAND_ACTION_STATUS != ACTION_IDLE && WAND_ACTION_STATUS != ACTION_OFF)) {
+          return false;
+        }
+
+        // Standalone playback has no pack to check; connected playback requires the pack to be off.
+        return b_wand_standalone || (!b_pack_on && !b_pack_shutting_down);
       }
 
-      // Standalone playback has no pack to check; connected playback requires the pack to be off.
-      return b_wand_standalone || (!b_pack_on && !b_pack_shutting_down);
+      return false; // Fallback response when VU data is not actively being read.
     }
 
     // Polls the local audio device and updates the VU data when the level changes.
@@ -110,7 +125,7 @@ class LocalVUMeter : public VUMeter {
 
     // Updates the bargraph and barrel LEDs based on current VU level
     void draw() {
-      if(!isVUActive()) {
+      if(!isVUDisplayed()) {
         return; // Only update when VU display is active
       }
 
@@ -150,7 +165,7 @@ void clearMusicVU() {
 }
 
 bool LocalVUMeter::pollMusicVU() {
-  if(!isVUActive()) {
+  if(!b_wand_standalone || !isVUActive()) {
     return false;
   }
 
@@ -186,7 +201,7 @@ void LocalVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool LocalVUMeter::updateState() {
-  if(!isVUActive()) {
+  if(!isVUDisplayed()) {
     return false;
   }
 

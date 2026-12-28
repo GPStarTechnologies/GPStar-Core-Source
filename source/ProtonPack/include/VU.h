@@ -78,10 +78,25 @@ class LocalVUMeter : public VUMeter {
     static uint8_t vuBrightness(uint8_t i_base, uint8_t i_zone);
 
   public:
-    // Override with pack-specific variables and state checks.
+    // Determines when the VU data is actively read and reported across serial devices.
     bool isVUActive() const override {
+    #ifdef ESP32
+      // Music is playing (includes paused state).
+      return b_playing_music;
+    #else
       // Music is playing (includes paused state), and pack is powered off (and not ramping down).
       return b_playing_music && (PACK_STATE == MODE_OFF && !b_ramp_down);
+    #endif
+    }
+
+    // Determines when the VU data is utilized for display via LEDs as a jukebox mode.
+    bool isVUDisplayed() const override {
+      if(isVUActive()) {
+        // The pack is powered off (and not ramping down).
+        return (PACK_STATE == MODE_OFF && !b_ramp_down);
+      }
+
+      return false; // Fallback response when VU data is not actively being read.
     }
 
     // Obtains the latest VU data from the audio library's serial buffer and updates properties accordingly.
@@ -288,7 +303,7 @@ uint8_t LocalVUMeter::vuBrightness(uint8_t i_base, uint8_t i_zone) {
 // Lights the Power Cell LEDs up to the displayed VU level, which rises and falls one LED at a time toward i_vu_pcell_target.
 // Colour follows the loudness: see vuLedColour(). Brightness follows the loudness: see vuBrightness().
 void LocalVUMeter::drawPowercell() {
-  if(!isVUActive()) {
+  if(!isVUDisplayed()) {
     return;
   }
 
@@ -342,7 +357,7 @@ void LocalVUMeter::drawPowercell() {
 // Lids of 20 or more LEDs show two bars: the right bar runs from top right down to bottom right, and the left bar runs from top left down to bottom left.
 // Smaller lids (4 or 12 LEDs) pulse together instead, with every LED lit at the same level.
 void LocalVUMeter::drawCyclotron() {
-  if(!isVUActive() || i_cyclotron_num_leds == 0) {
+  if(!isVUDisplayed() || i_cyclotron_num_leds == 0) {
     return;
   }
 
@@ -430,7 +445,7 @@ void LocalVUMeter::drawCyclotron() {
 // Lights the Inner Cyclotron cake LEDs up to the displayed VU level, using the same attack/release timing and colour ramp as the lid.
 // The LEDs run from the first cake LED through the last in sequence, one LED per step of the level.
 void LocalVUMeter::drawInnerCake() {
-  if(!isVUActive() || b_cyclotron_lid_on || i_inner_cyclotron_cake_num_leds == 0) {
+  if(!isVUDisplayed() || b_cyclotron_lid_on || i_inner_cyclotron_cake_num_leds == 0) {
     return;
   }
 

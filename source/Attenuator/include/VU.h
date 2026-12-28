@@ -60,9 +60,25 @@ class LocalVUMeter : public VUMeter {
     uint8_t i_applied_vu_theme = VU_COLOR_THEME_DEFAULT;
 
   public:
-    // Music is playing, not paused, and the pack and wand are off.
+    // Determines when the VU data is actively read and reported across serial devices.
     bool isVUActive() const override {
-      return b_playing_music && !b_music_paused && !b_pack_on && !b_pack_shutting_down && !b_wand_on;
+    #ifdef ESP32
+      // Music is playing (includes paused state).
+      return b_playing_music;
+    #else
+      // Music is playing (includes paused state), and the pack and wand are off.
+      return b_playing_music && !b_pack_on && !b_pack_shutting_down && !b_wand_on;
+    #endif
+    }
+
+    // Determines when the VU data is utilized for display via LEDs as a jukebox mode.
+    bool isVUDisplayed() const override {
+      if(isVUActive()) {
+        // The pack is powered off (and not ramping down) and wand is off.
+        return !b_pack_on && !b_pack_shutting_down && !b_wand_on;
+      }
+
+      return false; // Fallback response when VU data is not actively being read.
     }
 
     // Updates VU meter with new VU data from the pack
@@ -97,7 +113,7 @@ class LocalVUMeter : public VUMeter {
 
     // Updates the upper/lower LED colors based on current VU level and selected palette.
     void draw() {
-      if(!isVUActive()) {
+      if(!isVUDisplayed()) {
         return; // Only update when VU display is active
       }
 
@@ -151,7 +167,7 @@ void LocalVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
  * Returns true if VU mode is currently active, false otherwise.
  */
 bool LocalVUMeter::updateState() {
-  if(!isVUActive()) {
+  if(!isVUDisplayed()) {
     return false;
   }
 

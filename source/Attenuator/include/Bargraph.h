@@ -97,7 +97,7 @@ void bargraphOff() {
 }
 
 void bargraphMusicVU() {
-  if(!b_bargraph_present || !vuMeter->isVUActive()) {
+  if(!b_bargraph_present || !vuMeter->isVUDisplayed()) {
     return;
   }
 

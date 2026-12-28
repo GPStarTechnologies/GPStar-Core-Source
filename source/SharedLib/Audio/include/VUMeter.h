@@ -120,8 +120,15 @@ class VUMeter {
     // Expected range: 0 or greater. Higher values make the kick fade faster.
     float f_kick_decay_per_sec;
 
-    // Base default is inactive. Device-specific subclasses override this to report whether their meter is active.
+    // Determine if the VU data is actively being read, base default is inactive.
+    // Device-specific subclasses override this to report whether their meter is active.
     virtual bool isVUActive() const {
+      return false;
+    }
+
+    // Determine if the VU data is being displayed via LEDs, base default is inactive.
+    // Device-specific subclasses override this to report whether their meter is active.
+    virtual bool isVUDisplayed() const {
       return false;
     }
 

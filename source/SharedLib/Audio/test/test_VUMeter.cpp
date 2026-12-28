@@ -24,6 +24,7 @@ TEST_F(VUMeterFixture, CanInstantiate) {
 
 TEST_F(VUMeterFixture, IsInactiveByDefault) {
   EXPECT_FALSE(vuMeter.isVUActive());
+  EXPECT_FALSE(vuMeter.isVUDisplayed());
 }
 
 TEST_F(VUMeterFixture, AcceptsValidThemesAndRetainsThemeOnInvalidInput) {
