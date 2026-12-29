@@ -70,6 +70,9 @@ void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
 
       // Assume ion arm switch must be off.
       changeIonArmSwitchState(false);
+
+      // Force a call to check action state to immediately shut off.
+      checkWandAction();
     break;
 
     case A_ENABLE_WAND_WIFI:
