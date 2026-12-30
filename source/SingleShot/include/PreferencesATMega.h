@@ -67,6 +67,7 @@ void readEEPROM() {
     i_volume_revert = i_volume_master;
     b_rgb_vent_light = blasterConfig.ventLightRGB;
     setAudioLED(blasterConfig.gpstarAudioLed);
+    setVUColorTheme(blasterConfig.vuColorTheme);
   }
   else {
     // Failed to load valid config; reset to defaults

@@ -128,4 +128,5 @@ struct __attribute__((packed)) UserDeviceConfig {
   bool audioVolumeBoosted = false; // Whether audio is boosted by +10dB or not.
   uint8_t defaultSystemVolume = STARTUP_VOLUME; // Sets the default system volume percentage (0-100).
   VIBRATION_MODES deviceVibration = VIBRATION_FIRING_ONLY; // Sets the vibration mode (default: only when firing).
+  uint8_t vuColorTheme = 1; // Use the index for the expected default VU meter color theme.
 } blasterConfig;

@@ -92,6 +92,7 @@ void readEEPROM() {
     i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_revert = i_volume_master;
     setAudioLED(blasterConfig.gpstarAudioLed);
+    setVUColorTheme(blasterConfig.vuColorTheme);
   }
   else {
     // Failed to load valid config; reset to defaults

@@ -1366,6 +1366,7 @@ void handleChangeVUTheme(AsyncWebServerRequest *request) {
         if(i_theme >= 0 && i_theme <= UINT8_MAX && segment == String(i_theme)) {
           // Set to the new VU theme (DOES NOT SAVE PERMANENTLY!)
           if(vuMeter->setColorTheme((uint8_t)i_theme)) {
+            blasterConfig.vuColorTheme = i_theme;
             request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
             return;
           }

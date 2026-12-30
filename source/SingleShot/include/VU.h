@@ -143,6 +143,9 @@ void setVUColorTheme(uint8_t i_theme) {
   if(!vuMeter->setColorTheme(i_theme)) {
     sendDebug(F("Invalid VU color theme"));
   }
+  else {
+    blasterConfig.vuColorTheme = i_theme;
+  }
 }
 
 /*
