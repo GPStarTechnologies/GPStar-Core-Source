@@ -1476,7 +1476,7 @@ void handleMasterVolumeSet(AsyncWebServerRequest *request) {
         uint8_t volume = abs(segment.toInt());
 
         // Validate and constrain to 0-100 range
-        if(volume <= 100) {
+        if(volume >=0 && volume <= 100) {
           // Set volume directly to the specified level
           if(setMasterVolumePercentage(volume)) {
             request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
@@ -1567,7 +1567,7 @@ void handleLoopMusicTrack(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Invalid Looping Option"));
-  request->send(HTTP_STATUS_400, MIME_JSON, "Invalid Looping Option"); // 400 Bad Request
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid Looping Option")); // 400 Bad Request
 }
 
 void handleShuffleMusicTracks(AsyncWebServerRequest *request) {
@@ -1592,7 +1592,7 @@ void handleShuffleMusicTracks(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Invalid Shuffle Option"));
-  request->send(HTTP_STATUS_400, MIME_JSON, "Invalid Shuffle Option"); // 400 Bad Request
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid Shuffle Option")); // 400 Bad Request
 }
 
 void handleSelectMusicTrack(AsyncWebServerRequest *request) {
@@ -1613,6 +1613,35 @@ void handleSelectMusicTrack(AsyncWebServerRequest *request) {
     // Tell the user why the requested action failed.
     request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid track number requested")); // 400 Bad Request
   }
+}
+
+void handleChangeVUTheme(AsyncWebServerRequest *request) {
+  debugln(F("Web: Change VU Theme"));
+
+  String s_path = request->url();
+  if(s_path.length() > 0) {
+    int lastSlash = s_path.lastIndexOf('/');
+    if(lastSlash >= 0 && lastSlash < s_path.length() - 1) {
+      String segment = s_path.substring(lastSlash + 1);
+
+      // Check if segment is a valid number (0 is valid, or toInt() returns non-zero)
+      if(segment == "0" || segment.toInt() != 0) {
+        uint8_t i_theme = segment.toInt();
+
+        // Validate and constrain to available theme option range
+        if(i_theme >= 0 && i_theme <= UINT8_MAX && segment == String(i_theme)) {
+          // Set to the new VU theme (DOES NOT SAVE PERMANENTLY!)
+          if(vuMeter->setColorTheme((uint8_t)i_theme)) {
+            request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  debugln(F("Invalid Theme Selection"));
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid Theme Selection")); // 400 Bad Request
 }
 
 void handleSaveAllEEPROM(AsyncWebServerRequest *request) {

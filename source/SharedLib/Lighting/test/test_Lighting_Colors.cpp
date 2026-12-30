@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include "Lighting.h"
+#include "LightingPalettes.h"
 
 // ============================================================================
 // Test Fixture
@@ -52,6 +53,32 @@ TEST_F(LightingColorsFixture, StaticColor_Blue_HasCorrectHSV) {
 TEST_F(LightingColorsFixture, StaticColor_Black_HasZeroValues) {
     LED_HSV hsv = lighting.getColorHSV(C_BLACK, 255, 255);
     EXPECT_EQ(hsv.v, 0);      // Black = no brightness (overrides param)
+}
+
+TEST_F(LightingColorsFixture, DisabledVUPaletteContainsOnlyBlack) {
+    LED_Palette8 palette = getPaletteVUForTheme(0);
+    for(ColorID color : palette.colors) {
+        EXPECT_EQ(color, C_BLACK);
+        EXPECT_EQ(lighting.getColorHSV(color).v, 0);
+    }
+}
+
+TEST_F(LightingColorsFixture, VUThemeIndicesSelectTheirPalettes) {
+    LED_Palette8 expected[] = {getPaletteVUDefault(), getPaletteVUFlames(), getPaletteVUFrost()};
+    for(uint8_t theme = 1; theme <= 3; theme++) {
+        LED_Palette8 actual = getPaletteVUForTheme(theme);
+        for(uint8_t i = 0; i < 8; i++) {
+            EXPECT_EQ(actual.colors[i], expected[theme - 1].colors[i]);
+        }
+    }
+}
+
+TEST_F(LightingColorsFixture, InvalidVUThemeUsesDefaultPalette) {
+    LED_Palette8 actual = getPaletteVUForTheme(255);
+    LED_Palette8 expected = getPaletteVUDefault();
+    for(uint8_t i = 0; i < 8; i++) {
+        EXPECT_EQ(actual.colors[i], expected.colors[i]);
+    }
 }
 
 TEST_F(LightingColorsFixture, StaticColor_White_HasZeroSaturation) {

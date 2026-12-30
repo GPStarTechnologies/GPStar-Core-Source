@@ -28,7 +28,8 @@ TEST_F(VUMeterFixture, IsInactiveByDefault) {
 }
 
 TEST_F(VUMeterFixture, AcceptsValidThemesAndRetainsThemeOnInvalidInput) {
-  for(VUColorTheme i_theme : {VU_COLOR_THEME_DEFAULT, VU_COLOR_THEME_FLAMES, VU_COLOR_THEME_FROST}) {
+  EXPECT_EQ(vuMeter.getColorTheme(), VU_COLOR_THEME_DEFAULT);
+  for(VUColorTheme i_theme : {VU_COLOR_THEME_DISABLED, VU_COLOR_THEME_DEFAULT, VU_COLOR_THEME_FLAMES, VU_COLOR_THEME_FROST}) {
     EXPECT_TRUE(vuMeter.setColorTheme(i_theme));
     EXPECT_EQ(vuMeter.getColorTheme(), i_theme);
   }
@@ -179,6 +180,27 @@ TEST_F(VUMeterFixture, MapsDisplayEndpointsToSegments) {
   EXPECT_EQ(vuMeter.getDisplaySegments(5), 5);
   EXPECT_EQ(vuMeter.getDisplaySegments(28), 28);
   EXPECT_EQ(vuMeter.getDisplaySegments(30), 30);
+}
+
+TEST_F(VUMeterFixture, DisabledThemeHidesSegmentsWithoutStoppingUpdates) {
+  vuMeter.setData(100, 5, 255);
+  vuMeter.updateDisplayPosition(100, 0, 0);
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 5);
+
+  ASSERT_TRUE(vuMeter.setColorTheme(VU_COLOR_THEME_DISABLED));
+  EXPECT_EQ(vuMeter.getDisplaySegments(0), 0);
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 0);
+  EXPECT_FALSE(vuMeter.setColorTheme(255));
+  EXPECT_EQ(vuMeter.getColorTheme(), VU_COLOR_THEME_DISABLED);
+
+  vuMeter.setData(50, 2, 128);
+  vuMeter.updateDisplayPosition(200, 0, 0);
+  EXPECT_EQ(vuMeter.getLevel(), 50);
+  EXPECT_FLOAT_EQ(vuMeter.getDisplayPosition(), 128.0f / 255.0f);
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 0);
+
+  ASSERT_TRUE(vuMeter.setColorTheme(VU_COLOR_THEME_DEFAULT));
+  EXPECT_EQ(vuMeter.getDisplaySegments(5), 3);
 }
 
 TEST_F(VUMeterFixture, DisplaySmoothingStopsAtIntermediateTarget) {

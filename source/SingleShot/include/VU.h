@@ -116,6 +116,13 @@ class LocalVUMeter : public VUMeter {
         i_applied_vu_theme = i_theme;
       }
 
+      if(i_theme == VU_COLOR_THEME_DISABLED) {
+        if(hasDisplayed()) {
+          clear();
+        }
+        return;
+      }
+
       if(ms_music_vu_draw.remaining() == 0) {
         uint8_t i_lit_segments = getDisplaySegments(Bargraph::Elements);
         for(uint8_t i = 0; i < Bargraph::Elements; i++) {

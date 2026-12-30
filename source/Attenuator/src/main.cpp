@@ -170,10 +170,12 @@ void AnimationTask(void *parameter) {
     // In reality this multiplier is a divisor to the standard delay.
     if(b_enable_bargraph) {
       if(b_vu_active) {
-        if(BARGRAPH_STATE == BG_OFF) {
-          bargraphReset();
+        if(vuMeter->getColorTheme() != VU_COLOR_THEME_DISABLED) {
+          if(BARGRAPH_STATE == BG_OFF) {
+            bargraphReset();
+          }
+          bargraphMusicVU();
         }
-        bargraphMusicVU();
       } else {
         bargraphUpdate(i_cyclotron_multiplier);
       }
@@ -249,7 +251,7 @@ void PreferencesTask(void *parameter) {
     i_bargraph_elements = (BARGRAPH_TYPE == SEGMENTS_30 ? 30 : 28);
     i_bargraph_steps = i_bargraph_elements / 2;
     b_bargraph_inverted = preferences.getBool("bargraph_inverted", false);
-    vuMeter->setColorTheme(preferences.getUChar("vu_color_theme", VU_COLOR_THEME_DEFAULT));
+    vuMeter->setColorTheme(preferences.getUChar("vu_color_theme", VU_COLOR_THEME_DEFAULT)); // Defaults to non-disabled by using a true color theme.
     b_enable_device_leds = preferences.getBool("use_leds", true);
     b_overheat_feedback = preferences.getBool("use_overheat", true);
     b_firing_feedback = preferences.getBool("fire_feedback", false);

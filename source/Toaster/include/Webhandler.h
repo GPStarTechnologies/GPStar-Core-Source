@@ -928,7 +928,7 @@ void handleMasterVolumeSet(AsyncWebServerRequest *request) {
         uint8_t volume = abs(segment.toInt());
 
         // Validate and constrain to 0-100 range
-        if(volume <= 100) {
+        if(volume >=0 && volume <= 100) {
           // Set volume directly to the specified level
           if(setMasterVolumePercentage(volume)) {
             request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
@@ -1044,7 +1044,7 @@ void handleLoopMusicTrack(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Invalid Looping Option"));
-  request->send(HTTP_STATUS_400, MIME_JSON, "Invalid Looping Option"); // 400 Bad Request
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid Looping Option")); // 400 Bad Request
 }
 
 void handleShuffleMusicTracks(AsyncWebServerRequest *request) {
@@ -1071,7 +1071,7 @@ void handleShuffleMusicTracks(AsyncWebServerRequest *request) {
   }
 
   debugln(F("Invalid Shuffle Option"));
-  request->send(HTTP_STATUS_400, MIME_JSON, "Invalid Shuffle Option"); // 400 Bad Request
+  request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Invalid Shuffle Option")); // 400 Bad Request
 }
 
 void handleSelectMusicTrack(AsyncWebServerRequest *request) {

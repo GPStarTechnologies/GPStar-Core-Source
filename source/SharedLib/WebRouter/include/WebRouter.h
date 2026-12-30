@@ -445,6 +445,10 @@ String generateOpenAPISpec() {
     if(openApiPath.equals("/animations/play/*")) {
       openApiPath = "/animations/play/{id}";
     }
+    if(openApiPath.equals("/music/vu/theme/*")) {
+      openApiPath = "/music/vu/theme/{id}";
+    }
+  
 
     // Create path object
     JsonObject pathItem = paths[openApiPath].to<JsonObject>();
@@ -529,6 +533,18 @@ String generateOpenAPISpec() {
       paramSchema[JSON_PROPERTY_TYPE] = F("integer");
       paramSchema["minimum"] = 1;
       paramSchema["maximum"] = 4;
+    }
+    if(openApiPath.equals("/music/vu/theme/{id}")) {
+      JsonArray parameters = operation["parameters"].to<JsonArray>();
+      JsonObject idParam = parameters.add<JsonObject>();
+      idParam[JSON_PROPERTY_NAME] = F("id");
+      idParam["in"] = F("path");
+      idParam[JSON_PROPERTY_DESCRIPTION] = F("Theme ID (1-3) or 0 to Disable");
+      idParam[JSON_PROPERTY_REQUIRED] = true;
+      JsonObject paramSchema = idParam[JSON_PROPERTY_SCHEMA].to<JsonObject>();
+      paramSchema[JSON_PROPERTY_TYPE] = F("integer");
+      paramSchema["minimum"] = 0;
+      paramSchema["maximum"] = 3;
     }
 
     JsonObject responses = operation[JSON_PROPERTY_RESPONSES].to<JsonObject>();

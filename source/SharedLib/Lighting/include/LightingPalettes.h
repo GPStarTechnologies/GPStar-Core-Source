@@ -101,6 +101,10 @@ inline LED_Palette16 getPaletteWhite() {
  * Defines the available color palettes to offer for VU Meter visualizations.
  */
 
+inline LED_Palette8 getPaletteVUDisabled() {
+  return {{C_BLACK, C_BLACK, C_BLACK, C_BLACK, C_BLACK, C_BLACK, C_BLACK, C_BLACK}};
+}
+
 inline LED_Palette8 getPaletteVUDefault() {
   return {{C_PURPLE, C_BLUE, C_AQUA, C_GREEN, C_CHARTREUSE, C_YELLOW, C_ORANGE, C_RED}};
 }
@@ -116,16 +120,20 @@ inline LED_Palette8 getPaletteVUFrost() {
 // Returns a VU palette by index rather than ENUM name, preventing a cross-dependency.
 inline LED_Palette8 getPaletteVUForTheme(uint8_t i_theme) {
   switch(i_theme) {
-    case 0: // VU_COLOR_THEME_DEFAULT
+    case 0: // VU_COLOR_THEME_DISABLED
+      return getPaletteVUDisabled();
+    break;
+
+    case 1: // VU_COLOR_THEME_DEFAULT
     default:
       return getPaletteVUDefault();
     break;
 
-    case 1: // VU_COLOR_THEME_FLAMES
+    case 2: // VU_COLOR_THEME_FLAMES
       return getPaletteVUFlames();
     break;
 
-    case 2: // VU_COLOR_THEME_FROST
+    case 3: // VU_COLOR_THEME_FROST
       return getPaletteVUFrost();
     break;
   }

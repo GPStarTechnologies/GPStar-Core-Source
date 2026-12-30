@@ -65,8 +65,9 @@ void VUMeter::updateDisplayPosition(uint32_t ms_now, uint16_t ms_attack, uint16_
 }
 
 uint8_t VUMeter::getDisplaySegments(uint8_t i_total) const {
-  // Round the normalized position across the remaining segments, keeping one lit for a nonempty bar.
-  return i_total == 0 ? 0 : 1 + (uint8_t)(f_display_position * (i_total - 1) + 0.5f);
+  // Round the normalized position across the remaining segments, keeping one lit when enabled.
+  return i_total == 0 || i_vu_color_theme == VU_COLOR_THEME_DISABLED
+    ? 0 : 1 + (uint8_t)(f_display_position * (i_total - 1) + 0.5f);
 }
 
 void VUMeter::update(uint8_t i_vu, uint32_t ms_now) {

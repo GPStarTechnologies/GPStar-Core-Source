@@ -113,12 +113,20 @@ class LocalVUMeter : public VUMeter {
       c_vu_palette = palette;
     }
 
-    void applyColorTheme() {
+    bool applyColorTheme() {
       uint8_t i_theme = getColorTheme();
       if(i_theme != i_applied_vu_theme) {
         setPalette(getPaletteVUForTheme(i_theme));
         i_applied_vu_theme = i_theme;
       }
+
+      if(i_theme == VU_COLOR_THEME_DISABLED) {
+        if(hasDisplayed()) {
+          clear();
+        }
+        return false;
+      }
+      return true;
     }
 
     // Returns whether the VU display has written to the Pack LEDs.
@@ -307,7 +315,9 @@ void LocalVUMeter::drawPowercell() {
     return;
   }
 
-  applyColorTheme();
+  if(!applyColorTheme()) {
+    return;
+  }
   b_vu_displayed = true;
   auto& powercellMgr = LightingManager::getInstance(DEVICE_POWERCELL);
   uint8_t i_brightness = getBrightness(i_powercell_brightness);
@@ -361,7 +371,9 @@ void LocalVUMeter::drawCyclotron() {
     return;
   }
 
-  applyColorTheme();
+  if(!applyColorTheme()) {
+    return;
+  }
   b_vu_displayed = true;
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cyc_last_draw);
@@ -449,7 +461,9 @@ void LocalVUMeter::drawInnerCake() {
     return;
   }
 
-  applyColorTheme();
+  if(!applyColorTheme()) {
+    return;
+  }
   b_vu_displayed = true;
   uint32_t ms_now = millis();
   float f_elapsed = (float)(ms_now - ms_vu_cake_last_draw);

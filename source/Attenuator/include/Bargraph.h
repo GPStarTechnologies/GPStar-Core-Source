@@ -97,7 +97,7 @@ void bargraphOff() {
 }
 
 void bargraphMusicVU() {
-  if(!b_bargraph_present || !vuMeter->isVUDisplayed()) {
+  if(!b_bargraph_present || !vuMeter->isVUDisplayed() || vuMeter->getColorTheme() == VU_COLOR_THEME_DISABLED) {
     return;
   }
 

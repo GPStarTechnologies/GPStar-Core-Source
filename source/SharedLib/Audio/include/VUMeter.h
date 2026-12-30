@@ -42,9 +42,10 @@ struct VUData {
 
 // Theme values must match the palette indices in LightingPalettes.h.
 enum VUColorTheme : uint8_t {
-  VU_COLOR_THEME_DEFAULT = 0,
-  VU_COLOR_THEME_FLAMES = 1,
-  VU_COLOR_THEME_FROST = 2
+  VU_COLOR_THEME_DISABLED = 0,
+  VU_COLOR_THEME_DEFAULT = 1,
+  VU_COLOR_THEME_FLAMES = 2,
+  VU_COLOR_THEME_FROST = 3
 };
 
 /*
@@ -69,13 +70,14 @@ class VUMeter {
   private:
     // Lists the supported themes for validation.
     static constexpr VUColorTheme VU_COLOR_THEMES[] = {
+      VU_COLOR_THEME_DISABLED,
       VU_COLOR_THEME_DEFAULT,
       VU_COLOR_THEME_FLAMES,
       VU_COLOR_THEME_FROST
     };
     static constexpr uint8_t VU_COLOR_THEME_COUNT = sizeof(VU_COLOR_THEMES) / sizeof(VU_COLOR_THEMES[0]);
 
-    uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT;
+    uint8_t i_vu_color_theme = VU_COLOR_THEME_DEFAULT; // Default to the first non-disabled theme.
     float f_display_position = 0.0f; // Smoothed position currently shown by the display (0.0-1.0).
     uint32_t ms_display_update = 0; // Timestamp of the previous display-smoothing update.
     bool b_display_initialized = false; // Whether display smoothing has received its first update.
@@ -195,7 +197,7 @@ class VUMeter {
       return f_display_position;
     }
 
-    // Maps the smoothed position to i_total bar segments; returns zero if there are no segments.
-    // For a non-empty bar, at least one segment is selected.
+    // Maps the smoothed position to i_total bar segments; returns zero if disabled or there are no segments.
+    // When enabled, at least one segment is selected for a non-empty bar.
     uint8_t getDisplaySegments(uint8_t i_total) const;
 };

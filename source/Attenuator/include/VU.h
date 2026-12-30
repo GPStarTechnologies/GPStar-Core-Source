@@ -123,6 +123,10 @@ class LocalVUMeter : public VUMeter {
         i_applied_vu_theme = i_theme;
       }
 
+      if(i_theme == VU_COLOR_THEME_DISABLED) {
+        return;
+      }
+
       auto& mgr = LightingManager::getInstance();
       uint8_t led_upper = mgr.getMappedIndex(UPPER_LED);
       uint8_t led_lower = mgr.getMappedIndex(LOWER_LED);
@@ -169,6 +173,10 @@ void LocalVUMeter::update(uint8_t i_vu, uint8_t i_zone, uint8_t i_pos) {
 bool LocalVUMeter::updateState() {
   if(!isVUDisplayed()) {
     return false;
+  }
+
+  if(getColorTheme() == VU_COLOR_THEME_DISABLED && hasDisplayed()) {
+    clear();
   }
 
   updateDisplayPosition(millis(), i_music_vu_attack_ms, i_music_vu_release_ms);
