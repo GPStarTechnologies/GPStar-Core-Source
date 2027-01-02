@@ -633,6 +633,98 @@ void resetHatLights() {
   }
 }
 
+// Arms/Disarms the power-on reminder (if enabled).
+void setPowerOnReminder(bool enable) {
+  if(enable && b_power_on_indicator) {
+    // Arm the power indicator timer.
+    ms_power_indicator.start(i_ms_power_indicator);
+  }
+  else {
+    // Disarm the power indicator timer.
+    ms_power_indicator.stop();
+  }
+}
+
+void wandBarrelLightsOff() {
+  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
+
+  for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
+    switch(WAND_BARREL_LED) {
+      case FRUTTO_BARREL:
+        // Turn off the entire Frutto LED array.
+        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), LED_RGB_BLACK);
+      break;
+
+      case GPSTAR_BARREL:
+        // Turn off the entire GPStar Neutrona Barrel array.
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), LED_RGB_BLACK);
+      break;
+
+      case GPSTAR_BARREL_II:
+        // Turn off the entire GPStar Neutrona Barrel II array.
+        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), LED_RGB_BLACK);
+      break;
+
+      default:
+        // Turn off the entire Hasbro LED or GPStar Barrel LED Mini array.
+        barrelMgr.setPixelColor(i, LED_RGB_BLACK);
+      break;
+    }
+  }
+}
+
+void barrelLightsOff() {
+  ms_firing_pulse.stop();
+  ms_firing_lights.stop();
+  ms_firing_stream_effects.stop();
+  ms_firing_effect_end.stop();
+  ms_firing_lights_end.stop();
+  ms_wand_heatup_fade.stop();
+  i_barrel_light = 0;
+  i_pulse_step = 0;
+  i_heatup_counter = 0;
+  i_heatdown_counter = 100;
+
+  // Turn off the barrel LEDs.
+  wandBarrelLightsOff();
+
+  // Turn off the wand barrel tip LED.
+  wandTipOff();
+}
+
+void wandLightsOffMenuSystem() {
+  // Make sure some of the wand lights are off, specifically for the Menu systems.
+  digitalWriteFast(SLO_BLO_LED_PIN, LOW); // Turn off the SLO-BLO LED.
+  setClippardLED(false); // Turn off the front left LED under the Clippard valve.
+  digitalWriteFast(BARREL_HAT_LED_PIN, LOW); // Turn off hat light 1.
+  setTopHatLED(false); // Turn off hat light 2.
+  ventTopLightControl(false); // Turn off the blinking white top LED.
+  ventLightControl(0); // Turn off the vent light.
+  barrelLightsOff(); // Turn off the barrel lights.
+
+  setPowerOnReminder(false);
+}
+
+void wandLightsOff() {
+  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
+    bargraphClearAlt();
+  }
+  else {
+    wandBargraphControl(0);
+  }
+
+  wandLightsOffMenuSystem();
+  wandTipOff();
+
+  i_bargraph_status = 0;
+  i_bargraph_status_alt = 0;
+
+  if(!b_playing_music || b_music_paused) {
+    // If music is not playing, arm the power-on reminder LED system.
+    setPowerOnReminder(true);
+  }
+}
+
 // Controlled from the Neutrona Wand Menu systems.
 void toggleWandModes() {
   stopEffect(S_CLICK);
@@ -2295,6 +2387,11 @@ void altWingButtonCheck() {
           // Clear the 28 segment bargraph.
           bargraphClearAlt();
 
+          // If wand if off, clear the barrel in case party mode is active.
+          if(WAND_STATUS == MODE_OFF) {
+            barrelLightsOff(); // Turn off the barrel lights.
+          }
+
           // Tell the pack we are in settings mode.
           packSerialSend(A_SET_STREAM_MODE, (uint8_t)SETTINGS);
         }
@@ -2474,97 +2571,6 @@ bool switchBarrel() {
   }
 
   return (gpstarWand.getBarrelState() == BARREL_EXTENDED); // Immediate return of state.
-}
-
-// Arms/Disarms the power-on reminder (if enabled).
-void setPowerOnReminder(bool enable) {
-  if(enable && b_power_on_indicator) {
-    // Arm the power indicator timer.
-    ms_power_indicator.start(i_ms_power_indicator);
-  }
-  else {
-    // Disarm the power indicator timer.
-    ms_power_indicator.stop();
-  }
-}
-
-void wandBarrelLightsOff() {
-  auto& barrelMgr = LightingManager::getInstance(CHAIN_BARREL);
-
-  for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
-    switch(WAND_BARREL_LED) {
-      case FRUTTO_BARREL:
-        // Turn off the entire Frutto LED array.
-        barrelMgr.setPixelColor(PROGMEM_READU8(frutto_barrel[i]), LED_RGB_BLACK);
-      break;
-
-      case GPSTAR_BARREL:
-        // Turn off the entire GPStar Neutrona Barrel array.
-        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel[i]), LED_RGB_BLACK);
-      break;
-
-      case GPSTAR_BARREL_II:
-        // Turn off the entire GPStar Neutrona Barrel II array.
-        barrelMgr.setPixelColor(PROGMEM_READU8(gpstar_barrel_ii[i]), LED_RGB_BLACK);
-      break;
-
-      default:
-        // Turn off the entire Hasbro LED or GPStar Barrel LED Mini array.
-        barrelMgr.setPixelColor(i, LED_RGB_BLACK);
-      break;
-    }
-  }
-}
-
-void barrelLightsOff() {
-  ms_firing_pulse.stop();
-  ms_firing_lights.stop();
-  ms_firing_stream_effects.stop();
-  ms_firing_effect_end.stop();
-  ms_firing_lights_end.stop();
-  ms_wand_heatup_fade.stop();
-  i_barrel_light = 0;
-  i_pulse_step = 0;
-  i_heatup_counter = 0;
-  i_heatdown_counter = 100;
-
-  // Turn off the barrel LEDs.
-  wandBarrelLightsOff();
-
-  // Turn off the wand barrel tip LED.
-  wandTipOff();
-}
-
-void wandLightsOffMenuSystem() {
-  // Make sure some of the wand lights are off, specifically for the Menu systems.
-  digitalWriteFast(SLO_BLO_LED_PIN, LOW); // Turn off the SLO-BLO LED.
-  setClippardLED(false); // Turn off the front left LED under the Clippard valve.
-  digitalWriteFast(BARREL_HAT_LED_PIN, LOW); // Turn off hat light 1.
-  setTopHatLED(false); // Turn off hat light 2.
-  ventTopLightControl(false); // Turn off the blinking white top LED.
-  ventLightControl(0); // Turn off the vent light.
-
-  setPowerOnReminder(false);
-}
-
-void wandLightsOff() {
-  if(BARGRAPH_TYPE == SEGMENTS_28 || BARGRAPH_TYPE == SEGMENTS_30) {
-    bargraphClearAlt();
-  }
-  else {
-    wandBargraphControl(0);
-  }
-
-  wandLightsOffMenuSystem();
-  wandTipOff();
-
-  i_bargraph_status = 0;
-  i_bargraph_status_alt = 0;
-
-  if(!b_playing_music || b_music_paused) {
-    // If music is not playing, arm the power-on reminder LED system.
-    setPowerOnReminder(true);
-  }
 }
 
 void wandOff() {
