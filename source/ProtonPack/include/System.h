@@ -5817,7 +5817,6 @@ void systemPOST() {
     }
 
     powercellMgr.setPixelColor((i_powercell_num_leds - 1) - i_tmp_powercell_led, C_BLACK); // Ramp up and ramp down.
-    //powercellMgr.setPixelColor(i_post_powercell_down, C_BLACK); // Ramp up and ramp away.
 
     if((i_post_powercell_down % 5) == 0) {
       cyclotronLidMgr.setPixelColor(i_tmp_led1, c_outer_cyclotron_colour);
@@ -5965,7 +5964,9 @@ void systemPOST() {
 
       b_pack_post_finish = true;
       powercellMgr.show();
-      cyclotronLidMgr.show();
+#ifndef ESP32
+      innerCakeMgr.show();
+#endif
       delay(DEVICE_REFRESH_MS); // Delay to give the LEDs a chance to finish updating.
     }
     else {
@@ -5975,7 +5976,9 @@ void systemPOST() {
 
   // Push the update to the LEDs.
   powercellMgr.show();
-  cyclotronLidMgr.show();
+#ifndef ESP32
+  innerCakeMgr.show();
+#endif
 }
 
 void resetWifiCommand() {

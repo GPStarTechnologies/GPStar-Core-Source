@@ -358,13 +358,8 @@ void setup() {
   ms_attenuator_check.start(i_attenuator_disconnect_delay);
   ms_cyclotron_switch_plate_leds.start(i_cyclotron_switch_plate_leds_delay);
 
-  // Perform power-on sequence if demo light mode is not enabled per user preferences.
-  if(!b_demo_light_mode) {
-    // System Power On Self Test
-    playEffect(S_POWER_ON);
-    ms_delay_post.start(0);
-  }
-  else {
+  // Set up demo light mode, if enabled.
+  if(b_demo_light_mode) {
     if(gpstarPack.getSystemMode() == MODE_SUPER_HERO) {
       // Auto start the pack if it is in startup (demo) light mode.
       PACK_ACTION_STATE = ACTION_ACTIVATE;
@@ -703,6 +698,10 @@ void loop() {
   else {
     // Run the POST sequence.
     systemPOST();
+
+    // Task execution via the scheduler.
+    schedule.execute();
+    return;
   }
 #ifdef ESP32
   }
@@ -721,7 +720,7 @@ void loop() {
   // Keep WiFi enabled when requested, regardless of the Attenuator connection.
   if(WIFI_BOOT_MODE == WIFI_ENABLED) {
     WIFI_USER_MODE = WIFI_ENABLED;
-    if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+    if(!wirelessMgr->isWifiActive()) {
       restartWireless();
     }
   }
@@ -734,7 +733,7 @@ void loop() {
 
       case WIFI_ENABLED:
         // Force the WiFi to remain on, disregarding any Attenuator connection.
-        if(!wirelessMgr->isWifiActive() && b_pack_post_finish) {
+        if(!wirelessMgr->isWifiActive()) {
           // Begin by setting up WiFi as a prerequisite to all else.
           restartWireless();
         }
@@ -747,7 +746,7 @@ void loop() {
           // Turn off WiFi and the web server if the Attenuator is connected.
           shutdownWireless();
         }
-        else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !wirelessMgr->isWifiActive() && b_pack_post_finish) {
+        else if((ATTENUATOR_CONN_STATE == ATTENUATOR_DISCONNECTED || ATTENUATOR_CONN_STATE == ATTENUATOR_MISMATCH) && !wirelessMgr->isWifiActive()) {
           // Begin by setting up WiFi as a prerequisite to all else when either disconnected or there was a known a protocol mismatch.
           restartWireless();
         }
@@ -757,6 +756,13 @@ void loop() {
 
   if(!b_initial_wifi_setup_finished) {
     b_initial_wifi_setup_finished = true;
+    
+    // Start the POST sequence if demo mode is not enabled.
+    if(!b_demo_light_mode) {
+      // System Power On Self Test
+      playEffect(S_POWER_ON);
+      ms_delay_post.start(0);
+    }
   }
 #endif
 
