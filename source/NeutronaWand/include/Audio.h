@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,16 +18,28 @@
  */
 
 #pragma once
-#include <ShuffleMusic.h>
 
 /**
- ***** IMPORTANT *****
- * If using a WAV Trigger, please make sure they are running the custom GPStar version firmware version 1.40 or higher.
+ * ***** IMPORTANT *****
+ * If using a WAV Trigger, please make sure you are running the custom GPStar version firmware version 1.40 or higher.
  * Information on how to update your WAV Trigger devices can be found on the GPStar github repository.
  * https://github.com/GPStarTechnologies/GPStar-Core-Source/blob/main/docs/WAVTRIGGER.md
  */
+
+// Shared Libraries
+#include <AudioCore.h>
+#include <ShuffleMusic.h>
+StatelessShuffle shuffleSystem;
 #include <GPStarAudio.h>
 gpstarAudio audio;
+
+#ifndef VERSION_STRING_LEN
+// Necessary for newer GPStar Audio library.
+#define VERSION_STRING_LEN 21
+#endif
+
+// CANARY: This is here to make damn sure we are dealing with 5% increments. If we aren't, these arrays are invalid and must be remade by hand!
+static_assert(VOLUME_MULTIPLIER == 5, "WARNING: Only a VOLUME_MULTIPLIER of 5 is supported! To support other increments, the gain LUTs must be rewritten!");
 
 // --- AudioSerial definition for ESP32 ---
 // The ESP32 macro is automatically defined by the Arduino/PlatformIO toolchain
@@ -48,34 +60,14 @@ gpstarAudio audio;
   #define AudioSerial Serial3
 #endif
 
-/*
- * Audio Devices
- */
-enum AUDIO_DEVICES { A_NONE, A_GPSTAR_AUDIO, A_GPSTAR_AUDIO_ADV, A_WAV_TRIGGER };
-enum AUDIO_DEVICES AUDIO_DEVICE;
-
-/*
- * Audio Variables
- */
-// This is here to make damn sure we are dealing with 5% increments. If we aren't, these arrays are invalid and must be remade by hand!
-static_assert(VOLUME_MULTIPLIER == 5, "WARNING: Only a VOLUME_MULTIPLIER of 5 is supported! To support other increments, the gain LUTs must be rewritten!");
-
-// Lookup tables to convert perceived loudness in 5% steps to amplifier gain. https://sengpielaudio.com/calculator-levelchange.htm
-const int8_t i_volume_master_lookup_table[21] PROGMEM = { MINIMUM_VOLUME < -43 ? MINIMUM_VOLUME : -50, -43, -33, -27, -23, -20, -17, -15, -13, -12, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0 };
-const int8_t i_boosted_volume_master_lookup_table[21] PROGMEM = { MINIMUM_VOLUME < -33 ? MINIMUM_VOLUME : -50, -33, -23, -17, -13, -10, -7, -5, -3, -2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
-
-// Lookup tables to convert dB to %.
-const uint8_t i_volume_percentage_lookup_table[44] PROGMEM = { 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
-const uint8_t i_pos_boosted_volume_percentage_lookup_table[11] PROGMEM = { 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100 };
-const uint8_t i_neg_boosted_volume_percentage_lookup_table[34] PROGMEM = { 50, 0, 45, 40, 0, 35, 0, 30, 0, 0, 25, 0, 0, 20, 0, 0, 0, 15, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 };
-
+// Local Variables
 uint16_t i_max_track_count = 4096; // Contains the maximum allowable tracks on a microSD card.
 int16_t i_music_track_count = 0; // Contains the total number of detected music tracks on the SD card.
 uint16_t i_current_music_track = 0; // Sets the ID number for the music track to be played.
 uint16_t i_audio_version = 0; // Contains the firmware version for GPStar Audio (if applicable).
 const uint16_t i_music_track_start = 500; // Music tracks start on file named 500_ and higher.
 const int8_t i_volume_abs_min = -70; // System (absolute) minimum volume possible.
-int8_t i_volume_abs_max = 0; // System (absolute) maximum volume possible. 0 dB for WAV Trigger, +10 dB for GPStar Audio (when not in standalone mode).
+int8_t i_volume_abs_max = 0; // System (absolute) maximum volume possible. 0 dB for WAV Trigger, +10 dB for GPStar Audio.
 const int8_t i_track_volume_abs_max = 0; // Maximum gain for effects/music is 0 dB (unity gain).
 bool b_playing_music = false; // Sets whether a music track is currently playing or not.
 bool b_music_paused = false; // Sets whether a music track is currently paused or not.
@@ -85,23 +77,13 @@ bool b_preload_tracks = false; // Sets whether to add a 50ms delay before playin
 bool b_audio_boost = false; // Sets whether or not to use the +10dB boosted audio range or not.
 bool b_microsd_outdated = false; // Sets whether the microSD card sound effect contents are out of date for the current firmware version.
 bool b_microsd_corrupt = false; // Sets whether the microSD card appears to be corrupt.
+bool b_song_title_pending = false; // Sets whether a title request is awaiting its reply from GPStar Audio.
 String s_track_listing = ""; // Utilized only for the web UI to display the music track listing.
-
-#ifndef VERSION_STRING_LEN
-// Necessary for newer GPStar Audio library.
-#define VERSION_STRING_LEN 21
-#endif
+String s_song_title = ""; // Music track title, supported only on GPStar Audio v112+
 
 /*
  * Music Control/Checking
- * Only for bench test mode. When bench test mode is disabled, the Pack controls the music checking and playback.
  */
-StatelessShuffle shuffleSystem;
-const uint16_t i_music_check_delay = 2000;
-const uint16_t i_music_next_track_delay = 500;
-millisDelay ms_check_music;
-millisDelay ms_music_next_track;
-millisDelay ms_music_status_check;
 uint16_t i_current_shuffle_index = 0;
 uint16_t i_first_shuffle_index = 0;
 uint16_t i_last_shuffle_index = 0;
@@ -125,9 +107,7 @@ int8_t i_volume_revert = i_volume_master; // Used to restore volume level from a
 int8_t i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100); // Sound effects.
 int8_t i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100); // Music volume.
 
-/*
- * Function Prototypes
- */
+// Forward Declarations
 void playEffect(uint16_t i_track_id, bool b_track_loop = false, int8_t i_track_volume = i_volume_effects, bool b_fade_in = false, uint16_t i_fade_time = 0, bool b_lock = true);
 void stopEffect(uint16_t i_track_id);
 void stopEffectLoop(uint16_t i_track_id);
@@ -136,9 +116,7 @@ void playRapidEffect(uint16_t i_track_id, uint16_t i_cycle_rate, int8_t i_track_
 void rapidEffectDelay(uint16_t i_track_id, uint16_t i_cycle_rate);
 void adjustGainEffect(uint16_t i_track_id, int8_t i_track_volume = i_volume_effects, bool b_fade = false, uint16_t i_fade_time = 0);
 void fadeoutEffect(uint16_t i_track_id, uint16_t i_fade_time = 50);
-int8_t getGainValue(uint8_t percentage);
 void updateMasterVolume(bool startup = false);
-uint8_t getVolumePercentage(int8_t gain);
 bool setMasterVolumePercentage(uint8_t percentage);
 void toggleMute(bool enable);
 void toggleAudioBoost(bool enable);
@@ -146,10 +124,16 @@ void toggleMusicLoop(bool enable);
 void toggleMusicShuffle(bool enable);
 SYSTEM_THEMES getSystemYearMode();
 SYSTEM_THEMES getNeutronaWandYearMode();
+void clearMusicVU(); // Audio.h precedes VU.h, so stopMusic() uses this bridge to clear the VU display.
 
 /*
  * Audio playback functions.
  */
+
+// Centralized helper to indicate when the device can manage music actions.
+bool canPlayMusic() {
+    return b_wand_standalone; // Neutrona Wand can only play music when in standalone mode.
+}
 
 // Play a sound effect using certain defaults.
 void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, bool b_fade_in, uint16_t i_fade_time, bool b_lock) {
@@ -162,8 +146,8 @@ void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, b
   }
 
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
       if(b_fade_in) {
         audio.trackGain(i_track_id, i_volume_abs_min);
         audio.trackPlayPoly(i_track_id, b_lock);
@@ -182,7 +166,7 @@ void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, b
       }
     break;
 
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR_ADV:
       if(b_fade_in) {
         audio.trackGain(i_track_id, i_volume_abs_min);
         audio.trackPlayPoly(i_track_id, b_lock, b_preload_tracks ? 50 : 0);
@@ -201,7 +185,7 @@ void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, b
       }
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
@@ -210,13 +194,13 @@ void playEffect(uint16_t i_track_id, bool b_track_loop, int8_t i_track_volume, b
 
 void stopEffect(uint16_t i_track_id) {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.trackStop(i_track_id);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
@@ -226,13 +210,13 @@ void stopEffect(uint16_t i_track_id) {
 // Tell a looping track to stop looping and finish playing the current iteration.
 void stopEffectLoop(uint16_t i_track_id) {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.trackLoop(i_track_id, false);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
@@ -250,7 +234,7 @@ void playTransitionEffect(uint16_t i_track_id, uint16_t i_track_id2, bool b_trac
   }
 
   switch(AUDIO_DEVICE) {
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR_ADV:
       if(b_fade_in) {
         audio.trackGain(i_track_id, i_volume_abs_min);
         audio.trackGain(i_track_id2, i_track_volume);
@@ -260,7 +244,7 @@ void playTransitionEffect(uint16_t i_track_id, uint16_t i_track_id2, bool b_trac
       else {
         audio.trackGain(i_track_id, i_track_volume);
         audio.trackGain(i_track_id2, i_track_volume);
-        audio.trackPlayPoly(i_track_id, b_lock, b_preload_tracks ? 5 : 0, i_track_id2, b_track2_loop, i_track2_offset);
+        audio.trackPlayPoly(i_track_id, b_lock, b_preload_tracks ? 50 : 0, i_track_id2, b_track2_loop, i_track2_offset);
       }
     break;
 
@@ -281,7 +265,7 @@ void playRapidEffect(uint16_t i_track_id, uint16_t i_cycle_rate, int8_t i_track_
   }
 
   switch(AUDIO_DEVICE) {
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR_ADV:
       if(i_audio_version >= 109) {
         // This feature is only supported by GPStar Audio v1.09 or later.
         audio.trackGain(i_track_id, i_track_volume);
@@ -298,7 +282,7 @@ void playRapidEffect(uint16_t i_track_id, uint16_t i_cycle_rate, int8_t i_track_
 // Update the delay that the current rapid-fire track is using.
 void rapidEffectDelay(uint16_t i_track_id, uint16_t i_cycle_rate) {
   switch(AUDIO_DEVICE) {
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR_ADV:
       if(i_audio_version >= 109) {
         // This feature is only supported by GPStar Audio v1.09 or later.
         audio.trackRapidDelay(i_track_id, i_cycle_rate);
@@ -313,77 +297,77 @@ void rapidEffectDelay(uint16_t i_track_id, uint16_t i_cycle_rate) {
 
 // Play a music track using certain defaults.
 void playMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(i_music_track_count > 0 && i_current_music_track >= i_music_track_start) {
     b_playing_music = true;
 
     switch(AUDIO_DEVICE) {
-      case A_WAV_TRIGGER:
-      case A_GPSTAR_AUDIO:
-        // Play music only on bench test wand setups. Let the pack play the music on full kit setups.
-        if(b_wand_standalone) {
-          // Loop the music track.
-          if(b_repeat_track) {
-            audio.trackLoop(i_current_music_track, true);
-          }
-          else {
-            audio.trackLoop(i_current_music_track, false);
-          }
-
-          audio.trackGain(i_current_music_track, i_volume_music);
-          audio.trackPlayPoly(i_current_music_track, true);
-          audio.update();
-
-          audio.resetTrackCounter();
+      case AUDIO_WAV_TRIGGER:
+      case AUDIO_GPSTAR:
+        // Loop the music track.
+        if(b_repeat_track) {
+          audio.trackLoop(i_current_music_track, true);
         }
+        else {
+          audio.trackLoop(i_current_music_track, false);
+        }
+
+        audio.trackGain(i_current_music_track, i_volume_music);
+        audio.trackPlayPoly(i_current_music_track, true);
+
+        audio.resetTrackCounter();
       break;
 
-      case A_GPSTAR_AUDIO_ADV:
-        // Play music only on bench test wand setups. Let the pack play the music on full kit setups.
-        if(b_wand_standalone) {
-          // Loop the music track.
-          if(b_repeat_track) {
-            audio.trackLoop(i_current_music_track, true);
-          }
-          else {
-            audio.trackLoop(i_current_music_track, false);
-          }
-
-          audio.trackGain(i_current_music_track, i_volume_music);
-          audio.trackPlayPoly(i_current_music_track, true, b_preload_tracks ? 50 : 0);
-          audio.update();
-
-          audio.resetTrackCounter();
+      case AUDIO_GPSTAR_ADV:
+        // Loop the music track.
+        if(b_repeat_track) {
+          audio.trackLoop(i_current_music_track, true);
         }
+        else {
+          audio.trackLoop(i_current_music_track, false);
+        }
+
+        audio.trackGain(i_current_music_track, i_volume_music);
+        audio.trackPlayPoly(i_current_music_track, true, b_preload_tracks ? 50 : 0);
+
+        audio.resetTrackCounter();
+
+        if(i_audio_version >= 112) {
+          // Enable tracking of VU levels as of the V112 firmware.
+          audio.setTrackVu(i_current_music_track, true);
+        }
+
+        // Request the current track title when playing starts.
+        audio.requestTrackTitle(i_current_music_track);
+        b_song_title_pending = true; // Indicates a pending title request.
       break;
 
-      case A_NONE:
+      case AUDIO_NONE:
       default:
         // Nothing.
       break;
-    }
-
-    if(b_wand_standalone) {
-      // Keep track of music playback on the wand directly.
-      ms_music_status_check.start(i_music_check_delay * 5);
     }
   }
 }
 
 void stopMusic() {
-  switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
-      if(b_wand_standalone) {
-        if(i_music_track_count > 0 && i_current_music_track >= i_music_track_start) {
-          audio.trackStop(i_current_music_track);
-        }
+  if(!canPlayMusic()) {
+    return;
+  }
 
-        audio.update();
+  switch(AUDIO_DEVICE) {
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
+      if(i_music_track_count > 0 && i_current_music_track >= i_music_track_start) {
+        audio.trackStop(i_current_music_track);
       }
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // Nothing.
     break;
@@ -391,41 +375,40 @@ void stopMusic() {
 
   b_music_paused = false;
   b_playing_music = false;
+  clearMusicVU();
+  s_song_title = ""; // Clear the title only when playback stops.
 }
 
 void pauseMusic() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(b_playing_music && !b_music_paused) {
-    // Stop the music check timer.
-    ms_music_status_check.stop();
-
-    // Pause music playback on the Neutrona Wand
+    // Pause music playback
     switch(AUDIO_DEVICE) {
-      case A_WAV_TRIGGER:
-      case A_GPSTAR_AUDIO:
-      case A_GPSTAR_AUDIO_ADV:
-        if(b_wand_standalone) {
-          if(AUDIO_DEVICE != A_WAV_TRIGGER && i_audio_version < 106) {
-            // GPStar Audio firmwares before v1.06 have a pause bug workaround.
-            if(i_volume_music_percentage < 100) {
-              audio.trackGain(i_current_music_track, 0);
-            }
-
-            audio.trackPause(i_current_music_track);
-            audio.update();
-
-            if(i_volume_music_percentage < 100) {
-              delay(15);
-              audio.trackGain(i_current_music_track, i_volume_music);
-            }
+      case AUDIO_WAV_TRIGGER:
+      case AUDIO_GPSTAR:
+      case AUDIO_GPSTAR_ADV:
+        if(AUDIO_DEVICE != AUDIO_WAV_TRIGGER && i_audio_version < 106) {
+          // GPStar Audio firmwares before v1.06 have a pause bug workaround.
+          if(i_volume_music_percentage < 100) {
+            audio.trackGain(i_current_music_track, 0);
           }
-          else {
-            audio.trackPause(i_current_music_track);
-            audio.update();
+
+          audio.trackPause(i_current_music_track);
+
+          if(i_volume_music_percentage < 100) {
+            delay(15);
+            audio.trackGain(i_current_music_track, i_volume_music);
           }
+        }
+        else {
+          audio.trackPause(i_current_music_track);
         }
       break;
 
-      case A_NONE:
+      case AUDIO_NONE:
       default:
         // Nothing.
       break;
@@ -436,23 +419,21 @@ void pauseMusic() {
 }
 
 void resumeMusic() {
-  if(b_music_paused) {
-    // Reset the music check timer.
-    ms_music_status_check.start(i_music_check_delay * 4);
+  if(!canPlayMusic()) {
+    return;
+  }
 
-    // Resume music playback on the Neutrona Wand
+  if(b_music_paused) {
+    // Resume music playback
     switch(AUDIO_DEVICE) {
-      case A_WAV_TRIGGER:
-      case A_GPSTAR_AUDIO:
-      case A_GPSTAR_AUDIO_ADV:
-        if(b_wand_standalone) {
-          audio.resetTrackCounter();
-          audio.trackResume(i_current_music_track);
-          audio.update();
-        }
+      case AUDIO_WAV_TRIGGER:
+      case AUDIO_GPSTAR:
+      case AUDIO_GPSTAR_ADV:
+        audio.resetTrackCounter();
+        audio.trackResume(i_current_music_track);
       break;
 
-      case A_NONE:
+      case AUDIO_NONE:
       default:
         // Nothing.
       break;
@@ -462,7 +443,11 @@ void resumeMusic() {
   }
 }
 
-void musicNextTrack() {
+void musicNextTrack(boolean b_advance = b_playing_music) {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   int16_t i_temp_track = i_current_music_track; // Used for music navigation.
 
   if(b_shuffle_tracks) {
@@ -502,13 +487,13 @@ void musicNextTrack() {
   }
 
   // Switch to the next track.
-  if(b_playing_music) {
+  if(b_advance) {
     // Stops music using the current track number as the identifier.
     stopMusic();
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
 
-    // Begin playing the new track.
+    // Play the appropriate track once enqueued.
     playMusic();
   }
   else {
@@ -518,6 +503,10 @@ void musicNextTrack() {
 }
 
 void musicPrevTrack() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   int16_t i_temp_track = i_current_music_track; // Used for music navigation.
 
   if(b_shuffle_tracks) {
@@ -563,7 +552,7 @@ void musicPrevTrack() {
 
     i_current_music_track = i_temp_track; // Change only AFTER stopping music playback.
 
-    // Begin playing the new track.
+    // Play the appropriate track once enqueued.
     playMusic();
   }
   else {
@@ -583,9 +572,9 @@ void adjustGainEffect(uint16_t i_track_id, int8_t i_track_volume, bool b_fade, u
   }
 
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       if(b_fade) {
         audio.trackFade(i_track_id, i_track_volume, i_fade_time);
       }
@@ -594,7 +583,7 @@ void adjustGainEffect(uint16_t i_track_id, int8_t i_track_volume, bool b_fade, u
       }
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
@@ -604,63 +593,36 @@ void adjustGainEffect(uint16_t i_track_id, int8_t i_track_volume, bool b_fade, u
 // Fades out a single track.
 void fadeoutEffect(uint16_t i_track_id, uint16_t i_fade_time) {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.trackFade(i_track_id, i_volume_abs_min, i_fade_time, true);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
   }
 }
 
-// Returns the correct audio gain value for a given percentage.
-int8_t getGainValue(uint8_t percentage) {
-  // Range validation: clamp to 0-100
-  if(percentage > 100) {
-    percentage = 100;
-  }
-
-  // Round to nearest VOLUME_MULTIPLIER step (5% increments)
-  uint8_t step_size = VOLUME_MULTIPLIER;
-  if(percentage % step_size != 0) {
-    percentage = ((percentage + step_size / 2) / step_size) * step_size;
-  }
-
-  // Ensure we don't exceed 100% after stepping
-  if(percentage > 100) {
-    percentage = 100;
-  }
-
-  // Determine if our gain range is boosted.
-  if(b_audio_boost) {
-    // Return the boosted range value.
-    return PROGMEM_READI8(i_boosted_volume_master_lookup_table[percentage / step_size]);
-  }
-  else {
-    // Return the non-boosted range value.
-    return PROGMEM_READI8(i_volume_master_lookup_table[percentage / step_size]);
-  }
-}
-
 void updateMasterVolume(bool startup) {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.masterGain(i_volume_master);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // Nothing.
     break;
   }
 
   if(!startup) {
+    i_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master, b_audio_boost); // Sync percentage
+
     // If this isn't being called at boot, provide audio feedback and report the change.
     if(WAND_STATUS == MODE_OFF && !(b_playing_music && !b_music_paused)) {
       if(i_volume_master_percentage == 50) {
@@ -669,7 +631,7 @@ void updateMasterVolume(bool startup) {
         playEffect(S_BEEPS, false, 0, false, 0, false);
       }
       else {
-        // Provide feedback when the Neutrona Wand is not running.
+        // Provide feedback when the device is not running.
         stopEffect(S_BEEPS_ALT);
         playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
       }
@@ -689,7 +651,7 @@ void increaseVolumeEEPROM() {
       i_volume_master_percentage += VOLUME_MULTIPLIER;
     }
 
-    i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+    i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_master = i_volume_master_eeprom;
     i_volume_revert = i_volume_master_eeprom;
 
@@ -709,7 +671,7 @@ void decreaseVolumeEEPROM() {
       i_volume_master_percentage -= VOLUME_MULTIPLIER;
     }
 
-    i_volume_master_eeprom = getGainValue(i_volume_master_percentage);
+    i_volume_master_eeprom = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_master = i_volume_master_eeprom;
     i_volume_revert = i_volume_master_eeprom;
 
@@ -729,7 +691,7 @@ void increaseVolume() {
       i_volume_master_percentage += VOLUME_MULTIPLIER;
     }
 
-    i_volume_master = getGainValue(i_volume_master_percentage);
+    i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_revert = i_volume_master;
 
     updateMasterVolume();
@@ -748,41 +710,10 @@ void decreaseVolume() {
       i_volume_master_percentage -= VOLUME_MULTIPLIER;
     }
 
-    i_volume_master = getGainValue(i_volume_master_percentage);
+    i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
     i_volume_revert = i_volume_master;
 
     updateMasterVolume();
-  }
-}
-
-// Return the percentage value for a particular dB gain
-uint8_t getVolumePercentage(int8_t gain) {
-  if(b_audio_boost) {
-    // We are using the boosted curve so we need special handling.
-    if(gain > 0) {
-      return PROGMEM_READU8(i_pos_boosted_volume_percentage_lookup_table[gain]);
-    }
-    else if(gain < -33) {
-      // Minimum is 0%.
-      return 0;
-    }
-    else {
-      return PROGMEM_READU8(i_neg_boosted_volume_percentage_lookup_table[abs(gain)]);
-    }
-  }
-  else {
-    // Use the standard curve.
-    if(gain < -43) {
-      // Minimum is 0%.
-      return 0;
-    }
-    else if(gain > 0) {
-      // Maximum is 100%.
-      return 100;
-    }
-    else {
-      return PROGMEM_READU8(i_volume_percentage_lookup_table[abs(gain)]);
-    }
   }
 }
 
@@ -808,7 +739,7 @@ bool setMasterVolumePercentage(uint8_t percentage) {
   i_volume_master_percentage = percentage;
 
   // Convert to decibel value using lookup table
-  i_volume_master = getGainValue(i_volume_master_percentage);
+  i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
 
   // Check against system min/max bounds
   if(i_volume_master > i_volume_abs_max) {
@@ -841,6 +772,7 @@ void toggleMute(bool enable) {
     if(enable) {
       i_volume_revert = i_volume_master;
       i_volume_master = i_volume_abs_min;
+      i_volume_master_percentage = 0; // Sync percentage when muting
 
       updateMasterVolume(true); // set to true to stop sound playback
     }
@@ -855,105 +787,114 @@ void toggleAudioBoost(bool enable) {
   // If enabled, max gain is +10dB, otherwise unity gain.
   i_volume_abs_max = b_audio_boost ? 10 : 0;
 
+  // If current volume percentage is greater than 50%, force to 50%.
+  if(enable && i_volume_master_percentage > 50) {
+    i_volume_master_percentage = 50;
+  }
+
   // Finally, reset our current volume to the new paradigm.
-  i_volume_master = getGainValue(i_volume_master_percentage);
+  i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost);
   i_volume_revert = i_volume_master;
   updateMasterVolume(true); // set to true to stop sound playback
 }
 
+void updateWandEffectsVolume() {
+  // Only effects that are long or looped require adjustment.
+  audio.trackGain(S_BEEP_8, i_volume_effects);
+  audio.trackGain(S_PACK_BEEPS_OVERHEAT, i_volume_effects);
+
+  audio.trackGain(S_IDLE_LOOP_GUN_1, i_volume_effects);
+  audio.trackGain(S_IDLE_LOOP_GUN_2, i_volume_effects);
+  audio.trackGain(S_IDLE_LOOP_GUN_3, i_volume_effects);
+  audio.trackGain(S_IDLE_LOOP_GUN_4, i_volume_effects);
+  audio.trackGain(S_IDLE_LOOP_GUN_5, i_volume_effects);
+
+  // Standalone wand has additional idle effects.
+  if(b_wand_standalone) {
+    switch(gpstarWand.getStreamMode()) {
+      case SLIME:
+        audio.trackGain(S_WAND_SLIME_IDLE_LOOP, i_volume_effects);
+      break;
+      case STASIS:
+        audio.trackGain(S_WAND_STASIS_IDLE_LOOP, i_volume_effects);
+      break;
+      case MESON:
+        audio.trackGain(S_MESON_IDLE_LOOP, i_volume_effects);
+      break;
+      default:
+        // Do nothing.
+      break;
+    }
+  }
+
+  if(b_firing) {
+    switch(gpstarWand.getStreamMode()) {
+      case PROTON:
+      default:
+        audio.trackGain(S_GB1_FIRE_HIGH_POWER_LOOP, i_volume_effects);
+        audio.trackGain(S_GB1_1984_FIRE_LOOP_GUN, i_volume_effects);
+        audio.trackGain(S_GB1_1984_FIRE_HIGH_POWER_LOOP, i_volume_effects);
+        audio.trackGain(S_GB2_FIRE_LOOP, i_volume_effects);
+        audio.trackGain(S_FIRING_LOOP_GB1, i_volume_effects);
+      break;
+
+      case SLIME:
+        audio.trackGain(S_SLIME_LOOP, i_volume_effects);
+      break;
+
+      case STASIS:
+        audio.trackGain(S_STASIS_LOOP, i_volume_effects);
+      break;
+
+      case MESON:
+        // Do nothing.
+      break;
+    }
+  }
+
+  // Special volume in use.
+  if(b_wand_mash_lockout) {
+    if(getSystemYearMode() == SYSTEM_FROZEN_EMPIRE) {
+      audio.trackGain(S_WAND_STASIS_IDLE_LOOP, i_volume_effects);
+    }
+    else {
+      audio.trackGain(S_MASH_ERROR_LOOP, i_volume_effects);
+    }
+  }
+
+  // AL/FE wand idle loops in use.
+  switch(getNeutronaWandYearMode()) {
+    case SYSTEM_AFTERLIFE:
+    case SYSTEM_FROZEN_EMPIRE:
+      audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects);
+      audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects);
+    break;
+    default:
+      // Do nothing otherwise.
+    break;
+  }
+}
+
 void updateEffectsVolume() {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
-      // Only continuous effects really need to be adjusted on the fly.
-      audio.trackGain(S_BEEP_8, i_volume_effects);
-      audio.trackGain(S_PACK_BEEPS_OVERHEAT, i_volume_effects);
-
-      audio.trackGain(S_IDLE_LOOP_GUN_1, i_volume_effects);
-      audio.trackGain(S_IDLE_LOOP_GUN_2, i_volume_effects);
-      audio.trackGain(S_IDLE_LOOP_GUN_3, i_volume_effects);
-      audio.trackGain(S_IDLE_LOOP_GUN_4, i_volume_effects);
-      audio.trackGain(S_IDLE_LOOP_GUN_5, i_volume_effects);
-
-      // Standalone wand has additional idle effects.
-      if(b_wand_standalone) {
-        switch(gpstarWand.getStreamMode()) {
-          case SLIME:
-            audio.trackGain(S_WAND_SLIME_IDLE_LOOP, i_volume_effects);
-          break;
-          case STASIS:
-            audio.trackGain(S_WAND_STASIS_IDLE_LOOP, i_volume_effects);
-          break;
-          case MESON:
-            audio.trackGain(S_MESON_IDLE_LOOP, i_volume_effects);
-          break;
-          default:
-            // Do nothing.
-          break;
-        }
-      }
-
-      if(b_firing) {
-        switch(gpstarWand.getStreamMode()) {
-          case PROTON:
-          default:
-            audio.trackGain(S_GB1_1984_FIRE_LOOP_GUN, i_volume_effects);
-            audio.trackGain(S_GB1_1984_FIRE_HIGH_POWER_LOOP, i_volume_effects);
-            audio.trackGain(S_GB2_FIRE_LOOP, i_volume_effects);
-            audio.trackGain(S_FIRING_LOOP_GB1, i_volume_effects);
-            audio.trackGain(S_GB1_FIRE_HIGH_POWER_LOOP, i_volume_effects);
-          break;
-
-          case SLIME:
-            audio.trackGain(S_SLIME_LOOP, i_volume_effects);
-          break;
-
-          case STASIS:
-            audio.trackGain(S_STASIS_LOOP, i_volume_effects);
-          break;
-
-          case MESON:
-            // Do nothing.
-          break;
-        }
-      }
-
-      // Special volume in use.
-      if(b_wand_mash_lockout) {
-        if(getSystemYearMode() == SYSTEM_FROZEN_EMPIRE) {
-          audio.trackGain(S_WAND_STASIS_IDLE_LOOP, i_volume_effects);
-        }
-        else {
-          audio.trackGain(S_MASH_ERROR_LOOP, i_volume_effects);
-        }
-      }
-
-      // AL/FE wand idle loops in use.
-      switch(getNeutronaWandYearMode()) {
-        case SYSTEM_AFTERLIFE:
-        case SYSTEM_FROZEN_EMPIRE:
-          audio.trackGain(S_AFTERLIFE_WAND_IDLE_1, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_IDLE_2, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_1, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_1, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S1, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S2, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S3, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S4, i_volume_effects);
-          audio.trackGain(S_AFTERLIFE_BEEP_WAND_S5, i_volume_effects);
-        break;
-        default:
-          // Do nothing otherwise.
-        break;
-      }
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
+      updateWandEffectsVolume();
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // No audio device connected.
     break;
@@ -961,7 +902,7 @@ void updateEffectsVolume() {
 }
 
 void increaseVolumeEffects() {
-  if(i_volume_effects_percentage + VOLUME_EFFECTS_MULTIPLIER > 100) {
+  if(i_volume_effects_percentage + VOLUME_MULTIPLIER > 100) {
     i_volume_effects_percentage = 100;
 
     // Provide feedback at maximum volume.
@@ -969,7 +910,7 @@ void increaseVolumeEffects() {
     playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
   }
   else {
-    i_volume_effects_percentage += VOLUME_EFFECTS_MULTIPLIER;
+    i_volume_effects_percentage += VOLUME_MULTIPLIER;
   }
 
   i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
@@ -978,7 +919,7 @@ void increaseVolumeEffects() {
 }
 
 void decreaseVolumeEffects() {
-  if(i_volume_effects_percentage - VOLUME_EFFECTS_MULTIPLIER < 0) {
+  if(i_volume_effects_percentage - VOLUME_MULTIPLIER < 0) {
     i_volume_effects_percentage = 0;
 
     // Provide feedback at minimum volume.
@@ -986,7 +927,7 @@ void decreaseVolumeEffects() {
     playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
   }
   else {
-    i_volume_effects_percentage -= VOLUME_EFFECTS_MULTIPLIER;
+    i_volume_effects_percentage -= VOLUME_MULTIPLIER;
   }
 
   i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
@@ -995,17 +936,19 @@ void decreaseVolumeEffects() {
 }
 
 void updateMusicVolume() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   if(i_music_track_count > 0) {
     switch(AUDIO_DEVICE) {
-      case A_WAV_TRIGGER:
-      case A_GPSTAR_AUDIO:
-      case A_GPSTAR_AUDIO_ADV:
-        if(b_wand_standalone) {
-          audio.trackGain(i_current_music_track, i_volume_music);
-        }
+      case AUDIO_WAV_TRIGGER:
+      case AUDIO_GPSTAR:
+      case AUDIO_GPSTAR_ADV:
+        audio.trackGain(i_current_music_track, i_volume_music);
       break;
 
-      case A_NONE:
+      case AUDIO_NONE:
       default:
         // Nothing.
       break;
@@ -1014,7 +957,7 @@ void updateMusicVolume() {
 }
 
 void increaseVolumeMusic() {
-  if(i_volume_music_percentage + VOLUME_MUSIC_MULTIPLIER > 100) {
+  if(i_volume_music_percentage + VOLUME_MULTIPLIER > 100) {
     i_volume_music_percentage = 100;
 
     // Provide feedback at maximum volume.
@@ -1022,7 +965,7 @@ void increaseVolumeMusic() {
     playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
   }
   else {
-    i_volume_music_percentage += VOLUME_MUSIC_MULTIPLIER;
+    i_volume_music_percentage += VOLUME_MULTIPLIER;
   }
 
   i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100);
@@ -1031,7 +974,7 @@ void increaseVolumeMusic() {
 }
 
 void decreaseVolumeMusic() {
-  if(i_volume_music_percentage - VOLUME_MUSIC_MULTIPLIER < 0) {
+  if(i_volume_music_percentage - VOLUME_MULTIPLIER < 0) {
     i_volume_music_percentage = 0;
 
     // Provide feedback at minimum volume.
@@ -1039,7 +982,7 @@ void decreaseVolumeMusic() {
     playEffect(S_BEEPS_ALT, false, 0, false, 0, false);
   }
   else {
-    i_volume_music_percentage -= VOLUME_MUSIC_MULTIPLIER;
+    i_volume_music_percentage -= VOLUME_MULTIPLIER;
   }
 
   i_volume_music = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_music_percentage / 100);
@@ -1048,90 +991,76 @@ void decreaseVolumeMusic() {
 }
 
 void buildMusicCount(uint16_t i_num_tracks) {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   // Build the music track count.
   i_music_track_count = i_num_tracks - i_last_effects_track;
+  int16_t i_max_music_tracks = i_max_track_count - i_last_effects_track;
 
-  if(b_wand_standalone) {
-    // Build the music track count.
-    int16_t i_max_music_tracks = i_max_track_count - i_last_effects_track;
+  if(i_music_track_count == 0) {
+    // Do nothing, we have no music.
+  }
+  else if(i_music_track_count < 0) {
+    // If we have a negative music track count, this means the user needs to update their microSD card.
+    i_music_track_count = 0; // If the music count is negative, make it 0
+    b_microsd_outdated = true; // Set the flag indicating our microSD card contents are outdated.
+    sendDebug(F("Warning: Track count does not match firmware! Please update the microSD card sound effects."));
+  }
+  else if(i_music_track_count < i_max_music_tracks && i_num_tracks <= i_max_track_count) {
+    i_current_music_track = i_music_track_start; // Set the first track of music as file 500_
 
-    if(i_music_track_count == 0) {
-      // Do nothing, we have no music.
-    }
-    else if(i_music_track_count < 0) {
-      // If we have a negative music track count, this means the user needs to update their microSD card.
-      i_music_track_count = 0; // If the music count is negative, make it 0
-      b_microsd_outdated = true; // Set the flag indicating our microSD card contents are outdated.
-      sendDebug(F("Warning: Track count does not match firmware! Please update the microSD card sound effects."));
-    }
-    else if(i_music_track_count < i_max_music_tracks && i_num_tracks <= i_max_track_count) {
-      i_current_music_track = i_music_track_start; // Set the first track of music as file 500_
+    // Build the shuffled music track system.
+    uint32_t currentTime = millis() + random(256);
+    uint32_t seed = MurmurHash2A(&currentTime, sizeof(currentTime), 0x1337beef);
+    shuffleSystem.SetItemCount(i_music_track_count);
+    shuffleSystem.SetSeed(seed);
+    i_first_shuffle_index = 0;
+    i_last_shuffle_index = 0;
 
-      // Build the shuffled music track system.
-      uint32_t currentTime = millis() + random(256);
-      uint32_t seed = MurmurHash2A(&currentTime, sizeof(currentTime), 0x1337beef);
-      shuffleSystem.SetItemCount(i_music_track_count);
-      shuffleSystem.SetSeed(seed);
-      i_first_shuffle_index = 0;
-      i_last_shuffle_index = 0;
-
-      // Need to identify the index of the first and last items in the shuffle so we know when to loop back around.
-      bool firstLoop = true;
-      for(int16_t i = 0; i < i_music_track_count; i++) {
-        int16_t i_last_shuffled_track = shuffleSystem.IndexToShuffledIndex(i_last_shuffle_index);
-        while(i_last_shuffled_track >= i_music_track_count) {
-          i_last_shuffle_index++;
-          i_last_shuffled_track = shuffleSystem.IndexToShuffledIndex(i_last_shuffle_index);
-        }
-        if(firstLoop) {
-          i_first_shuffle_index = i_last_shuffle_index;
-          firstLoop = false;
-        }
-        if(i != i_music_track_count - 1) {
-          // Only advance if we aren't on the final iteration.
-          i_last_shuffle_index++;
-        }
+    // Need to identify the index of the first and last items in the shuffle so we know when to loop back around.
+    bool firstLoop = true;
+    for(int16_t i = 0; i < i_music_track_count; i++) {
+      int16_t i_last_shuffled_track = shuffleSystem.IndexToShuffledIndex(i_last_shuffle_index);
+      while(i_last_shuffled_track >= i_music_track_count) {
+        i_last_shuffle_index++;
+        i_last_shuffled_track = shuffleSystem.IndexToShuffledIndex(i_last_shuffle_index);
       }
+      if(firstLoop) {
+        i_first_shuffle_index = i_last_shuffle_index;
+        firstLoop = false;
+      }
+      if(i != i_music_track_count - 1) {
+        // Only advance if we aren't on the final iteration.
+        i_last_shuffle_index++;
+      }
+    }
 
-      // Set the shuffle to start at the first track by default.
-      i_current_shuffle_index = shuffleSystem.ShuffledIndexToIndex(i_current_music_track - i_last_effects_track);
-    }
-    else {
-      // If we somehow underflowed, treat the microSD card as corrupt.
-      i_music_track_count = 0; // If the music count is corrupt, make it 0
-      b_microsd_corrupt = true; // Set the flag indicating our microSD card is corrupt.
-      sendDebug(F("Warning: Calculated music count exceeds maximum possible; SD card corruption likely!"));
-    }
+    // Set the shuffle to start at the first track by default.
+    i_current_shuffle_index = shuffleSystem.ShuffledIndexToIndex(i_current_music_track - i_last_effects_track);
   }
   else {
-    if(i_music_track_count < 0) {
-      // If we have a negative music track count, this means the user needs to update their microSD card.
-      i_music_track_count = 0; // If the music count is negative, make it 0
-      b_microsd_outdated = true; // Set the flag indicating our microSD card contents are outdated.
-      sendDebug(F("Warning: Track count does not match firmware! Please update the microSD card sound effects."));
-    }
-    else if(i_num_tracks > i_max_track_count) {
-      // If we somehow underflowed, treat the microSD card as corrupt.
-      i_music_track_count = 0; // If the music count is corrupt, make it 0
-      b_microsd_corrupt = true; // Set the flag indicating our microSD card is corrupt.
-      sendDebug(F("Warning: Calculated music count exceeds maximum possible; SD card corruption likely!"));
-    }
-    else {
-      // Proton Pack handles music, not Neutrona Wand.
-      i_music_track_count = 0;
-    }
+    // If we somehow underflowed, treat the microSD card as corrupt.
+    i_music_track_count = 0; // If the music count is corrupt, make it 0
+    b_microsd_corrupt = true; // Set the flag indicating our microSD card is corrupt.
+    sendDebug(F("Warning: Calculated music count exceeds maximum possible; SD card corruption likely!"));
   }
 }
 
 bool musicIsTrackCounterReset() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       return audio.isTrackCounterReset();
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       return false;
     break;
@@ -1139,14 +1068,18 @@ bool musicIsTrackCounterReset() {
 }
 
 void musicTrackPlayingStatus() {
+  if(!canPlayMusic()) {
+    return;
+  }
+
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.trackPlayingStatus(i_current_music_track);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // Do nothing.
     break;
@@ -1154,71 +1087,158 @@ void musicTrackPlayingStatus() {
 }
 
 bool musicTrackStatus() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       return audio.currentTrackStatus(i_current_music_track);
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       return false;
     break;
   }
 }
 
-void checkMusic() {
-  if(ms_check_music.justFinished() && !ms_music_next_track.isRunning()) {
-    switch(AUDIO_DEVICE) {
-      case A_WAV_TRIGGER:
-      case A_GPSTAR_AUDIO:
-      case A_GPSTAR_AUDIO_ADV:
-        ms_check_music.start(i_music_check_delay);
-
-        musicTrackPlayingStatus();
-
-        // Loop through all the tracks if the music is not set to repeat a track.
-        if(b_playing_music && !b_repeat_track && !b_music_paused) {
-          if(ms_music_status_check.justFinished()) {
-            if(!musicTrackStatus() && !musicIsTrackCounterReset()) {
-              ms_check_music.stop();
-              ms_music_status_check.stop();
-
-              stopMusic();
-
-              // Switch to the next track.
-              if(i_current_music_track + 1 > i_music_track_start + i_music_track_count - 1) {
-                i_current_music_track = i_music_track_start;
-              }
-              else {
-                i_current_music_track++;
-              }
-
-              // Start timer to prepare to play music again.
-              ms_music_next_track.start(i_music_next_track_delay);
-            }
-            else {
-              ms_music_status_check.start(i_music_check_delay * 4);
-            }
-          }
-        }
-      break;
-
-      case A_NONE:
-      default:
-        // None
-      break;
-    }
+/**
+ * Music Playback & Auto-Advance State Machine
+ * 
+ * State Flow (250ms per cycle):
+ *   IDLE
+ *     -> PLAYING (when playMusic() called externally, b_playing_music=true)
+ *     -> CHECKING (send trackPlayingStatus request async)
+ *     -> WAITING (when track ends per device status)
+ *     -> PLAYING (after 500ms settle, call playMusic() for next track)
+ *     -> IDLE (if playMusic() fails)
+ */
+void checkMusicAdvance() {
+  if(!canPlayMusic()) {
+    return;
   }
 
-  // Start playing music again.
-  if(ms_music_next_track.justFinished()) {
-    ms_music_next_track.stop();
-    ms_check_music.start(i_music_check_delay);
+  // Current state of music playback, held as a local static variable.
+  static MUSIC_STATE music_state = MUSIC_STATE_IDLE;
+  
+  // Counter for the 500ms wait period. Only meaningful in WAITING state.
+  // Since this function runs by the task scheduler every 250ms:
+  // - i_wait_counter = 0: Just detected track end, waiting starts
+  // - i_wait_counter = 1: 250ms has passed
+  // - i_wait_counter = 2: 500ms has passed, safe to play next track
+  static uint8_t i_wait_counter = 0;
 
-    // Play the appropriate track on the wand.
-    playMusic();
+  // Track status variables used in CHECKING state.
+  bool track_status = false;
+  bool counter_reset = false;
+
+  switch(AUDIO_DEVICE) {
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
+      
+      // Safety catch-all: If user manually stops during PLAYING state,
+      // reset to IDLE immediately. Only trigger during PLAYING to avoid
+      // interrupting the auto-advance sequence (WAITING state).
+      if(!b_playing_music && music_state == MUSIC_STATE_PLAYING) {
+        sendDebug(F("MUSIC: User stopped music, resetting to IDLE"));
+        i_wait_counter = 0;
+        s_song_title = "";
+        music_state = MUSIC_STATE_IDLE;
+      }
+
+      switch(music_state) {
+        case MUSIC_STATE_IDLE:
+          // No music playing. Wait for external playMusic() call to start.
+          if(b_playing_music) {
+            music_state = MUSIC_STATE_PLAYING;
+            sendDebug(String(F("MUSIC: Transitioned IDLE -> PLAYING, track ")) + String(i_current_music_track));
+          }
+        break;
+
+        case MUSIC_STATE_PLAYING:
+          // Music is actively playing. Send status request and prepare to check response.
+          musicTrackPlayingStatus();  // Send async request
+          music_state = MUSIC_STATE_CHECKING;  // Transition to check response next cycle
+          sendDebug(F("MUSIC: PLAYING, sent status request -> CHECKING"));
+        break;
+
+        case MUSIC_STATE_CHECKING:
+          // Previous cycle sent status request. Now read the response.
+          // Response should be in cached state via updateAudio() from main loop.
+          
+          track_status = musicTrackStatus();
+          counter_reset = musicIsTrackCounterReset();
+
+          // Detect natural track completion:
+          // - Must still be in PLAYING intent (b_playing_music = true)
+          // - Track must have stopped (!track_status = true)
+          // - Counter must not be reset (!counter_reset = true)
+          // - Not repeating or paused
+          if(b_playing_music && !track_status && !counter_reset && !b_repeat_track && !b_music_paused) {
+            sendDebug(F("MUSIC: Track ended, calculating next track and transitioning to WAITING"));
+            
+            // Transition to waiting state for 500ms device settle gap.
+            i_wait_counter = 0;
+            music_state = MUSIC_STATE_WAITING;
+          }
+          else {
+            // Track still playing or conditions not met, go back to PLAYING to check again
+            music_state = MUSIC_STATE_PLAYING;
+          }
+        break;
+
+        case MUSIC_STATE_WAITING:
+          // Playback stays active during the normal gap between tracks.
+          // If stopped during the gap, cancel the pending automatic advance.
+          if(!b_playing_music) {
+            i_wait_counter = 0;
+            music_state = MUSIC_STATE_IDLE;
+            break;
+          }
+
+          // Waiting for audio device to settle between tracks.
+          // Increment counter on each 250ms task execution.
+          i_wait_counter++;
+          sendDebug(String(F("MUSIC: WAITING state, counter=")) + String(i_wait_counter) + F(" (need 2 for 500ms)"));
+          
+          // Safety check: cap counter
+          if(i_wait_counter > 2) {
+            i_wait_counter = 2;
+          }
+          
+          // When counter reaches 2, full 500ms settle time has elapsed, start the next track.
+          if(i_wait_counter >= 2) {
+            sendDebug(String(F("MUSIC: 500ms settle complete, starting track ")) + String(i_current_music_track));
+
+            // Calculate next track (i_current_music_track) and force the call of stopMusic() then playMusic().
+            musicNextTrack(true);
+            i_wait_counter = 0;
+            
+            // Check if playMusic() succeeded before resuming status checks
+            if(b_playing_music) {
+              music_state = MUSIC_STATE_PLAYING;
+              sendDebug(F("MUSIC: Next track playing -> PLAYING"));
+            } else {
+              music_state = MUSIC_STATE_IDLE;
+              sendDebug(F("MUSIC: playMusic() failed -> IDLE"));
+            }
+          }
+        break;
+
+        default:
+          music_state = MUSIC_STATE_IDLE;
+        break;
+      }
+    break;
+
+    case AUDIO_NONE:
+    default:
+      // No audio device is connected, so nothing to check
+    break;
   }
 }
 
@@ -1237,8 +1257,8 @@ void toggleMusicShuffle(bool enable) {
 
 void setAudioLED(bool on) {
   switch(AUDIO_DEVICE) {
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       // Set GPStar Audio LED state immediately.
       audio.gpstarLEDStatus(on);
     break;
@@ -1256,8 +1276,8 @@ void setAudioLED(bool on) {
  */
 void useShortTrackOverload(bool enabled) {
   switch(AUDIO_DEVICE) {
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       // Enable or disable short track overload.
       audio.gpstarShortTrackOverload(enabled);
     break;
@@ -1274,7 +1294,7 @@ void useShortTrackOverload(bool enabled) {
  */
 bool setupAudioDevice() {
   // Before we do anything, set up our initial volume parameters.
-  i_volume_master = PROGMEM_READI8(i_volume_master_lookup_table[i_volume_master_percentage / 5]); // Master overall volume.
+  i_volume_master = AudioCore::getGainValue(i_volume_master_percentage, b_audio_boost); // Master overall volume.
   i_volume_master_eeprom = i_volume_master; // Master overall volume that is saved into the eeprom menu and loaded during bootup.
   i_volume_revert = i_volume_master; // Used to restore volume level from a muted state.
 
@@ -1300,7 +1320,7 @@ bool setupAudioDevice() {
     i_audio_version = audio.getVersionNumber();
 
     if(i_audio_version != 0) {
-      AUDIO_DEVICE = A_GPSTAR_AUDIO_ADV;
+      AUDIO_DEVICE = AUDIO_GPSTAR_ADV;
 
       if(i_audio_version >= 109) {
         // Version 1.09 does not require short track overload.
@@ -1308,20 +1328,11 @@ bool setupAudioDevice() {
       }
     }
     else {
-      AUDIO_DEVICE = A_GPSTAR_AUDIO;
+      AUDIO_DEVICE = AUDIO_GPSTAR;
       i_audio_version = 100; // Set to 100 to indicate old version.
     }
 
-    if(!b_wand_standalone) {
-      b_audio_boost = true; // Allow GPStar Audio to use +10dB if on external power.
-
-      // Recalculate our volume parameters based on the boosted curve.
-      i_volume_master = getGainValue(i_volume_master_percentage); // Master overall volume.
-      i_volume_master_eeprom = i_volume_master; // Master overall volume that is saved into the eeprom menu and loaded during bootup.
-      i_volume_revert = i_volume_master; // Used to restore volume level from a muted state.
-    }
-
-    sendDebug(String(F("Using GPStar Audio Version: ")) + String(audio.getVersionNumber()));
+    //sendDebug(String(F("Using GPStar Audio Version: ")) + String(audio.getVersionNumber()));
 
     i_num_tracks = audio.getNumTracks();
     buildMusicCount(i_num_tracks);
@@ -1367,9 +1378,9 @@ bool setupAudioDevice() {
       buildMusicCount(i_num_tracks);
     }
     else {
-      sendDebug(F("Warning: RSP_SYSTEM_INFO not received!"));
+      //sendDebug(F("Warning: RSP_SYSTEM_INFO not received!"));
 
-      AUDIO_DEVICE = A_NONE;
+      AUDIO_DEVICE = AUDIO_NONE;
       AudioSerial.end();
 
       return false;
@@ -1381,10 +1392,12 @@ bool setupAudioDevice() {
     // Onboard amplifier on or off. Only for the WAV Trigger.
     audio.setAmpPwr(b_onboard_amp_enabled);
 
-    // Enable track reporting if in bench test mode. Only for the WAV Trigger.
-    audio.setReporting(b_wand_standalone);
+    // Enable track reporting. Only for the WAV Trigger.
+    if(canPlayMusic()) {
+      audio.setReporting(true);
+    }
 
-    AUDIO_DEVICE = A_WAV_TRIGGER;
+    AUDIO_DEVICE = AUDIO_WAV_TRIGGER;
     i_audio_version = 1; // Set to 1 to indicate WAV Trigger.
 
     sendDebug(F("Using WAV Trigger"));
@@ -1402,7 +1415,7 @@ bool setupAudioDevice() {
   }
   else {
     // No audio devices connected.
-    AUDIO_DEVICE = A_NONE;
+    AUDIO_DEVICE = AUDIO_NONE;
     AudioSerial.end();
 
     sendDebug(F("No Audio Device"));
@@ -1411,15 +1424,46 @@ bool setupAudioDevice() {
   }
 }
 
+bool checkTrackTitle() {
+  if(!canPlayMusic()) {
+    return false;
+  }
+
+  // Only look for a title while music is playing on firmware v112+ and a request is awaiting its reply.
+  if(!b_playing_music || i_audio_version < 112) {
+    return false;
+  }
+
+  // If we don't expect to be waiting on a track name, then just return immediately.
+  if(!b_song_title_pending) {
+    return false;
+  }
+
+  // Accept only the reply for the track that is currently playing.
+  if(audio.trackTitleReceived() && audio.getTrackTitleNumber() == i_current_music_track) {
+    // An empty title means GPStar Audio has no name for this track.
+    if(audio.getTrackTitle()[0] == '\0') {
+      b_song_title_pending = false; // Clear the flag if no name is present.
+      return false;
+    }
+
+    s_song_title = audio.getTrackTitle(); // Fully copy the character array to String.
+    b_song_title_pending = false; // Clear the flag once we have a title available.
+    return true;
+  }
+
+  return false; 
+}
+
 void updateAudio() {
   switch(AUDIO_DEVICE) {
-    case A_WAV_TRIGGER:
-    case A_GPSTAR_AUDIO:
-    case A_GPSTAR_AUDIO_ADV:
+    case AUDIO_WAV_TRIGGER:
+    case AUDIO_GPSTAR:
+    case AUDIO_GPSTAR_ADV:
       audio.update();
     break;
 
-    case A_NONE:
+    case AUDIO_NONE:
     default:
       // Nothing.
     break;

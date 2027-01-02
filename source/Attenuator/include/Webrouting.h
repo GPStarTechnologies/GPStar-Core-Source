@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -118,7 +118,8 @@ void registerWebRoutes() {
   addSimpleRoute("/eeprom/wand", HTTP_DELETE, handleResetWandEEPROM, "Reset wand to factory defaults", "Resets wand settings to factory defaults", TAG_EEPROM);
 
   // System Status and Control
-  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS);
+  addSimpleRoute("/status", HTTP_GET, handleGetStatus, "Get system status as JSON", "Returns current system status including mode, theme, and connected device info", TAG_SYSTEM, RESP_SYSTEM_STATUS, buildEquipmentStatusSchema);
+  addSimpleRoute("/wand/orientation", HTTP_PUT, handleRequestWandOrientation, "Request wand orientation", "Requests the latest wand orientation", TAG_SYSTEM);
   addSimpleRoute("/restart", HTTP_DELETE, handleRestart, "Restart device", "Performs a restart of the device", TAG_SYSTEM, RESP_NO_CONTENT_RESTART);
 
   // Device Control
@@ -136,6 +137,8 @@ void registerWebRoutes() {
   addSimpleRoute("/pack/smoke/off", HTTP_PUT, handleToggleSmoke, "Smoke off", "Disables smoke effects", TAG_DEVICE_CONTROL);
   addSimpleRoute("/pack/vibration/on", HTTP_PUT, handleToggleVibration, "Vibration on", "Enables vibration feedback", TAG_DEVICE_CONTROL);
   addSimpleRoute("/pack/vibration/off", HTTP_PUT, handleToggleVibration, "Vibration off", "Disables vibration feedback", TAG_DEVICE_CONTROL);
+  addSimpleRoute("/pack/wifi/enable", HTTP_PUT, handleEnablePackWifi, "Enable pack WiFi", "Requests the Proton Pack to enable WiFi", TAG_DEVICE_CONTROL);
+  addSimpleRoute("/wand/wifi/enable", HTTP_PUT, handleEnableWandWifi, "Enable wand WiFi", "Requests the Neutrona Wand to enable WiFi", TAG_DEVICE_CONTROL);
 
   // Stream Mode Control
   addSimpleRoute("/pack/stream/proton", HTTP_PUT, handleStreamModeChange, "Proton stream", "Changes stream mode to standard Proton [default]", TAG_STREAM_MODES);
@@ -174,6 +177,7 @@ void registerWebRoutes() {
   addSimpleRoute("/music/loop/one", HTTP_PUT, handleLoopMusicTrack, "Loop one track", "Sets music to loop current track", TAG_MUSIC_CONTROL);
   addSimpleRoute("/music/shuffle/on", HTTP_PUT, handleShuffleMusicTracks, "Shuffle on", "Enables track shuffle mode", TAG_MUSIC_CONTROL);
   addSimpleRoute("/music/shuffle/off", HTTP_PUT, handleShuffleMusicTracks, "Shuffle off", "Disables track shuffle mode", TAG_MUSIC_CONTROL);
+  addSimpleRoute("/music/vu/theme/*", HTTP_PUT, handleChangeVUTheme, "Change VU theme", "Change the VU color theme (Disable: 0)", TAG_MUSIC_CONTROL);
 
   // WiFi Management
   addSimpleRoute("/wifi/settings", HTTP_GET, handleGetWifi, "Get WiFi settings", "Returns current WiFi configuration", TAG_WIFI, RESP_WIFI_SETTINGS);

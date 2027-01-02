@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -193,7 +193,7 @@ uint8_t i_powercell_delay_2021 = POWERCELL_DELAY_2021_15_LED;
 /*
  * Invert the Power Cell animation.
  * Hasbro 13-LED and Frutto 15-LED use a non-inverted pattern.
- * GPStar 15-LED use an inverted pattern.
+ * GPStar 15-LED uses an inverted pattern.
  * Default is true.
  */
 bool b_powercell_invert = true;
@@ -233,12 +233,27 @@ uint8_t i_inner_cyclotron_cake_num_leds = 36;
 enum LED_TYPES CAKE_LED_TYPE = RGB_LED; // Defaults to RGB
 
 /*
+ * Invert the Inner Cyclotron (cake) animation.
+ * All standard ring-type LEDs use a non-inverted pattern.
+ * Frutto coil-style 36-LED inner cyclotron uses an inverted pattern.
+ * Default is false.
+ */
+bool b_inner_cyclotron_inverted = false;
+
+/*
  * (OPTIONAL) Inner Cyclotron (cavity) effects
  * If you are not using any, then this can be left alone (Default: 0).
  * You can use up to 20 LEDs (eg. addressable fairy lights as recommended device)
  */
 uint8_t i_inner_cyclotron_cavity_num_leds = 0;
 enum LED_TYPES CAVITY_LED_TYPE = GBR_LED; // Defaults to GBR
+
+/*
+ * Invert the Inner Cyclotron (cavity) animation.
+ * Used in case the user installed their LED strip backwards.
+ * Default is false.
+ */
+bool b_inner_cavity_inverted = false;
 
 /*
  * Inner Cyclotron NeoPixel ring speed.
@@ -319,30 +334,6 @@ const uint8_t STARTUP_VOLUME_MUSIC = 100;
  * 100 = loudest
  */
 const uint8_t STARTUP_VOLUME_EFFECTS = 100;
-
-/*
- * Minimum volume that the pack can achieve.
- * Values must be from 0 to -70. 0 = the loudest and -70 = the quietest (no audible sound).
- * Volume changes are based on percentages which are converted to the appropriate decibel value.
- * If your pack is overpowering the wand at lower volumes, you can either increase the minimum value in the wand,
- * or decrease the minimum value for the pack. By default the pack will be nearly silent at 0% volume, but not off.
- */
-const int8_t MINIMUM_VOLUME = -60;
-
-/*
- * Percentage increments of main volume change.
- */
-const uint8_t VOLUME_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the music volume change.
- */
-const uint8_t VOLUME_MUSIC_MULTIPLIER = 5;
-
-/*
- * Percentage increments of the sound effects volume change.
- */
-const uint8_t VOLUME_EFFECTS_MULTIPLIER = 5;
 
 /*
  * Set to true to enable the onboard amplifier on the WAV Trigger.

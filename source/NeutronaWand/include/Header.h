@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 
 /*
  * All input and output pin definitions go here.
+ * Only non-addressable LEDs are defined here.
  */
 #ifdef ESP32
   // For the i2c Bus
@@ -33,8 +34,8 @@
   #define ROTARY_ENCODER_A 4
   #define ROTARY_ENCODER_B 5
   #define WAND_SWITCH_PIN 8
-  #define TOP_HAT_LED_PIN 9 // Hat[2] light at top of the wand body near vent. (Orange or White LED)
-  #define BARREL_HAT_LED_PIN 10 // Hat[1] light at front of the wand near the barrel tip. (Orange LED)
+  #define TOP_HAT_LED_PIN 9 // Hat[2] light at top of the device body near vent. (Orange or White LED)
+  #define BARREL_HAT_LED_PIN 10 // Hat[1] light at front of the device near the barrel tip. (Orange LED)
   #define MODE_SWITCH_PIN 11
   #define SLO_BLO_LED_PIN 12 // SLO-BLO LED. (Red LED)
   #define BARREL_SWITCH_PIN 13
@@ -42,12 +43,12 @@
   #define WAND_STATUS_LED_PIN 38 // V1.4 GPStar Neutrona Wand onboard LED pin.
   #define INTENSIFY_SWITCH_PIN 39
   #define ACTIVATE_SWITCH_PIN 40
-  #define BARREL_LED_PIN 41 // Data pin for the addressable LEDs in the barrel.
-  #define TOP_LED_PIN 42 // RGB Vent light only for ESP32.
+  // Pin 41 (BARREL_LED_PIN) is referenced in LightConfig.h
+  // Pin 42 (TOP_LED_PIN) is referenced in LightConfig.h
   #define MAG_INT_PIN 43
   #define MAG_RDY_PIN 44
   #define VENT_SWITCH_PIN 45
-  #define BARREL_TIP_LED_PIN 46 // White LED at tip of the wand barrel. (White LED)
+  #define BARREL_TIP_LED_PIN 46 // LED at tip of the barrel. (White LED)
 #else
   #define INTENSIFY_SWITCH_PIN 2
   #define ACTIVATE_SWITCH_PIN 3
@@ -56,13 +57,13 @@
   #define ROTARY_ENCODER_B 7
   #define SLO_BLO_LED_PIN 8 // SLO-BLO LED. (Red LED)
   #define CLIPPARD_LED_PIN 9 // LED underneath the Clippard valve. (Orange or White LED)
-  #define BARREL_LED_PIN 10 // Data pin for the addressable LEDs in the barrel.
+  // Pin 10 (BARREL_LED_PIN) is referenced in LightConfig.h
   #define VIBRATION_PIN 11 // Pin for the vibration motor.
-  #define TOP_LED_PIN 12 // Blinking white light beside the vent on top of the wand.
-  #define VENT_LED_PIN 13 // Vent light (either stock or RGB LED).
-  #define BARREL_HAT_LED_PIN 22 // Hat[1] light at front of the wand near the barrel tip. (Orange LED)
-  #define TOP_HAT_LED_PIN 23 // Hat[2] light at top of the wand body near vent. (Orange or White LED)
-  #define BARREL_TIP_LED_PIN 24 // White LED at tip of the wand barrel. (White LED)
+  // Pin 12 (TOP_LED_PIN) is referenced in LightConfig.h
+  #define VENT_LED_PIN 13 // Vent light (non-RGB).
+  #define BARREL_HAT_LED_PIN 22 // Hat[1] light at front of the device near the barrel tip. (Orange LED)
+  #define TOP_HAT_LED_PIN 23 // Hat[2] light at top of the device body near vent. (Orange or White LED)
+  #define BARREL_TIP_LED_PIN 24 // White LED at tip of the device barrel. (White LED)
   #define WAND_STATUS_LED_PIN 38 // V1.4 GPStar Neutrona Wand onboard LED pin.
   #define WAND_SWITCH_PIN A0
   #define BARGRAPH_LED_1_PIN A1
@@ -156,72 +157,33 @@ const uint16_t i_meson_blast_delay_level_2 = 245;
 const uint16_t i_meson_blast_delay_level_1 = 275;
 
 /*
- * Barrel LEDs
- * The Hasbro Neutrona Wand has 5 LEDs. 0 = Base, 4 = tip. These are addressable with a single pin and are GRB colour order.
- * Support for up to 50 LEDs from the GPStar Neutrona Barrel (body of 48 + 2 strobe tips which are RGB colour order).
- */
-#define BARREL_LEDS_MAX 50 // The maximum number of barrel LEDs supported (GPStar Neutrona Barrel is 48 + 2 Strobe Tips).
-CRGB barrel_leds[BARREL_LEDS_MAX];
-// Array of LEDs on the GPStar Neutrona Barrel. LEDs 36 and 37 are the very tips and will not be in this array.
-const uint8_t gpstar_barrel[48] PROGMEM = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38};
-
-// Array of LEDs on the GPStar Neutrona Barrel II. LED 36 is the very tip which will not be in this array. There is also one less tip LED due to the inclusion of an IR LED.
-const uint8_t gpstar_barrel_ii[48] PROGMEM = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37};
-
-// This is the GPStar Barrel LED min. It has only 2 LEDs.
-//const uint8_t gpstar_barrel_led_mini[2] PROGMEM = {0, 1};
-
-// Array of LEDs on the Frutto Technology Neutrona Barrel. LED 12 is the very tip which will not be in this array.
-const uint8_t frutto_barrel[48] PROGMEM = {0, 25, 24, 48, 1, 26, 23, 47, 2, 27, 22, 46, 3, 28, 21, 45, 4, 29, 20, 44, 5, 30, 19, 43, 6, 31, 18, 42, 7, 32, 17, 41, 8, 33, 16, 40, 9, 34, 15, 39, 10, 35, 14, 38, 11, 36, 13, 37};
-
-/*
- * How many LEDs are in your Neutrona Wand Barrel.
+ * How many LEDs are in the Neutrona Wand Barrel.
  * Default setting is 48 (Frutto/GPStar Neutrona Barrels).
- * Supported options: Hasbro (5), Frutto Technology (48 + Strobe Tip), GPStar Neturona Barrel (48 + 2 Strobe Tips), GPStar Neutrona Barrel II (48 + Strobe Tip + IR), and GPStar Barrel LED Mini (2)
+ * Supported Options:
+ *  - Hasbro (5), Frutto Technology (48 + Strobe Tip)
+ *  - GPStar Neturona Barrel (48 + 2 Strobe Tips)
+ *  - GPStar Neutrona Barrel II (48 + Strobe Tip + IR)
+ *  - GPStar Barrel LED Mini (2)
  */
 uint8_t i_num_barrel_leds = 48;
-enum WAND_BARREL_LEDS : uint8_t {
-  UNKNOWN_BARREL, // Need this since EEPROM cannot read 0 values
-  HASBRO_BARREL,
-  FRUTTO_BARREL,
-  GPSTAR_BARREL,
-  GPSTAR_BARREL_II,
-  GPSTAR_BARREL_MINI
-} WAND_BARREL_LED = GPSTAR_BARREL;
-
-/*
- * Delay for fastled to update the addressable LEDs.
- * 0.0312 ms to update each LED, then a 0.05 ms resting period once all are updated.
- * So 1.58 ms should be okay? Let's bump it up to 3 just in case.
- */
-#define FAST_LED_UPDATE_MS 3
-uint8_t i_fast_led_delay = FAST_LED_UPDATE_MS;
-millisDelay ms_fast_led;
-
-/*
- * RGB vent lights.
- */
-#define VENT_LEDS_MAX 2 // The maximum number of LEDs for the vent lights. Main vent + top Clip Lite.
-CRGB vent_leds[VENT_LEDS_MAX]; // FastLED object array for the RGB top/vent LEDs.
-millisDelay ms_vent_light; // Timer to control update rate for RGB top/vent LEDs.
-const uint16_t i_vent_light_update_interval = 150; // FastLED update interval specifically for the top/vent LEDs.
-bool b_vent_lights_changed = false; // Check for whether there was actually a change to prevent superfluous calls to showLeds().
 
 /*
  * Time in milliseconds for blinking the top white LED while the wand is on.
  * By default this is set to the blink cycle used on the Afterlife props.
  * On first system start a random value will be selected for GB1/GB2 mode.
  * Common values are as follows:
- * GB1 Spengler, GB1 Venkman (Sedgewick): 666
- * GB2 Spengler Semi-Hero: 500
  * GB1/GB2 Stantz Hero: 333
- * GB1 Venkman (Rooftop): 417
- * GB2 Venkman (Vigo), GB2 Zeddemore: 375
+ * GB1 Venkman Hero (Sedgewick): 625
+ * GB1 Venkman Hero (Rooftop): 435
+ * GB1 Spengler Hero: 666
+ * GB2 Spengler Semi-Hero: 500
+ * GB2 Venkman Semi-Hero: 313
+ * GB2 Zeddemore Semi-Hero: 375
  * Afterlife/Frozen Empire (all props): 146
  */
 millisDelay ms_white_light;
 const uint16_t i_afterlife_blink_interval = 146;
-const uint16_t i_classic_blink_intervals[5] = {333, 375, 417, 500, 666};
+const uint16_t i_classic_blink_intervals[7] = {313, 333, 375, 435, 500, 625, 666};
 uint8_t i_classic_blink_index = 0;
 uint16_t i_white_light_interval = i_afterlife_blink_interval;
 
@@ -248,9 +210,21 @@ const uint8_t i_vibration_idle_1984 = 38; // Base idle vibration value for 1984/
 const uint8_t i_vibration_idle_afterlife_1 = i_vibration_level_min * 1.5; // Base half idle vibration value for AL/FE.
 const uint8_t i_vibration_idle_afterlife_2 = i_vibration_level_min * 2; // Base full idle vibration value for AL/FE.
 uint8_t i_vibration_level_current = 0; // Set the current value to 0 (off) on first start.
+uint8_t i_pack_vibration_level = 0; // Most recently received pack motor PWM output.
 bool b_1984_vibration_ramp = false;
-ramp r_vibration_ramp; // Ramp to control vibration during state transitions.
 millisDelay ms_menu_vibration; // Timer to do non-blocking confirmation buzzing in the vibration menu.
+
+// Custom struct to manage vibration ramping during state transitions.
+struct WandVibrationRamp {
+  bool active = false;
+  millisDelay timer;
+  uint8_t startLevel = 0;
+  uint8_t currentLevel = 0;
+  uint8_t targetLevel = 0;
+  uint32_t startTime = 0;
+  uint16_t duration = 0;
+};
+WandVibrationRamp vibeRamp; // Create a single reference for the wand.
 
 /*
  * Enable or disable vibration control for the Neutrona Wand.
@@ -331,15 +305,20 @@ const uint8_t i_bargraph_ramp_interval = 120;
 uint8_t i_bargraph_status = 0;
 
 /*
- * (Optional) Barmeter 28-segment bargraph configuration and timers.
- * Part #: BL28Z-3005SA04Y
+ * GPStar GPS-B-Y-30 30 segment bargraph or Barmeter 28 segment bargraph configuration and timers.
+ * GPStar Part #: GPS-B-Y-30
+ * Barmeter Part #: BL28Z-3005SA04Y
  */
 HT16K33 ht_bargraph;
 
 /*
- * Used to change to 28-segment bargraph features.
  * The bargraph is automatically detected on boot and sets this to true.
- * Part #: BL28Z-3005SA04Y
+ * GPStar Part #: GPS-B-Y-30
+ * Barmeter Part #: BL28Z-3005SA04Y
+ * 
+ * SEGMENTS_5 => Hasbro
+ * SEGMENTS_28 => Barmeter BL28Z-3005SA04Y
+ * SEGMENTS_30 => GPStar GPS-B-Y-30
  */
 enum BARGRAPH_TYPES : uint8_t {
   SEGMENTS_UNKNOWN = 0,
@@ -349,6 +328,7 @@ enum BARGRAPH_TYPES : uint8_t {
 } BARGRAPH_TYPE;
 BARGRAPH_TYPES BARGRAPH_TYPE_EEPROM = SEGMENTS_28;
 
+const uint8_t i_bargraph_segments = 30;
 const uint8_t i_bargraph_interval = 4;
 const uint8_t i_bargraph_wait = 180;
 bool b_bargraph_up = false;
@@ -360,7 +340,7 @@ const uint8_t i_bargraph_multiplier_ramp_2021 = 16;
 uint16_t i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021;
 
 /*
- * (Optional) Barmeter 28-segment bargraph mapping.
+ * Barmeter 28 segment bargraph mapping.
  * Part #: BL28Z-3005SA04Y
 
  * Segment Layout:
@@ -370,13 +350,12 @@ uint16_t i_bargraph_multiplier_current = i_bargraph_multiplier_ramp_2021;
  * 2: 1/4: 5 - 11    (7 segments)
  * 1: none: 0 - 4    (5 segments)
  */
-const uint8_t i_bargraph_segments = 30;
 const uint8_t i_bargraph_invert[i_bargraph_segments - 2] PROGMEM = {54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
 const uint8_t i_bargraph_normal[i_bargraph_segments - 2] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54};
 const uint8_t i_bargraph_power_table_28[MAX_POWER_LEVEL + 1] PROGMEM = {0, 4, 11, 16, 22, 27};
 
 /*
- * (Optional) 30 Segment bargraph mapping.
+ * GPStar GPS-B-Y-30 30 segment bargraph mapping.
 
  * Segment Layout:
  * 5: full: 24 - 29  (6 segments)
@@ -385,8 +364,8 @@ const uint8_t i_bargraph_power_table_28[MAX_POWER_LEVEL + 1] PROGMEM = {0, 4, 11
  * 2: 1/4: 6 - 11    (6 segments)
  * 1: none: 0 - 5    (6 segments)
  */
-const uint8_t i_bargraph_wamco_invert[i_bargraph_segments] PROGMEM = {64, 48, 32, 16, 0, 1, 17, 33, 49, 65, 66, 50, 34, 18, 2, 3, 19, 35, 51, 67, 4, 20, 36, 52, 68, 53, 37, 21, 5, 69};
-const uint8_t i_bargraph_wamco_normal[i_bargraph_segments] PROGMEM = {69, 5, 21, 37, 53, 68, 52, 36, 20, 4, 67, 51, 35, 19, 3, 2, 18, 34, 50, 66, 65, 49, 33, 17, 1, 0, 16, 32, 48, 64};
+const uint8_t i_bargraph_wamco_invert[i_bargraph_segments] PROGMEM = {23, 7, 54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
+const uint8_t i_bargraph_wamco_normal[i_bargraph_segments] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54, 7, 23};
 const uint8_t i_bargraph_power_table_wamco[MAX_POWER_LEVEL + 1] PROGMEM = {0, 5, 11, 17, 23, 29};
 
 /*
@@ -462,7 +441,7 @@ uint8_t i_boot_connection_count = 0;
  * Some pack flags which get transmitted to the wand depending on the pack status.
  */
 bool b_pack_on = false; // Denotes the pack has been powered on.
-bool b_pack_alarm = false; // Denotes the pack alarm is sounding (ribbon cable disconnected, overheating).
+bool b_pack_alarm = false; // Denotes the pack alarm is sounding (ribbon cable disconnected).
 bool b_pack_post_finish = true; // Checks whether the attached pack is currently in its POST sequence. Assume finished unless pack tells us otherwise.
 bool b_pack_shutting_down = false; // Denotes the pack is in the process of shutting down but not fully shut down yet.
 bool b_pack_cyclotron_lid_on = false; // For SYSTEM_FROZEN_EMPIRE. Lets us know if the pack's cyclotron lid is on or not. Default to false to favor FE effects unless told otherwise.
@@ -502,6 +481,48 @@ bool b_sound_afterlife_idle_2_fade = true;
 bool b_all_switch_activation = false; // Used to check if Activate was flipped to on while the vent switch was already in the on position for sound purposes.
 bool b_overheat_recovery = false; // Used to prevent wand from erroneously sending overlapping bootup sounds to pack when recovering from overheat.
 bool b_wand_boot_error_on = false;
+uint32_t i_firing_start_ms = 0; // Time in MS to mark when firing began.
+uint32_t i_cts_firing_start_ms = 0; // Time in MS to mark when CTS firing began.
+
+/*
+ * ESP32-only infrared actions associated with wand firing edges and durations.
+ * These event values are used within an array of triggers based on configs.
+ */
+#ifdef ESP32
+const uint8_t IR_TRIGGER_EVENT_COUNT = 6; // Number of firing and CTS events with IR settings.
+const uint8_t IR_TRIGGER_MIN_ENTRY_INDEX = 2; // First selectable IR entry index; keep aligned with infrared.html.
+const uint32_t IR_TRIGGER_DELAY_MAX_MS = 60000; // Maximum delay in milliseconds; keep aligned with infrared.html.
+
+// Constant indexes for triggers, as used with firing boundary functions.
+enum IR_TRIGGER_EVENT : uint8_t {
+  IR_TRIGGER_FIRING_START = 0,
+  IR_TRIGGER_FIRING_DELAY = 1,
+  IR_TRIGGER_FIRING_END = 2,
+  IR_TRIGGER_CTS_START = 3,
+  IR_TRIGGER_CTS_DELAY = 4,
+  IR_TRIGGER_CTS_END = 5
+};
+
+/**
+ * Settings for infrared actions triggered by wand events.
+ *
+ * IR_TRIGGERS contains six IR_TRIGGER_CONFIG instances, one per event.
+ * All events default to disabled and are replaced by valid stored settings.
+ */
+struct IR_TRIGGER_CONFIG {
+  uint8_t entryIndex = IR_NULL_COMMAND; // IR command entry index (IR_NULL_COMMAND when disabled).
+  uint32_t delayMs = 0; // Applicable only to IR_TRIGGER_FIRING_DELAY and IR_TRIGGER_CTS_DELAY
+  bool triggered = false; // Runtime only: denotes an assigned IR action has been attempted.
+};
+IR_TRIGGER_CONFIG IR_TRIGGERS[IR_TRIGGER_EVENT_COUNT] = {
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_START
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_DELAY
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_FIRING_END
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_CTS_START
+  {IR_NULL_COMMAND, 0, false}, // IR_TRIGGER_CTS_DELAY
+  {IR_NULL_COMMAND, 0, false}  // IR_TRIGGER_CTS_END
+};
+#endif
 
 /*
  * Button Mashing Lock-out - Prevents excessive user input via the primary/secondary firing buttons.
@@ -541,14 +562,14 @@ const uint16_t i_ms_power_indicator_blink = 500;
 #ifdef ESP32
   enum WIFI_USER_MODES { WIFI_DEFAULT, WIFI_ENABLED, WIFI_DISABLED };
   enum WIFI_USER_MODES WIFI_USER_MODE = WIFI_DEFAULT;
+  enum WIFI_USER_MODES WIFI_BOOT_MODE = WIFI_DISABLED;
 #endif
 
 /*
  * Function prototypes.
  */
-void wandSerialSend(uint8_t i_command, uint16_t i_value);
-void wandSerialSend(uint8_t i_command);
-void wandSerialSendData(uint8_t i_message);
+void packSerialSend(uint16_t i_command, uint16_t i_value);
+void packSerialSend(uint16_t i_command);
 void checkPack();
 void checkWandAction();
 void ventSwitched(void* n = nullptr);

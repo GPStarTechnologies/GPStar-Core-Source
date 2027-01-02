@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -18,224 +18,146 @@
  *
  */
 
-var websocket;
-var statusInterval;
-var displayType = 1; // Display Preference: 0=Text-Only, 1=Graphical, 2=Both
-var useAnimation = 1; // Enable/Disable special animations on the UI when using graphical display
-var lastCyclotronState = ""; // Track previous cyclotron state to avoid redundant effect updates
-var lastPackState = ""; // Track previous pack power state to differentiate idle updates
-var musicTrackStart = 0,
-  musicTrackMax = 0,
-  musicTrackCurrent = 0,
-  musicTrackList = [];
+let displayType = 1; // Display Preference: 0=Text-Only, 1=Graphical, 2=Both
+let useAnimation = 1; // Enable/Disable special animations on the UI when using graphical display
+let lastCyclotronState = ""; // Track previous cyclotron state to avoid redundant effect updates
+let lastPackState = ""; // Track previous pack power state to differentiate idle updates
+let lensCycleInterval = null; // Interval ID for lens animation cycle
+let lensAnimationState = {
+  color: [0, 0, 0],
+  direction: true,
+  isVisible: false
+};
+let musicTrackStart = 0,
+    musicTrackMax = 0,
+    musicTrackCurrent = 0,
+    musicTrackList = [];
+
+// Initialize connection wrappers
+const wsClient = new WebSocketClient({
+  onMessage: onWSMessage
+});
+
+function onWSMessage(event) {
+  try {
+    updateEquipment(JSON.parse(event.data));
+  } catch (e) {
+    console.log(event.data);
+  }
+}
+
+const esManager = new EventSourceManager({
+  eventHandlers: {
+    'debug': (data) => {
+      if (data === undefined) return;
+      console.log("Debug: ", data);
+    },
+    'network': (data) => {
+      try {
+        updateNetworkInfo(JSON.parse(data));
+      } catch (e) {}
+    },
+    'vu': (data) => {
+      try {
+        updateMusicViz(JSON.parse(data), "#22c55e");
+      } catch (e) {}
+    }
+  }
+});
 
 window.addEventListener("load", onLoad);
 
 function onLoad(event) {
   document.getElementsByClassName("tablinks")[0].click();
   setDefaultOverlays(); // Set graphics to defaults.
+  startMusicViz(); // Start the VU meter animation.
   getDevicePrefs(); // Get all preferences.
   getNetworkInfo(); // Get networking info.
-  initWebSocket(); // Open the WebSocket.
   getStatus(updateEquipment); // Get status immediately.
-}
+  wsClient.connect(); // Open the WebSocket.
+  esManager.connect(); // Start EventSource connection.
 
-function initWebSocket() {
-  console.log("Attempting to open a WebSocket connection...");
-  let gateway = "ws://" + window.location.hostname + "/ws";
-  websocket = new WebSocket(gateway);
-  websocket.onopen = onOpen;
-  websocket.onclose = onClose;
-  websocket.onmessage = onMessage;
-  doHeartbeat();
-}
-
-function doHeartbeat() {
-  if (websocket.readyState == websocket.OPEN) {
-    websocket.send("heartbeat"); // Send a specific message.
-  }
-  getNetworkInfo(); // Refresh network statistics.
-  setTimeout(doHeartbeat, 8000);
-}
-
-function onOpen(event) {
-  console.log("WebSocket connection opened");
-
-  // Clear the automated status interval timer.
-  clearInterval(statusInterval);
-}
-
-function onClose(event) {
-  console.log("WebSocket connection closed");
-  setTimeout(initWebSocket, 1000);
-
-  // Fallback for when WebSocket is unavailable.
-  if (!statusInterval) {
-    statusInterval = setInterval(function () {
-      getStatus(updateEquipment); // Check for status every X seconds
-    }, 1000);
-  }
-}
-
-function onMessage(event) {
-  if (isJsonString(event.data)) {
-    // If JSON, use as status update.
-    updateEquipment(JSON.parse(event.data));
-  } else {
-    // Anything else gets sent to console.
-    console.log(event.data);
-  }
-}
-
-if (!!window.EventSource) {
-  // Create events for one-way communication.
-  var source = new EventSource("/events");
-
-  source.addEventListener(
-    "open",
-    function (e) {
-      console.log("Server-Side Events connected");
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "error",
-    function (e) {
-      if (e.target.readyState != EventSource.OPEN) {
-        console.log("Server-Side Events disconnected");
-      }
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "debug",
-    function (e) {
-      if (e.data === undefined) return;
-      console.log("Debug: ", e.data);
-    },
-    false,
-  );
+  // Cleanup on page unload
+  window.addEventListener("beforeunload", () => {
+    wsClient.disconnect();
+    esManager.disconnect();
+  });
 }
 
 function getDevicePrefs() {
   // This is updated once per page load as it is not subject to frequent changes.
-  var xhttp = new XMLHttpRequest();
-  xhttp.onreadystatechange = function () {
-    if (this.readyState == 4 && this.status >= 200 && this.status < 300) {
-      var jObj = JSON.parse(this.responseText);
-      if (jObj) {
-        if (jObj.songList && jObj.songList != "") {
-          musicTrackList = jObj.songList.split("\n");
-          updateTrackListing();
-        }
-
-        // Device Info
-        setHtml("buildDate", "Build: " + (jObj.buildDate || "") + " [" + (jObj.deviceProtocol || "-") + "]");
-
-        switch (jObj.audioVersion ?? 0) {
-          case 0:
-            setHtml("audioInfo", "No Audio Detected");
-            break;
-          case 1:
-            setHtml("audioInfo", "WAV Trigger");
-            break;
-          case 100:
-            setHtml("audioInfo", "GPStar Audio Firmware: v100");
-            break;
-          default:
-            setHtml("audioInfo", "GPStar Audio Firmware: v" + (jObj.audioVersion || ""));
-            break;
-        }
-
-        // Display Preference
-        displayType = jObj.displayType ?? 1;
-        switch (displayType) {
-          case 0:
-          default:
-            // Text-Only Display
-            hideEl("equipCRT");
-            showEl("equipTXT");
-            break;
-          case 1:
-            // Graphical Display (Default)
-            showEl("equipCRT");
-            hideEl("equipTXT");
-            break;
-          case 2:
-            // Both graphical and text
-            showEl("equipCRT");
-            showEl("equipTXT");
-            break;
-        }
-        useAnimation = jObj.useAnimation ?? 1;
-
-        // Update stream mode dropdown if available
-        if (jObj.streamModes && Array.isArray(jObj.streamModes)) {
-          updateStreamModeListing(jObj.streamModes);
-        }
-
-        // microSD Warnings
-        if (Boolean(jObj.audioCorrupt)) {
-          alert("Corruption has been detected on the microSD card. Please reformat the card as FAT32 and reload audio files.");
-        } else if (Boolean(jObj.audioOutdated)) {
-          // The file count on the microSD card does not match firmware; alert the user.
-          alert("Contents of microSD card do not match current firmware. Please make sure to update your microSD cards after updating firmware.");
-        }
-
-        // Firmware mismatch warnings
-        if (jObj.wandConn === "Version Mismatch") {
-          alert("The firmware on the Proton Pack does not match that of the Neutrona Wand. Please make sure all devices are on the same firmware.");
-        } else if (jObj.attenuatorConn === "Version Mismatch") {
-          alert("The firmware on the Proton Pack does not match of the Attenuator/Wireless Module. Please make sure all devices are on the same firmware.");
-        }
+  xhrHelper.get("/config/device", (jObj) => {
+    if (jObj) {
+      if (jObj.songList && jObj.songList != "") {
+        musicTrackList = jObj.songList.split("\n");
+        updateTrackListing();
       }
-    } else if (this.readyState == 4) {
-      // Handle error responses
-      handleStatus(this.responseText);
-    }
-  };
-  xhttp.open("GET", "/config/device", true);
-  xhttp.send();
-}
 
-function getNetworkInfo() {
-  // Fetch network configuration and statistics from dedicated endpoint.
-  var xhttp = new XMLHttpRequest();
-  xhttp.onreadystatechange = function () {
-    if (this.readyState == 4 && this.status >= 200 && this.status < 300) {
-      var jObj = JSON.parse(this.responseText);
-      if (jObj) {
-        // Display local AP network name
-        if (jObj.localAP && jObj.localAP.ssid) {
-          setHtml("wifiName", "Private Network: " + jObj.localAP.ssid);
-        }
+      // Device Info
+      setHtml("buildDate", `Build: ${jObj.buildDate || ""} [${jObj.deviceProtocol || "-"}]`);
 
-        // Display client counts
-        var clientText = "AP Clients: " + (jObj.apClients ?? 0) + " / WebSocket Clients: " + (jObj.wsClients ?? 0);
-        setHtml("clientInfo", clientText);
-
-        // Display external WiFi info if connected
-        if (jObj.extWifi && jObj.extWifi.enabled && jObj.extWifi.connected) {
-          var extInfo = jObj.extWifi.ssid + ": " + jObj.extWifi.address + " / " + jObj.extWifi.subnet;
-          setHtml("extWifi", extInfo);
-        } else {
-          setHtml("extWifi", ""); // Clear if not connected
-        }
+      switch (jObj.audioVersion ?? 0) {
+        case 0:
+          setHtml("audioInfo", "No Audio Detected");
+          break;
+        case 1:
+          setHtml("audioInfo", "WAV Trigger");
+          break;
+        case 100:
+          setHtml("audioInfo", "GPStar Audio Firmware: v100");
+          break;
+        default:
+          setHtml("audioInfo", `GPStar Audio Firmware: v${jObj.audioVersion || ""}`);
+          break;
       }
-    } else if (this.readyState == 4) {
-      // Handle error responses
-      console.log("Failed to fetch network info:", this.responseText);
+
+      // Display Preference
+      displayType = jObj.displayType ?? 1;
+      switch (displayType) {
+        case 0:
+        default:
+          // Text-Only Display
+          hideEl("equipCRT");
+          showEl("equipTXT");
+          break;
+        case 1:
+          // Graphical Display (Default)
+          showEl("equipCRT");
+          hideEl("equipTXT");
+          break;
+        case 2:
+          // Both graphical and text
+          showEl("equipCRT");
+          showEl("equipTXT");
+          break;
+      }
+      useAnimation = jObj.useAnimation ?? 1;
+
+      // Update stream mode dropdown if available
+      if (jObj.streamModes && Array.isArray(jObj.streamModes)) {
+        updateStreamModeListing(jObj.streamModes);
+      }
+
+      // microSD Warnings
+      if (Boolean(jObj.audioCorrupt)) {
+        alert("Corruption has been detected on the microSD card. Please reformat the card as FAT32 and reload audio files.");
+      } else if (Boolean(jObj.audioOutdated)) {
+        // The file count on the microSD card does not match firmware; alert the user.
+        alert("Contents of microSD card do not match current firmware. Please make sure to update your microSD cards after updating firmware.");
+      }
+
+      // Firmware mismatch warnings
+      if (jObj.wandConn === "Version Mismatch") {
+        alert("The firmware on the Proton Pack does not match that of the Neutrona Wand. Please make sure all devices are on the same firmware.");
+      } else if (jObj.attenuatorConn === "Version Mismatch") {
+        alert("The firmware on the Proton Pack does not match of the Attenuator/Wireless Module. Please make sure all devices are on the same firmware.");
+      }
     }
-  };
-  xhttp.open("GET", "/wifi/status", true);
-  xhttp.send();
+  });
 }
 
 function removeOptions(selectElement) {
-  var i,
-    len = selectElement.options.length - 1;
+  var i, len = selectElement.options.length - 1;
   for (i = len; i >= 0; i--) {
     selectElement.remove(i);
   }
@@ -279,15 +201,25 @@ function updateTrackListing() {
 
         trackName = musicTrackList[trackNum] || "";
         if (trackName != "") {
-          opt.appendChild(document.createTextNode("#" + i + " " + trackName));
+          opt.appendChild(document.createTextNode(`#${i} ${trackName}`));
         } else {
-          opt.appendChild(document.createTextNode("Track #" + i));
+          opt.appendChild(document.createTextNode(`Track #${i}`));
         }
 
         trackList.appendChild(opt); // Add the option.
         trackNum++; // Advance for the track name array.
       }
     }
+  }
+}
+
+function clearLens(lensNumber) {
+  // Clear a single lens: set opacity to 0 and remove color/shadow styles
+  const lens = getEl(`cycLens${lensNumber}`);
+  if (lens) {
+    lens.style.opacity = '0';
+    lens.style.removeProperty('background-color');
+    lens.style.removeProperty('box-shadow');
   }
 }
 
@@ -313,6 +245,11 @@ function setDefaultOverlays() {
   // Clear special text elements until we know the system state.
   setHtml("equipTitle", "");
   setHtml("streamStatus", "");
+
+  // Clear all lens elements to default state
+  for (let i = 1; i <= 4; i++) {
+    clearLens(i);
+  }
 
   // Clear all glitch effects on page load
   clearAllEffects();
@@ -448,109 +385,111 @@ function setButtonStates(statusObj) {
   }
 }
 
-function getStreamColor(cMode, iTheme, iCustomVal = 200, iCustomSat = 254) {
-  var color = [0, 0, 0];
-
-  // Use this to do our colour-change for spectral streams.
-  var tickSeconds = new Date().getSeconds();
-
-  switch (cMode) {
-    case "Plasm System":
-      if (iTheme == 3) {
-        // Pink
-        color[0] = 200;
-        color[2] = 180;
-      } else {
-        // Dark Green
-        color[1] = 80;
-      }
-      break;
-    case "Dark Matter Gen.":
-      // Light Blue
-      color[1] = 60;
-      color[2] = 255;
-      break;
-    case "Particle System":
-      // Orange
-      color[0] = 255;
-      color[1] = 140;
-      break;
-    case "Settings":
-      // Gray
-      color[0] = 40;
-      color[1] = 40;
-      color[2] = 40;
-      break;
-    case "Halloween":
-      if (tickSeconds % 2) {
-        // Orange
-        color[0] = 255;
-        color[1] = 140;
-      } else {
-        // Purple
-        color[0] = 200;
-        color[2] = 240;
-      }
-      break;
-    case "Christmas":
-      if (tickSeconds % 2) {
-        // Red
-        color[0] = 180;
-      } else {
-        // Green
-        color[1] = 180;
-      }
-      break;
-    case "Spectral Stream":
-      switch (tickSeconds % 8) {
-        case 0:
-        default:
-          // Red
-          color[0] = 180;
-          break;
-        case 1:
-          // Orange
-          color[0] = 255;
-          color[1] = 140;
-          break;
-        case 2:
-          // Yellow
-          color[0] = 240;
-          color[1] = 220;
-          break;
-        case 3:
-          // Green
-          color[1] = 180;
-          break;
-        case 4:
-          // Light Blue
-          color[1] = 60;
-          color[2] = 255;
-          break;
-        case 5:
-          // Blue
-          color[2] = 180;
-          break;
-        case 6:
-          // Indigo
-          color[0] = 90;
-          color[2] = 240;
-          break;
-        case 7:
-          // Purple
-          color[0] = 200;
-          color[2] = 240;
-          break;
-      }
-      break;
-    case "Custom Stream":
-    default:
-      // Proton Stream(s) as Red
-      color[0] = 180;
-      break;
+function updateCyclotronLensAnimation(direction, active) {
+  // Start or stop the JavaScript-driven lens cycle animation.
+  // direction: true = CW (clockwise, 1→2→3→4), false = CCW (counter-clockwise, 4→3→2→1)
+  // active: true to start cycling, false to stop
+  
+  // Check if state has actually changed to avoid unnecessary interval restarts
+  const stateChanged = lensAnimationState.direction !== direction || lensAnimationState.isVisible !== active;
+  if (!stateChanged) {
+    // State hasn't changed, skip restart
+    return;
   }
 
-  return color;
+  // Update remaining properties on the lens
+  lensAnimationState.direction = direction;
+  lensAnimationState.isVisible = active;
+  
+  // Stop any existing animation loop
+  if (lensCycleInterval) {
+    clearInterval(lensCycleInterval);
+    lensCycleInterval = null;
+  }
+  
+  // Clear all lenses to invisible when stopping or changing direction
+  for (let i = 1; i <= 4; i++) {
+    clearLens(i);
+  }
+  
+  if (!active) {
+    return;
+  }
+  
+  // Start the lens cycle animation
+  startLensCycleAnimation();
+}
+
+function startLensCycleAnimation() {
+  // Cycle through lenses 1-4, fading in/out and applying current color.
+  // Each lens cycle: 100ms fade-in, 300ms steady, 100ms fade-out = 500ms per lens
+  // Total cycle: 500ms * 4 = 2000ms (2 seconds) to complete all lenses
+  
+  const timerInterval = 10;    // ms between animation ticks
+  const fadeinDuration = 100;  // ms to fade in
+  const steadyDuration = 300;  // ms to hold visible
+  const fadeoutDuration = 100; // ms to fade out
+  const lensPhaseD = fadeinDuration + steadyDuration + fadeoutDuration; // 500ms per lens
+  const fullCycleDuration = lensPhaseD * 4; // 2000ms for all 4 lenses
+  
+  // Run a micro-tick every 10ms (~100fps) for precise phase boundary alignment
+  lensCycleInterval = setInterval(() => {
+    const now = Date.now();
+    // Track time within the full 2-second cycle (not resetting per lens)
+    const cycleStartTime = Math.floor(now / fullCycleDuration) * fullCycleDuration;
+    const timeInCycle = now - cycleStartTime;
+    
+    // Determine which lens should be active based on elapsed time (0-3)
+    const lensIndex = Math.floor(timeInCycle / lensPhaseD) % 4;
+    
+    if (!lensAnimationState.isVisible) return;
+    
+    // Calculate time within current lens's visibility window
+    const lensStartTime = cycleStartTime + (lensIndex * lensPhaseD);
+    const timeInLensPhase = now - lensStartTime;
+    
+    // Determine current lens number based on direction from current state
+    let lensNumber;
+    if (lensAnimationState.direction) {
+      // CW: 1→2→3→4
+      lensNumber = lensIndex + 1;
+    } else {
+      // CCW: 4→3→2→1
+      lensNumber = 4 - lensIndex;
+    }
+    
+    const lens = getEl(`cycLens${lensNumber}`);
+    if (!lens) return;
+    
+    // Only apply styles if this lens is still within its active phase window
+    // Check with timer interval buffer to avoid imprecision overshooting the boundary
+    if (timeInLensPhase > lensPhaseD - timerInterval) {
+      // Lens phase is ending or has ended, clear it immediately
+      clearLens(lensNumber);
+      return;
+    }
+    
+    // Apply color from current state
+    const rgbString = `rgb(${lensAnimationState.color[0]}, ${lensAnimationState.color[1]}, ${lensAnimationState.color[2]})`;
+    const shadowString = `0 0 4px 8px rgba(${lensAnimationState.color[0]}, ${lensAnimationState.color[1]}, ${lensAnimationState.color[2]}, 0.8)`;
+    lens.style.setProperty('background-color', rgbString, 'important');
+    lens.style.setProperty('box-shadow', shadowString, 'important');
+    
+    // Fade in, steady, fade out logic
+    let opacity = 0;
+    if (timeInLensPhase < fadeinDuration) {
+      // Fade in phase
+      opacity = timeInLensPhase / fadeinDuration;
+    } else if (timeInLensPhase < fadeinDuration + steadyDuration) {
+      // Steady phase
+      opacity = 1;
+    } else if (timeInLensPhase < lensPhaseD) {
+      // Fade out phase
+      opacity = 1 - ((timeInLensPhase - fadeinDuration - steadyDuration) / fadeoutDuration);
+    }
+    
+    lens.style.opacity = opacity.toString();
+  }, timerInterval);
 }
 
 function updateBars(iPower, cMode, iTheme) {
@@ -568,6 +507,12 @@ function updateBars(iPower, cMode, iTheme) {
       }
     }
   }
+}
+
+function updateLensColors(colorArray) {
+  // Cache the color in the animation state for the active lens animation to apply.
+  // The lens cycle animation (startLensCycleAnimation) will read this value.
+  lensAnimationState.color = colorArray;
 }
 
 function updateCyclotronGraphics(packState, cyclotronState) {
@@ -706,6 +651,13 @@ function updateGraphics(jObj) {
         break;
     }
     setHtml("equipTitle", header);
+
+    // Set lens colors directly via JavaScript for reliable, immediate updates
+    updateLensColors(color);
+
+    // Animate lenses when pack is powered OR ramping is active
+    const isVisible = jObj.pack === "Powered" || jObj.ramping;
+    updateCyclotronLensAnimation(jObj.direction, isVisible);
 
     if (jObj.switch == "Ready") {
       colorEl("ionOverlay", 0, 150, 0);
@@ -896,7 +848,11 @@ function updateEquipment(jObj) {
     // Music Playback Status
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
-      setHtml("playbackStatus", "Music Playing");
+      if (jObj.musicTitle != "") {
+        setHtml("playbackStatus", "Playing: " + jObj.musicTitle);
+      } else {
+        setHtml("playbackStatus", "Music Playing");
+      }
     } else if (jObj.musicPaused) {
       // If music is playing AND paused, show that status.
       setHtml("playbackStatus", "Music Paused");
@@ -904,6 +860,13 @@ function updateEquipment(jObj) {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
     }
+
+    // Clear the meter when music is not playing.
+    if (!jObj.musicPlaying || jObj.musicPaused) {
+      clearMusicViz();
+    }
+
+    // Update the toggle states for looping/shuffling.
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
 

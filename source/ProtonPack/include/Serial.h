@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,7 +23,9 @@
 #ifdef ESP32
 void restartWireless(); // From Webhandler.h
 void shutdownWireless(); // From Webhandler.h
+void sendWandTelemetry(); // From Webhandler.h
 #endif
+void handleWandPacket(uint8_t i_packet_type);
 
 /*
  * Neutrona Wand & Attenuator communication.
@@ -57,24 +59,23 @@ struct CommandPacket sendCmdW;
 struct CommandPacket recvCmdW;
 struct CommandPacket sendCmdA;
 struct CommandPacket recvCmdA;
-struct MessagePacket sendDataW;
-struct MessagePacket recvDataW;
-struct MessagePacket sendDataA;
-struct MessagePacket recvDataA;
+struct DataPacket sendDataW;
+struct DataPacket recvDataW;
+struct DataPacket sendDataA;
+struct DataPacket recvDataA;
+OrientationPacket motionData{};
 
 // Protocol signature for detecting incompatible firmware versions.
 // Calculated from packet sizes and message type counts at compile time.
 const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
   sizeof(CommandPacket),         // cmd_packet_size
-  sizeof(MessagePacket),         // msg_packet_size
+  sizeof(DataPacket),            // data_packet_size
   sizeof(PackPrefs),             // pack_prefs_size
   sizeof(WandPrefs),             // wand_prefs_size
   sizeof(SmokePrefs),            // smoke_prefs_size
   sizeof(WandSyncData),          // wand_sync_size
   sizeof(AttenuatorSyncData),    // atten_sync_size
-  P_NO_OP,                       // pack_msg_max
-  W_NO_OP,                       // wand_msg_max
-  A_NO_OP                        // api_msg_max
+  A_CMD_MAX                      // api_cmd_max
 );
 
 /*
@@ -101,7 +102,7 @@ void toggleYearModes() {
       playEffect(S_VOICE_1989);
 
       // Tell the wand to play the 1989 sound effects.
-      packSerialSend(P_MODE_1989);
+      wandSerialSend(A_MODE_1989);
     break;
 
     case SYSTEM_1989:
@@ -116,7 +117,7 @@ void toggleYearModes() {
       playEffect(S_VOICE_AFTERLIFE);
 
       // Tell the wand to play the Afterlife sound effects.
-      packSerialSend(P_MODE_AFTERLIFE);
+      wandSerialSend(A_MODE_AFTERLIFE);
     break;
 
     case SYSTEM_AFTERLIFE:
@@ -132,7 +133,7 @@ void toggleYearModes() {
       playEffect(S_VOICE_FROZEN_EMPIRE);
 
       // Tell the wand to play the Frozen Empire sound effects.
-      packSerialSend(P_MODE_FROZEN_EMPIRE);
+      wandSerialSend(A_MODE_FROZEN_EMPIRE);
     break;
 
     case SYSTEM_FROZEN_EMPIRE:
@@ -147,7 +148,7 @@ void toggleYearModes() {
       playEffect(S_VOICE_1984);
 
       // Tell the wand to play the 1984 sound effects.
-      packSerialSend(P_MODE_1984);
+      wandSerialSend(A_MODE_1984);
     break;
   }
 
@@ -165,15 +166,17 @@ void toggleYearModes() {
 void getPackPrefsObject() {
   sendDebug(F("Getting Pack Preferences"));
 
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // Return an indication of whether the device is an ESP32 or not.
 #ifdef ESP32
   packConfig.isESP32 = true;
+  packConfig.enableWiFiDefault = WIFI_BOOT_MODE == WIFI_ENABLED;
   packConfig.isWiFiEnabled = wirelessMgr->isWifiActive(); // Set true if Wifi is physically enabled.
   packConfig.resetWifiPassword = false; // Always set to false to prevent repeated resets.
 #else
   packConfig.isESP32 = false;
+  packConfig.enableWiFiDefault = false;
   packConfig.isWiFiEnabled = false;
   packConfig.resetWifiPassword = false;
 #endif
@@ -194,6 +197,7 @@ void getPackPrefsObject() {
   packConfig.wandQuickBootup = !b_wand_long_startup;
   packConfig.audioVolumeBoosted = b_audio_boost;
   packConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
+  packConfig.vuColorTheme = vuMeter->getColorTheme();
 
   if(VIBRATION_MODE_EEPROM > 0) {
     packConfig.packVibration = VIBRATION_MODE_EEPROM;
@@ -229,15 +233,8 @@ void getPackPrefsObject() {
   packConfig.ledCycCakeHue = i_spectral_cyclotron_inner_custom_colour;
   packConfig.ledCycCakeSat = i_spectral_cyclotron_inner_custom_saturation;
   packConfig.ledCycCakeLum = i_cyclotron_inner_brightness;
-  switch(CAKE_LED_TYPE) {
-    case RGB_LED:
-    default:
-      packConfig.ledCycCakeGRB = 0;
-    break;
-    case GRB_LED:
-      packConfig.ledCycCakeGRB = 1;
-    break;
-  }
+  packConfig.ledCycCakeGRB = (CAKE_LED_TYPE == GRB_LED);
+  packConfig.ledCycCakeInvert = b_inner_cyclotron_inverted;
   packConfig.ledCycCavCount = i_inner_cyclotron_cavity_num_leds;
   switch(CAVITY_LED_TYPE) {
     case RGB_LED:
@@ -299,8 +296,9 @@ void getSmokePrefsObject() {
 }
 
 // Helper function to check if a command is excluded from WebSocket notifications.
-bool isExcludedCommand(uint8_t i_command) {
+bool isExcludedCommand(uint16_t i_command) {
   return i_command == A_HANDSHAKE ||
+         i_command == A_MUSIC_VU ||
          i_command == A_SYNC_START ||
          i_command == A_SYNC_DATA ||
          i_command == A_SYNC_END ||
@@ -374,7 +372,7 @@ void wandDisconnectCheck() {
       // This should be a last-resort check to make sure it's available and responding.
       WAND_CONN_STATE = WAND_SYNCING;
       sendDebug(String(F("Wand Syncing | Conn. State: ")) + String(WAND_CONN_STATE));
-      packSerialSend(P_HANDSHAKE, PROTOCOL_SIGNATURE);
+      wandSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE);
     }
   }
 }
@@ -397,67 +395,36 @@ void attenuatorHandShake() {
 }
 
 // Outgoing commands to the Attenuator
-void attenuatorSerialSend(uint8_t i_command, uint16_t i_value) {
+void attenuatorSerialSend(uint16_t i_command, uint16_t i_value) {
   uint16_t i_send_size = 0;
 
   // sendDebug(String(F("Command to Attenuator: ")) + String(i_command));
 
-  sendCmdA.s = P_COM_START;
-  sendCmdA.c = i_command;
-  sendCmdA.d1 = i_value;
-  sendCmdA.e = P_COM_END;
-
-  i_send_size = attenuatorComs.txObj(sendCmdA);
-  attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
-
-#ifdef ESP32
-  // Send latest status to the WebSocket (ESP32 only), skipping this action on certain commands.
-  if(!isExcludedCommand(i_command)) {
-    notifyWSClients();
-  }
-#endif
-}
-// Override function to handle calls with a single parameter.
-void attenuatorSerialSend(uint8_t i_command) {
-  attenuatorSerialSend(i_command, 0);
-}
-
-// Outgoing payloads to the Attenuator
-void attenuatorSendData(uint8_t i_message) {
-  uint16_t i_send_size = 0;
-
-  // sendDebug(String(F("Data to Attenuator: ")) + String(i_message))
-
-  sendDataA.s = P_COM_START;
-  sendDataA.m = i_message;
-  sendDataA.e = P_COM_END;
-
-  // Set all elements of the data array to 0
-  memset(sendDataA.d, 0, sizeof(sendDataA.d));
-
-#ifdef ESP32
-  // Send latest status to the WebSocket (ESP32 only), skipping this action on certain commands.
-  if(!isExcludedCommand(i_message)) {
-    notifyWSClients();
-  }
-#endif
-
   // Provide additional data with certain messages.
-  switch(i_message) {
-    case A_SPECTRAL_COLOUR_DATA:
-      sendDataA.d[0] = i_spectral_cyclotron_custom_colour;
-      sendDataA.d[1] = i_spectral_cyclotron_custom_saturation;
-
-      i_send_size = attenuatorComs.txObj(sendDataA);
-      attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
-    break;
-
+  switch(i_command) {
     case A_SYNC_DATA:
       i_send_size = attenuatorComs.txObj(attenuatorSyncData);
       attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_SYNC);
     break;
 
+    case A_SPECTRAL_COLOUR_DATA:
+      sendDataA.s = A_COM_START;
+      sendDataA.c = i_command;
+      sendDataA.e = A_COM_END;
+
+      sendDataA.d[0] = i_spectral_cyclotron_custom_colour;
+      sendDataA.d[1] = i_spectral_cyclotron_custom_saturation;
+      sendDataA.d[1] = 0;
+
+      i_send_size = attenuatorComs.txObj(sendDataA);
+      attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
+    break;
+
     case A_VOLUME_SYNC:
+      sendDataA.s = A_COM_START;
+      sendDataA.c = i_command;
+      sendDataA.e = A_COM_END;
+
       // Send the current volume levels.
       sendDataA.d[0] = i_volume_master_percentage;
       sendDataA.d[1] = i_volume_effects_percentage;
@@ -485,69 +452,100 @@ void attenuatorSendData(uint8_t i_message) {
       attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
     break;
 
+    case A_MUSIC_VU: {
+      const VUData& vuData = vuMeter->getData();
+      sendDataA.s = A_COM_START;
+      sendDataA.c = i_command;
+      sendDataA.e = A_COM_END;
+
+      sendDataA.d[0] = vuData.vu;
+      sendDataA.d[1] = vuData.zone;
+      sendDataA.d[2] = (uint8_t)roundf(vuData.position * 255.0f);
+
+      i_send_size = attenuatorComs.txObj(sendDataA);
+      attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
+    }
+    break;
+
     default:
-      // No-op for all other communications.
+      sendCmdA.s = A_COM_START;
+      sendCmdA.c = i_command;
+      sendCmdA.d1 = i_value;
+      sendCmdA.e = A_COM_END;
+
+      i_send_size = attenuatorComs.txObj(sendCmdA);
+      attenuatorComs.sendData(i_send_size, (uint16_t) PACKET_COMMAND);
     break;
   }
+
+#ifdef ESP32
+  // Send latest status to the WebSocket (ESP32 only), skipping this action on certain commands.
+  if(!isExcludedCommand(i_command)) {
+    notifyWSClients();
+  }
+#endif
+}
+// Override function to handle calls with a single parameter.
+void attenuatorSerialSend(uint16_t i_command) {
+  attenuatorSerialSend(i_command, 0);
 }
 
 // Outgoing commands to the wand
-void packSerialSend(uint8_t i_command, uint16_t i_value) {
+void wandSerialSend(uint16_t i_command, uint16_t i_value) {
   uint16_t i_send_size = 0;
 
-  sendDebug(String(F("Command to Wand: ")) + String(i_command));
-
-  sendCmdW.s = P_COM_START;
-  sendCmdW.c = i_command;
-  sendCmdW.d1 = i_value;
-  sendCmdW.e = P_COM_END;
-
-  i_send_size = wandComs.txObj(sendCmdW);
-  wandComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
-}
-// Override function to handle calls with a single parameter.
-void packSerialSend(uint8_t i_command) {
-  packSerialSend(i_command, 0);
-}
-
-// Outgoing payloads to the wand
-void packSerialSendData(uint8_t i_message) {
-  uint16_t i_send_size = 0;
-
-  // sendDebug(String(F("Data to Wand: ")) + String(i_message));
-
-  sendDataW.s = P_COM_START;
-  sendDataW.m = i_message;
-  sendDataW.e = P_COM_END;
-
-  // Set all elements of the data array to 0
-  memset(sendDataW.d, 0, sizeof(sendDataW.d));
+  // sendDebug(String(F("Command to Wand: ")) + String(i_command));
 
   // Provide additional data with certain messages.
-  switch(i_message) {
-    case P_SAVE_PREFERENCES_WAND:
-      i_send_size = wandComs.txObj(wandConfig);
-      wandComs.sendData(i_send_size, (uint8_t) PACKET_WAND);
-    break;
-
-    case P_SAVE_PREFERENCES_SMOKE:
-      i_send_size = wandComs.txObj(smokeConfig);
-      wandComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
-    break;
-
-    case P_SYNC_DATA:
+  switch(i_command) {
+    case A_SYNC_DATA:
       i_send_size = wandComs.txObj(wandSyncData);
       wandComs.sendData(i_send_size, (uint8_t) PACKET_SYNC);
     break;
 
+    case A_SAVE_PREFERENCES_WAND:
+      i_send_size = wandComs.txObj(wandConfig);
+      wandComs.sendData(i_send_size, (uint8_t) PACKET_WAND);
+    break;
+
+    case A_SAVE_PREFERENCES_SMOKE:
+      i_send_size = wandComs.txObj(smokeConfig);
+      wandComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
+    break;
+
+    case A_MUSIC_VU: {
+      const VUData& vuData = vuMeter->getData();
+      sendDataW.s = A_COM_START;
+      sendDataW.c = i_command;
+      sendDataW.e = A_COM_END;
+
+      sendDataW.d[0] = vuData.vu;
+      sendDataW.d[1] = vuData.zone;
+      sendDataW.d[2] = (uint8_t)roundf(vuData.position * 255.0f);
+
+      i_send_size = wandComs.txObj(sendDataW);
+      wandComs.sendData(i_send_size, (uint8_t) PACKET_DATA);
+    }
+    break;
+
     default:
-      // No-op for all other communications.
+      sendCmdW.s = A_COM_START;
+      sendCmdW.c = i_command;
+      sendCmdW.d1 = i_value;
+      sendCmdW.e = A_COM_END;
+
+      i_send_size = wandComs.txObj(sendCmdW);
+      wandComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
     break;
   }
 }
+// Override function to handle calls with a single parameter.
+void wandSerialSend(uint16_t i_command) {
+  wandSerialSend(i_command, 0);
+}
 
 // Forward function declarations.
-void handleWandCommand(uint8_t i_command, uint16_t i_value);
+void handleWandCommand(uint16_t i_command, uint16_t i_value);
 
 // Perform update of the pack preferences based on the current configuration object.
 void handlePackPrefsUpdate() {
@@ -557,13 +555,13 @@ void handlePackPrefsUpdate() {
     case 1:
     default:
       gpstarPack.setSystemMode(MODE_SUPER_HERO);
-      packSerialSend(P_MODE_SUPER_HERO);
+      wandSerialSend(A_MODE_SUPER_HERO);
       attenuatorSerialSend(A_MODE_SUPER_HERO);
     break;
 
     case 2:
       gpstarPack.setSystemMode(MODE_ORIGINAL);
-      packSerialSend(P_MODE_ORIGINAL);
+      wandSerialSend(A_MODE_ORIGINAL);
       attenuatorSerialSend(A_MODE_ORIGINAL);
 
       if(WAND_CONN_STATE != WAND_CONNECTED && !gpstarPack.inStreamMode(PROTON)) {
@@ -600,14 +598,14 @@ void handlePackPrefsUpdate() {
       gpstarPack.setSystemTheme(SYSTEM_1984);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_1984);
+      wandSerialSend(A_YEAR_1984);
       attenuatorSerialSend(A_YEAR_1984);
     break;
     case 3:
       gpstarPack.setSystemTheme(SYSTEM_1989);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_1989);
+      wandSerialSend(A_YEAR_1989);
       attenuatorSerialSend(A_YEAR_1989);
     break;
     case 4:
@@ -615,14 +613,14 @@ void handlePackPrefsUpdate() {
       gpstarPack.setSystemTheme(SYSTEM_AFTERLIFE);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_AFTERLIFE);
+      wandSerialSend(A_YEAR_AFTERLIFE);
       attenuatorSerialSend(A_YEAR_AFTERLIFE);
     break;
     case 5:
       gpstarPack.setSystemTheme(SYSTEM_FROZEN_EMPIRE);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_FROZEN_EMPIRE);
+      wandSerialSend(A_YEAR_FROZEN_EMPIRE);
       attenuatorSerialSend(A_YEAR_FROZEN_EMPIRE);
     break;
   }
@@ -679,7 +677,7 @@ void handlePackPrefsUpdate() {
 
   // Cyclotron Lid
   switch(packConfig.ledCycLidCount) {
-    // For a 40 LED Neopixel ring.
+    // For a 40 LED NeoPixel ring.
     case 40:
       i_cyclotron_num_leds = OUTER_CYCLOTRON_LED_MAX;
     break;
@@ -707,6 +705,11 @@ void handlePackPrefsUpdate() {
   i_cyclotron_brightness = packConfig.ledCycLidLum;
   b_clockwise = packConfig.cyclotronDirection;
   b_cyclotron_single_led = packConfig.ledCycLidCenter;
+
+  // Transfer cyclotron custom color to the Lighting library
+  LED_HSV cyclotronCustom = {i_spectral_cyclotron_custom_colour, i_spectral_cyclotron_custom_saturation, 255};
+  LightingManager::getInstance(DEVICE_CYCLOTRON_LID).setCustomColorHSV(cyclotronCustom);
+
   b_fade_cyclotron_led = packConfig.ledCycLidFade;
   b_cyclotron_colour_toggle = packConfig.ledVGCyclotron;
   b_cyclotron_simulate_ring = packConfig.ledCycLidSimRing;
@@ -739,15 +742,14 @@ void handlePackPrefsUpdate() {
   i_spectral_cyclotron_inner_custom_colour = packConfig.ledCycCakeHue;
   i_spectral_cyclotron_inner_custom_saturation = packConfig.ledCycCakeSat;
   i_cyclotron_inner_brightness = packConfig.ledCycCakeLum;
+  b_inner_cyclotron_inverted = packConfig.ledCycCakeInvert;
   i_inner_cyclotron_cavity_num_leds = packConfig.ledCycCavCount;
   b_inner_cavity_inverted = packConfig.ledCycCavInvert;
+  CAKE_LED_TYPE = packConfig.ledCycCakeGRB ? GRB_LED : RGB_LED;
 
-  if(packConfig.ledCycCakeGRB == 1) {
-    CAKE_LED_TYPE = GRB_LED;
-  }
-  else {
-    CAKE_LED_TYPE = RGB_LED;
-  }
+  // Transfer inner cyclotron custom color to the Lighting library
+  LED_HSV cyclotronInnerCustom = {i_spectral_cyclotron_inner_custom_colour, i_spectral_cyclotron_inner_custom_saturation, 255};
+  LightingManager::getInstance(DEVICE_INNER_CAKE).setCustomColorHSV(cyclotronInnerCustom);
 
   switch(packConfig.ledCycCavType) {
     case 1:
@@ -764,21 +766,32 @@ void handlePackPrefsUpdate() {
 
   // Power Cell
   sendDebug(F("Updating power cell variables..."));
-  i_powercell_num_leds = packConfig.ledPowercellCount;
+  if(packConfig.ledPowercellCount == HASLAB_POWERCELL_LED_COUNT || packConfig.ledPowercellCount == MAX_POWERCELL_LED_COUNT) {
+    i_powercell_num_leds = packConfig.ledPowercellCount;
+  }
+  else {
+    sendDebug(F("Invalid power cell LED count"));
+    packConfig.ledPowercellCount = i_powercell_num_leds;
+  }
   b_powercell_invert = packConfig.ledInvertPowercell;
   i_spectral_powercell_custom_colour = packConfig.ledPowercellHue;
   i_spectral_powercell_custom_saturation = packConfig.ledPowercellSat;
   i_powercell_brightness = packConfig.ledPowercellLum;
   b_powercell_colour_toggle = packConfig.ledVGPowercell;
 
+  // Transfer powercell custom color to the Lighting library
+  LED_HSV powercellCustom = {i_spectral_powercell_custom_colour, i_spectral_powercell_custom_saturation, 255};
+  LightingManager::getInstance(DEVICE_POWERCELL).setCustomColorHSV(powercellCustom);
+
   // GPStar Audio LED Status
   b_gpstar_audio_led_enabled = packConfig.gpstarAudioLed;
+  setVUColorTheme(packConfig.vuColorTheme);
 
   // Update system values and reset as needed.
   sendDebug(F("Running update functions..."));
   setAudioLED(b_gpstar_audio_led_enabled);
   toggleAudioBoost(packConfig.audioVolumeBoosted);
-  i_volume_master_eeprom = getGainValue(packConfig.defaultPackVolume);
+  i_volume_master_eeprom = AudioCore::getGainValue(packConfig.defaultPackVolume, b_audio_boost);
   resetInnerCyclotronLEDs(); // Must call this first, prior to updating counts
   updateProtonPackLEDCounts(); // Must call this after resetting # of LEDs
   resetCyclotronLEDs(); // Update delays based on LED count
@@ -798,7 +811,14 @@ void handlePackPrefsUpdate() {
     packConfig.resetWifiPassword = false;
   }
 
-  if(packConfig.isWiFiEnabled) {
+  WIFI_BOOT_MODE = packConfig.enableWiFiDefault ? WIFI_ENABLED : WIFI_DISABLED;
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
+    WIFI_USER_MODE = WIFI_ENABLED;
+    if(!wirelessMgr->isWifiActive()) {
+      restartWireless();
+    }
+  }
+  else if(packConfig.isWiFiEnabled) {
     // Flag indicates WiFi should be enabled, whether by default or user choice.
     if(WIFI_USER_MODE != WIFI_ENABLED && !wirelessMgr->isWifiActive()) {
       // If the WiFi user-mode is default or disabled, and WiFi is not already active,
@@ -825,7 +845,7 @@ void handlePackPrefsUpdate() {
 void handleWandPrefsUpdate() {
   sendDebug(F("Saving Wand Preferences"));
 
-  packSerialSendData(P_SAVE_PREFERENCES_WAND);
+  wandSerialSend(A_SAVE_PREFERENCES_WAND);
 
   // Offer some feedback to the user
   stopEffect(S_BEEP_VARIATION);
@@ -852,7 +872,7 @@ void handleSmokePrefsUpdate() {
   updateContinuousSmoke(); // Set other variables as necessary
 
   // This will pass values from the smokeConfig object
-  packSerialSendData(P_SAVE_PREFERENCES_SMOKE);
+  wandSerialSend(A_SAVE_PREFERENCES_SMOKE);
 
   // Offer some feedback to the user
   stopEffect(S_VENT_SMOKE);
@@ -903,8 +923,9 @@ void checkAttenuator() {
           }
 
           attenuatorComs.rxObj(recvDataA);
-          if(recvDataA.m > 0 && recvDataA.s == A_COM_START && recvDataA.e == A_COM_END) {
-            sendDebug(String(F("Recv. Attenuator Message: ")) + String(recvDataA.m));
+          if(recvDataA.c > 0 && recvDataA.s == A_COM_START && recvDataA.e == A_COM_END) {
+            sendDebug(String(F("Recv. Attenuator Message: ")) + String(recvDataA.c));
+
             // No handlers at this time.
           }
         break;
@@ -1015,7 +1036,7 @@ void doAttenuatorSync() {
   attenuatorSyncData.effectsVolume = i_volume_effects_percentage;
   attenuatorSyncData.musicVolume = i_volume_music_percentage;
 
-  attenuatorSendData(A_SYNC_DATA);
+  attenuatorSerialSend(A_SYNC_DATA);
 
   // Send the ribbon cable alarm status if the ribbon cable is detached.
   if(b_pack_alarm && !ribbonCableAttached()) {
@@ -1023,6 +1044,8 @@ void doAttenuatorSync() {
   }
 
   attenuatorSerialSend(A_SYNC_END);
+  // Send the latest wand control state after the Attenuator completes sync.
+  attenuatorSerialSend(A_WAND_CONTROL_STATE, serializeWandControlState(wandControlState));
   sendDebug(F("Attenuator Sync End"));
 }
 
@@ -1033,19 +1056,10 @@ void checkWand() {
     // sendDebug(String(F("Wand PacketID: ")) + String(i_packet_id));
 
     if(i_packet_id > 0) {
-      if(ms_wand_check.isRunning() && WAND_CONN_STATE == WAND_CONNECTED) {
-        // If the timer is still running and wand is connected, consider any request as proof of life.
-        ms_wand_check.restart();
-      }
-
       // Determine the type of packet which was sent by the wand device.
       switch(i_packet_id) {
         case PACKET_COMMAND:
           wandComs.rxObj(recvCmdW);
-          if(recvCmdW.c > 0 && recvCmdW.s == W_COM_START && recvCmdW.e == W_COM_END) {
-            sendDebug(String(F("Recv. Wand Command: ")) + String(recvCmdW.c) + String(F(" | Conn. State: ")) + String(WAND_CONN_STATE));
-            handleWandCommand(recvCmdW.c, recvCmdW.d1);
-          }
         break;
 
         case PACKET_DATA:
@@ -1055,10 +1069,6 @@ void checkWand() {
           }
 
           wandComs.rxObj(recvDataW);
-          if(recvDataW.m > 0 && recvDataW.s == W_COM_START && recvDataW.e == W_COM_END) {
-            sendDebug(String(F("Recv. Wand Data: ")) + String(recvDataW.m));
-            // No handlers at this time.
-          }
         break;
 
         case PACKET_WAND:
@@ -1066,19 +1076,29 @@ void checkWand() {
             // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
             return;
           }
-
           wandComs.rxObj(wandConfig);
-          sendDebug(F("Recv. Wand Config Prefs"));
+        break;
 
-          // Update the flag for our local wifi if applicable.
-          #ifdef ESP32
-          if(WIFI_USER_MODE == WIFI_ENABLED || (WIFI_USER_MODE == WIFI_DEFAULT && ATTENUATOR_CONN_STATE != ATTENUATOR_CONNECTED && ATTENUATOR_CONN_STATE != ATTENUATOR_SYNCING)) {
-            b_received_prefs_wand = true;
+        case PACKET_MOTION:
+          if(WAND_CONN_STATE != WAND_CONNECTED) {
+            // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
+            return;
           }
-          #endif
 
-          // Send the EEPROM preferences just returned by the wand.
-          attenuatorSendData(A_SEND_PREFERENCES_WAND);
+          if(wandComs.bytesRead != sizeof(OrientationPacket)) {
+            break;
+          }
+
+          wandComs.rxObj(motionData);
+
+        #ifdef ESP32
+          sendWandTelemetry(); // Web UI update only available on ESP32 devices.
+        #endif
+
+          if(ATTENUATOR_CONN_STATE == ATTENUATOR_CONNECTED) {
+            uint16_t i_send_size = attenuatorComs.txObj(motionData);
+            attenuatorComs.sendData(i_send_size, (uint8_t) PACKET_MOTION);
+          }
         break;
 
         case PACKET_SMOKE:
@@ -1086,16 +1106,60 @@ void checkWand() {
             // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
             return;
           }
-
           wandComs.rxObj(smokeConfig);
-          sendDebug(F("Recv. Wand Smoke Prefs"));
-
-          // Send the EEPROM preferences just returned by the wand.
-          // This data will combine with the pack's smoke settings.
-          attenuatorSendData(A_SEND_PREFERENCES_SMOKE);
         break;
       }
+
+      if(ms_wand_check.isRunning() && WAND_CONN_STATE == WAND_CONNECTED) {
+        // If the timer is still running and wand is connected, consider any request as proof of life.
+        ms_wand_check.restart();
+      }
+
+      handleWandPacket(i_packet_id);
+      return;
     }
+  }
+}
+
+void handleWandPacket(uint8_t i_packet_type) {
+  // Take action based on the packet type and extracted data object.
+  switch(i_packet_type) {
+    case PACKET_COMMAND:
+      if(recvCmdW.c > 0 && recvCmdW.s == A_COM_START && recvCmdW.e == A_COM_END) {
+        sendDebug(String(F("Recv. Wand Command: ")) + String(recvCmdW.c) + String(F(" | Conn. State: ")) + String(WAND_CONN_STATE));
+        handleWandCommand(recvCmdW.c, recvCmdW.d1);
+      }
+    break;
+
+    case PACKET_DATA:
+      wandComs.rxObj(recvDataW);
+      if(recvDataW.c > 0 && recvDataW.s == A_COM_START && recvDataW.e == A_COM_END) {
+        sendDebug(String(F("Recv. Wand Data: ")) + String(recvDataW.c));
+        // No handlers at this time.
+      }
+    break;
+
+    case PACKET_WAND:
+      sendDebug(F("Recv. Wand Config Prefs"));
+
+      // Update the flag for our local wifi if applicable.
+      #ifdef ESP32
+      if(WIFI_USER_MODE == WIFI_ENABLED || (WIFI_USER_MODE == WIFI_DEFAULT && ATTENUATOR_CONN_STATE != ATTENUATOR_CONNECTED && ATTENUATOR_CONN_STATE != ATTENUATOR_SYNCING)) {
+        b_received_prefs_wand = true;
+      }
+      #endif
+
+      // Send the EEPROM preferences just returned by the wand.
+      attenuatorSerialSend(A_SEND_PREFERENCES_WAND);
+    break;
+
+    case PACKET_SMOKE:
+      sendDebug(F("Recv. Wand Smoke Prefs"));
+
+      // Send the EEPROM preferences just returned by the wand.
+      // This data will combine with the pack's smoke settings.
+      attenuatorSerialSend(A_SEND_PREFERENCES_SMOKE);
+    break;
   }
 }
 
@@ -1112,8 +1176,8 @@ void doWandSync() {
   }
 
   // Begin the synchronization process which tells the wand the pack got the handshake.
-  sendDebug(F("Wand Sync Start"));
-  packSerialSend(P_SYNC_START, b_pack_post_finish ? 2 : 1);
+  sendDebug(String(F("doWandSync() -> Sending A_SYNC_START c=")) + String(A_SYNC_START));
+  wandSerialSend(A_SYNC_START, b_pack_post_finish ? 2 : 1);
 
   // Wand sync sound effect if not in demo light mode.
   if(!b_demo_light_mode) {
@@ -1139,10 +1203,11 @@ void doWandSync() {
   gpstarPack.exportData(wandSyncData);
 
   // Set fields not managed by DeviceState (pack-specific state)
-  wandSyncData.ionArmSwitch = (switch_power.getState() == LOW);
+  wandSyncData.ionArmSwitch = (PACK_STATE == MODE_ON || gpstarPack.isPackActiveModeOriginal());
   wandSyncData.cyclotronLidState = b_cyclotron_lid_on;
   wandSyncData.packOn = (PACK_STATE != MODE_OFF);
   wandSyncData.powerLevel = gpstarPack.getPowerLevel();
+  wandSyncData.packVibrationLevel = i_pack_vibration_level;
 
   // Tell the wand what audio board we are currently using.
   wandSyncData.packAudioVersion = i_audio_version;
@@ -1176,33 +1241,35 @@ void doWandSync() {
   wandSyncData.masterMuted = (i_volume_master == i_volume_abs_min);
 
   // Send the completed synchronization packet.
-  packSerialSendData(P_SYNC_DATA);
+  wandSerialSend(A_SYNC_DATA);
 
   // Send the ribbon cable alarm status if the ribbon cable is detached.
   if(b_pack_alarm && !ribbonCableAttached()) {
-    packSerialSend(P_ALARM_ON, ribbonCableAttached() ? 1 : 0);
+    wandSerialSend(A_ALARM_ON, ribbonCableAttached() ? 1 : 0);
   }
 
   // Tell the wand that we've reached the end of settings to be sync'd.
-  packSerialSend(P_SYNC_END);
+  wandSerialSend(A_SYNC_END);
   sendDebug(F("Wand Sync End"));
 }
 
-void handleWandCommand(uint8_t i_command, uint16_t i_value) {
+void handleWandCommand(uint16_t i_command, uint16_t i_value) {
   if(WAND_CONN_STATE != WAND_CONNECTED) {
     // Can't proceed if the wand isn't connected; prevents phantom actions from occurring.
-    if(i_command != W_SYNC_NOW && i_command != W_HANDSHAKE && i_command != W_SYNCHRONIZED) {
+    if(i_command != A_SYNC_WAND && i_command != A_HANDSHAKE && i_command != A_SYNCHRONIZED) {
       // This applies for any action other than those responsible for sync operations.
+      sendDebug(F("Wand Disconnected!"));
       return;
     }
   }
 
   switch(i_command) {
-    case W_SYNC_NOW:
+    case A_SYNC_WAND:
       // Check protocol signature to ensure firmware compatibility.
       if(i_value != PROTOCOL_SIGNATURE) {
         sendDebug(F("Wand protocol mismatch!"));
         WAND_CONN_STATE = WAND_MISMATCH;
+        wandSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE); // Send a single message to the wand notifying it of the discrepancy.
         return; // Block sync due to incompatible firmware.
       }
 
@@ -1217,11 +1284,12 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_HANDSHAKE:
+    case A_HANDSHAKE:
       // Check protocol signature to ensure firmware compatibility.
       if(i_value != PROTOCOL_SIGNATURE) {
         sendDebug(F("Wand protocol mismatch!"));
         WAND_CONN_STATE = WAND_MISMATCH;
+        wandSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE); // Send a single message to the wand notifying it of the discrepancy.
         return; // Block sync due to incompatible firmware.
       }
 
@@ -1242,8 +1310,13 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SYNCHRONIZED:
+    case A_SYNCHRONIZED:
       sendDebug(F("Wand Synchronized"));
+      // The wand starts from zero after sync; clear any previous state on both devices.
+      if(serializeWandControlState(wandControlState) != 0) {
+        deserializeWandControlState(0, wandControlState);
+        attenuatorSerialSend(A_WAND_CONTROL_STATE, 0);
+      }
       WAND_CONN_STATE = WAND_CONNECTED; // Wand sent sync confirmation, so it must be connected.
       ms_wand_check.start(i_wand_disconnect_delay); // Wand is synchronized, so start the keep-alive timer.
       attenuatorSerialSend(A_WAND_CONNECTED); // Tell the Attenuator the wand is (re-)connected.
@@ -1255,11 +1328,17 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
       if(b_demo_light_mode) {
         // Demo light mode enabled. Send command to turn on the Neutrona Wand.
-        packSerialSend(P_TURN_WAND_ON);
+        wandSerialSend(A_TURN_WAND_ON);
       }
     break;
 
-    case W_ON:
+    case A_WAND_CONTROL_STATE:
+      // Keep the pack's copy and forward the same value to the Attenuator.
+      deserializeWandControlState(i_value, wandControlState);
+      attenuatorSerialSend(A_WAND_CONTROL_STATE, i_value);
+    break;
+
+    case A_WAND_ON:
       // The wand has been turned on.
       b_wand_on = true;
 
@@ -1273,7 +1352,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_WAND_ON);
     break;
 
-    case W_OFF:
+    case A_WAND_OFF:
       // The wand has been turned off.
       b_wand_on = false;
 
@@ -1290,7 +1369,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_BARREL_EXTENDED:
+    case A_BARREL_EXTENDED:
       // Remember the last state sent from the wand (for re-sync with the Attenuator).
       gpstarPack.setBarrelState(BARREL_EXTENDED);
 
@@ -1298,7 +1377,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_BARREL_EXTENDED);
     break;
 
-    case W_BARREL_RETRACTED:
+    case A_BARREL_RETRACTED:
       // Remember the last state sent from the wand (for re-sync with the Attenuator).
       gpstarPack.setBarrelState(BARREL_RETRACTED);
 
@@ -1306,7 +1385,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_BARREL_RETRACTED);
     break;
 
-    case W_STREAM_FLAGS:
+    case A_STREAM_FLAGS:
       // Update our stream mode options with the new one from the wand.
       gpstarPack.setStreamModeOpts((uint8_t)i_value);
 
@@ -1314,169 +1393,133 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_STREAM_FLAGS, gpstarPack.getStreamModeOpts());
     break;
 
-    case W_BARGRAPH_OVERHEAT_BLINK_ENABLED:
-      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_ENABLED);
-      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_DISABLED);
+    case A_SET_CYCLOTRON_SIMULATE_RING:
+      // Cyclotron simulate ring state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_cyclotron_simulate_ring ? 0 : 1) : i_value) == 1) {
+        b_cyclotron_simulate_ring = true;
 
-      playEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_ENABLED);
-    break;
-
-    case W_BARGRAPH_OVERHEAT_BLINK_DISABLED:
-      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_DISABLED);
-      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_ENABLED);
-
-      playEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_DISABLED);
-    break;
-
-    case W_MODE_BEEP_LOOP_ENABLED:
-      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_ENABLED);
-
-      playEffect(S_VOICE_NEUTRONA_WAND_BEEPING_ENABLED);
-    break;
-
-    case W_MODE_BEEP_LOOP_DISABLED:
-      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_ENABLED);
-
-      playEffect(S_VOICE_NEUTRONA_WAND_BEEPING_DISABLED);
-    break;
-
-    case W_CYCLOTRON_SIMULATE_RING_TOGGLE:
-      if(b_cyclotron_simulate_ring) {
-        stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_DISABLED);
-        stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_ENABLED);
-        playEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_DISABLED);
-
-        b_cyclotron_simulate_ring = false;
-
-        packSerialSend(P_CYCLOTRON_SIMULATE_RING_DISABLED);
-      }
-      else {
         stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_DISABLED);
         stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_ENABLED);
         playEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_ENABLED);
 
-        b_cyclotron_simulate_ring = true;
+        wandSerialSend(A_SET_CYCLOTRON_SIMULATE_RING, 1);
+      }
+      else {
+        b_cyclotron_simulate_ring = false;
 
-        packSerialSend(P_CYCLOTRON_SIMULATE_RING_ENABLED);
+        stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_DISABLED);
+        stopEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_ENABLED);
+        playEffect(S_VOICE_CYCLOTRON_SIMULATE_RING_DISABLED);
+
+        wandSerialSend(A_SET_CYCLOTRON_SIMULATE_RING, 0);
       }
 
       resetCyclotronLEDs();
     break;
 
-    case W_VOICE_NEUTRONA_WAND_SOUNDS_ENABLED:
-      stopEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_ENABLED);
-      playEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_ENABLED);
-    break;
-
-    case W_VOICE_NEUTRONA_WAND_SOUNDS_DISABLED:
-      stopEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_DISABLED);
-      playEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_DISABLED);
-    break;
-
-    case W_WAND_BEEP:
+    case A_WAND_BEEP:
       if(!b_overheating) {
         playEffect(S_AFTERLIFE_BEEP_WAND_S5, false, i_volume_effects - i_wand_idle_level);
       }
     break;
 
-    case W_WAND_BEEP_START:
+    case A_WAND_BEEP_START:
       wandExtraSoundsBeepLoop();
     break;
 
-    case W_WAND_BEEP_STOP:
+    case A_WAND_BEEP_STOP:
       wandExtraSoundsBeepLoopStop(false);
     break;
 
-    case W_WAND_BEEP_STOP_LOOP:
+    case A_WAND_BEEP_STOP_LOOP:
       wandExtraSoundsBeepLoopStop(true);
     break;
 
-    case W_BEEPS_ALT:
+    case A_BEEPS_ALT:
       stopEffect(S_BEEPS_ALT);
       playEffect(S_BEEPS_ALT);
     break;
 
-    case W_MODE_ORIGINAL_HEATDOWN:
+    case A_MODE_ORIGINAL_HEATDOWN:
       stopEffect(S_WAND_HEATDOWN);
       playEffect(S_WAND_HEATDOWN);
     break;
 
-    case W_MODE_ORIGINAL_HEATDOWN_STOP:
+    case A_MODE_ORIGINAL_HEATDOWN_STOP:
       stopEffect(S_WAND_HEATDOWN);
     break;
 
-    case W_MODE_ORIGINAL_HEATUP_STOP:
+    case A_MODE_ORIGINAL_HEATUP_STOP:
       stopEffect(S_WAND_HEATUP_ALT);
     break;
 
-    case W_MODE_ORIGINAL_HEATUP:
+    case A_MODE_ORIGINAL_HEATUP:
       stopEffect(S_WAND_HEATUP_ALT);
       playEffect(S_WAND_HEATUP_ALT);
     break;
 
-    case W_WAND_BEEP_BARGRAPH:
+    case A_WAND_BEEP_BARGRAPH:
       playEffect(S_BEEPS_BARGRAPH, false, i_volume_effects, false, 0, false);
     break;
 
-    case W_WAND_BEEP_SOUNDS:
+    case A_WAND_BEEP_SOUNDS:
       playEffect(S_BEEPS_LOW, false, i_volume_effects, false, 0, false);
       playEffect(S_BEEPS, false, i_volume_effects, false, 0, false);
     break;
 
-    case W_WAND_SHUTDOWN_SOUND:
+    case A_WAND_SHUTDOWN_SOUND:
       stopEffect(S_WAND_SHUTDOWN);
       playEffect(S_WAND_SHUTDOWN);
     break;
 
-    case W_WAND_MASH_ERROR_SOUND:
+    case A_WAND_MASH_ERROR_SOUND:
       stopEffect(S_WAND_MASH_ERROR);
       playEffect(S_WAND_MASH_ERROR);
     break;
 
-    case W_WAND_BOOTUP_SOUND:
+    case A_WAND_BOOTUP_SOUND:
       stopEffect(S_WAND_BOOTUP_SHORT);
       stopEffect(S_WAND_BOOTUP);
       playEffect(S_WAND_BOOTUP);
     break;
 
-    case W_WAND_BOOTUP_SHORT_SOUND:
+    case A_WAND_BOOTUP_SHORT_SOUND:
       stopEffect(S_WAND_BOOTUP_SHORT);
       playEffect(S_WAND_BOOTUP_SHORT);
     break;
 
-    case W_WAND_BOOTUP_1989:
+    case A_WAND_BOOTUP_1989:
       stopEffect(S_WAND_BOOTUP_SHORT);
       stopEffect(S_GB2_WAND_START);
       playEffect(S_GB2_WAND_START);
     break;
 
-    case W_GB1_WAND_BARREL_EXTEND:
+    case A_GB1_WAND_BARREL_EXTEND:
       stopEffect(S_GB1_1984_WAND_BARREL_EXTEND);
       playEffect(S_GB1_1984_WAND_BARREL_EXTEND);
     break;
 
-    case W_AFTERLIFE_WAND_BARREL_EXTEND:
+    case A_AFTERLIFE_WAND_BARREL_EXTEND:
       stopEffect(S_AFTERLIFE_WAND_BARREL_EXTEND);
       playEffect(S_AFTERLIFE_WAND_BARREL_EXTEND);
     break;
 
-    case W_WAND_BARREL_RETRACT:
+    case A_WAND_BARREL_RETRACT:
       stopEffect(S_WAND_BARREL_RETRACT);
       playEffect(S_WAND_BARREL_RETRACT);
     break;
 
-    case W_AFTERLIFE_RAMP_LOOP_2_STOP:
+    case A_AFTERLIFE_RAMP_LOOP_2_STOP:
       stopEffect(S_AFTERLIFE_WAND_RAMP_2);
       stopEffect(S_AFTERLIFE_WAND_RAMP_2_FADE_IN);
       stopEffect(S_AFTERLIFE_WAND_IDLE_2);
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_1:
+    case A_AFTERLIFE_GUN_RAMP_1:
       wandExtraSoundsStop();
 
-      if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+      if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
         if(gpstarPack.inStreamMode(SLIME)) {
           playTransitionEffect(S_AFTERLIFE_WAND_RAMP_1, S_AFTERLIFE_WAND_IDLE_1, true, 5, i_volume_effects - i_slime_idle_level);
         }
@@ -1502,8 +1545,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       restartFadeoutIdleSounds();
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_2:
-      if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+    case A_AFTERLIFE_GUN_RAMP_2:
+      if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
         if(gpstarPack.inStreamMode(SLIME)) {
           playTransitionEffect(S_AFTERLIFE_WAND_RAMP_2, S_AFTERLIFE_WAND_IDLE_2, true, 5, i_volume_effects - i_slime_idle_level);
         }
@@ -1536,8 +1579,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       restartFadeoutIdleSounds();
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_2_FADE_IN:
-      if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+    case A_AFTERLIFE_GUN_RAMP_2_FADE_IN:
+      if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
         if(gpstarPack.inStreamMode(SLIME)) {
           playTransitionEffect(S_AFTERLIFE_WAND_RAMP_2_FADE_IN, S_AFTERLIFE_WAND_IDLE_2, true, 5, i_volume_effects - i_slime_idle_level);
         }
@@ -1569,8 +1612,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       restartFadeoutIdleSounds();
     break;
 
-    case W_AFTERLIFE_GUN_LOOP_1:
-      if(AUDIO_DEVICE != A_GPSTAR_AUDIO_ADV) {
+    case A_AFTERLIFE_GUN_LOOP_1:
+      if(AUDIO_DEVICE != AUDIO_GPSTAR_ADV) {
         stopEffect(S_AFTERLIFE_WAND_IDLE_1);
 
         if(gpstarPack.inStreamMode(SLIME)) {
@@ -1585,8 +1628,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_AFTERLIFE_GUN_LOOP_2:
-      if(AUDIO_DEVICE != A_GPSTAR_AUDIO_ADV) {
+    case A_AFTERLIFE_GUN_LOOP_2:
+      if(AUDIO_DEVICE != AUDIO_GPSTAR_ADV) {
         stopEffect(S_AFTERLIFE_WAND_IDLE_2);
         if(gpstarPack.inStreamMode(SLIME)) {
           playEffect(S_AFTERLIFE_WAND_IDLE_2, true, i_volume_effects - i_slime_idle_level);
@@ -1600,8 +1643,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_DOWN_2:
-      if(AUDIO_DEVICE == A_GPSTAR_AUDIO_ADV) {
+    case A_AFTERLIFE_GUN_RAMP_DOWN_2:
+      if(AUDIO_DEVICE == AUDIO_GPSTAR_ADV) {
         if(gpstarPack.inStreamMode(SLIME)) {
           playTransitionEffect(S_AFTERLIFE_WAND_RAMP_DOWN_2, S_AFTERLIFE_WAND_IDLE_1, true, 5, i_volume_effects - i_slime_idle_level);
         }
@@ -1629,7 +1672,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       restartFadeoutIdleSounds();
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_DOWN_2_FADE_OUT:
+    case A_AFTERLIFE_GUN_RAMP_DOWN_2_FADE_OUT:
       stopEffect(S_AFTERLIFE_WAND_RAMP_DOWN_2_FADE_OUT);
 
       if(gpstarPack.inStreamMode(SLIME)) {
@@ -1643,7 +1686,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_AFTERLIFE_GUN_RAMP_DOWN_1:
+    case A_AFTERLIFE_GUN_RAMP_DOWN_1:
       stopEffect(S_AFTERLIFE_WAND_RAMP_DOWN_1);
       if(gpstarPack.inStreamMode(SLIME)) {
         playEffect(S_AFTERLIFE_WAND_RAMP_DOWN_1, false, i_volume_effects - i_slime_idle_level);
@@ -1656,11 +1699,11 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_EXTRA_WAND_SOUNDS_STOP:
+    case A_EXTRA_WAND_SOUNDS_STOP:
       wandExtraSoundsStop();
     break;
 
-    case W_BOSON_DART_SOUND:
+    case A_BOSON_DART_SOUND:
       if(b_stream_effects) {
         playEffect(S_BOSON_DART_FIRE_IMPACT, false, i_volume_effects, false, 0, false);
       }
@@ -1673,7 +1716,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SHOCK_BLAST_SOUND:
+    case A_SHOCK_BLAST_SOUND:
       playEffect(S_SHOCK_BLAST_FIRE, false, i_volume_effects, false, 0, false);
 
       if(gpstarPack.getVibrationMode() == VIBRATION_FIRING_ONLY && b_vibration_switch_on) {
@@ -1681,11 +1724,11 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SLIME_TETHER_SOUND:
+    case A_SLIME_TETHER_SOUND:
       playEffect(S_SLIME_TETHER_FIRE, false, i_volume_effects, false, 0, false);
     break;
 
-    case W_MESON_COLLIDER_SOUND:
+    case A_MESON_COLLIDER_SOUND:
       playEffect(S_MESON_COLLIDER_FIRE, false, i_volume_effects, false, 0, false);
 
       if(gpstarPack.getVibrationMode() == VIBRATION_FIRING_ONLY && b_vibration_switch_on) {
@@ -1693,14 +1736,14 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_MESON_FIRE_PULSE:
+    case A_MESON_FIRE_PULSE:
       if(i_audio_version < 109) {
         // Only play this independently if our audio board is outdated.
         playEffect(S_MESON_FIRE_PULSE, false, i_volume_effects, false, 0, false);
       }
     break;
 
-    case W_FIRING:
+    case A_FIRING:
       // Wand is firing.
       if(i_value == 1) {
         b_firing_intensify = true;
@@ -1717,11 +1760,12 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         }
       }
 
-      wandFiring();
+      wandFiring(i_value);
     break;
 
-    case W_FIRING_STOPPED:
+    case A_FIRING_STOPPED:
       // Wand just stopped firing.
+      i_overheat_remaining = 0;
       if(b_wand_firing) {
         wandStoppedFiring();
 
@@ -1730,12 +1774,12 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_BUTTON_MASHING:
+    case A_BUTTON_MASHING:
       // User has triggered a lockout by repeated button presses on the wand.
       startWandMashLockout(i_value);
     break;
 
-    case W_MASH_ERROR_LOOP:
+    case A_MASH_ERROR_LOOP:
       // Begins a looping audio track while the wand is locked out.
       // Note: Command is only sent when extra pack sounds are used.
       switch(gpstarPack.getSystemTheme()) {
@@ -1751,12 +1795,12 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_MASH_ERROR_RESTART:
+    case A_MASH_ERROR_RESTART:
       // Initiates a restart of the pack after a lockout.
       restartFromWandMash();
     break;
 
-    case W_SET_STREAM_MODE:
+    case A_SET_STREAM_MODE:
       if(!gpstarPack.setStreamMode((STREAM_MODES)i_value)){ return; }
 
       attenuatorSerialSend(A_SET_STREAM_MODE, gpstarPack.getStreamModeByte());
@@ -1776,6 +1820,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       else if(b_settings) {
         playEffect(S_CLICK);
         b_settings = false;
+        return;
       }
 
       // Reset cyclotron state and idle loop volume if switching out of Slime.
@@ -1808,7 +1853,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
                 playEffect(S_AFTERLIFE_PACK_IDLE_LOOP, true);
               }
 
-              packSerialSend(P_REQUEST_BEEP_SYNC);
+              wandSerialSend(A_REQUEST_BEEP_SYNC);
             break;
             case SYSTEM_FROZEN_EMPIRE:
               stopEffect(S_FROZEN_EMPIRE_PACK_IDLE_LOOP);
@@ -1821,7 +1866,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
               }
 
               if(!isBrassPack()) {
-                packSerialSend(P_REQUEST_BEEP_SYNC);
+                wandSerialSend(A_REQUEST_BEEP_SYNC);
               }
             break;
           }
@@ -1887,7 +1932,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       cyclotronSwitchLEDUpdate();
     break;
 
-    case W_SET_FIRING_MODE:
+    case A_SET_FIRING_MODE:
       // Set the variable for firing mode (for web UI).
       switch(i_value) {
         case FLAG_VG_MODE:
@@ -1908,7 +1953,31 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_SET_FIRING_MODE, i_value);
     break;
 
-    case W_TOGGLE_PACK_WIFI:
+    case A_SET_BARREL_SWITCH:
+      if(i_value == 1) {
+        stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
+        stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
+        stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
+
+        playEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
+      }
+      else if(i_value == 2) {
+        stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
+        stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
+        stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
+
+        playEffect(S_VOICE_BARREL_SWITCH_INVERTED);
+      }
+      else if(i_value == 3) {
+        stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
+        stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
+        stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
+
+        playEffect(S_VOICE_BARREL_SWITCH_DISABLED);
+      }
+    break;
+
+    case A_TOGGLE_PACK_WIFI:
     #ifdef ESP32
       // Toggle the Proton Pack WiFi.
       if(WIFI_USER_MODE == WIFI_DEFAULT || WIFI_USER_MODE == WIFI_ENABLED) {
@@ -1926,7 +1995,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
     #endif
     break;
 
-    case W_RESET_WIFI_PASSWORD:
+    case A_RESET_WIFI_PASSWORD:
     #ifdef ESP32
       // Reset the WiFi password to default.
       wirelessMgr->resetWifiPassword();
@@ -1941,25 +2010,13 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
     #endif
     break;
 
-    case W_WAND_WIFI_RESET:
+    case A_WAND_WIFI_RESET:
       stopEffect(S_VOICE_PACK_WIFI_RESET);
       stopEffect(S_VOICE_WAND_WIFI_RESET);
       playEffect(S_VOICE_WAND_WIFI_RESET);
     break;
 
-    case W_WAND_WIFI_DISABLED:
-      stopEffect(S_VOICE_WAND_WIFI_DISABLED);
-      stopEffect(S_VOICE_WAND_WIFI_ENABLED);
-      playEffect(S_VOICE_WAND_WIFI_DISABLED);
-    break;
-
-    case W_WAND_WIFI_ENABLED:
-      stopEffect(S_VOICE_WAND_WIFI_DISABLED);
-      stopEffect(S_VOICE_WAND_WIFI_ENABLED);
-      playEffect(S_VOICE_WAND_WIFI_ENABLED);
-    break;
-
-    case W_TOGGLE_INNER_CYCLOTRON_PANEL:
+    case A_TOGGLE_INNER_CYCLOTRON_PANEL:
       // Toggle the optional inner cyclotron LED panel board.
       switch(INNER_CYC_PANEL_MODE) {
         case PANEL_DISABLED:
@@ -1970,7 +2027,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_DISABLED);
           playEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_STATIC_COLORS);
 
-          packSerialSend(P_INNER_CYCLOTRON_PANEL_STATIC);
+          wandSerialSend(A_INNER_CYCLOTRON_PANEL_STATIC);
         break;
         case PANEL_RGB_STATIC:
           INNER_CYC_PANEL_MODE = PANEL_RGB_DYNAMIC;
@@ -1980,7 +2037,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_DISABLED);
           playEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_DYNAMIC_COLORS);
 
-          packSerialSend(P_INNER_CYCLOTRON_PANEL_DYNAMIC);
+          wandSerialSend(A_INNER_CYCLOTRON_PANEL_DYNAMIC);
         break;
         case PANEL_RGB_DYNAMIC:
         default:
@@ -1991,7 +2048,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_DISABLED);
           playEffect(S_VOICE_INNER_CYCLOTRON_LED_PANEL_DISABLED);
 
-          packSerialSend(P_INNER_CYCLOTRON_PANEL_DISABLED);
+          wandSerialSend(A_INNER_CYCLOTRON_PANEL_DISABLED);
         break;
       }
 
@@ -2006,7 +2063,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_TOGGLE_CYCLOTRON_FADING:
+    case A_SET_CYCLOTRON_FADING:
       b_fade_cyclotron_led = !b_fade_cyclotron_led;
 
       if(b_fade_cyclotron_led) {
@@ -2015,7 +2072,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         stopEffect(S_VOICE_CYCLOTRON_FADING_ENABLED);
         playEffect(S_VOICE_CYCLOTRON_FADING_ENABLED);
 
-        packSerialSend(P_CYCLOTRON_FADING_ENABLED);
+        wandSerialSend(A_SET_CYCLOTRON_FADING, 1);
       }
       else {
         i_1984_delay = CYCLOTRON_DELAY_1984;
@@ -2023,21 +2080,21 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         stopEffect(S_VOICE_CYCLOTRON_FADING_ENABLED);
         playEffect(S_VOICE_CYCLOTRON_FADING_DISABLED);
 
-        packSerialSend(P_CYCLOTRON_FADING_DISABLED);
+        wandSerialSend(A_SET_CYCLOTRON_FADING, 0);
       }
     break;
 
-    case W_OVERHEATING:
+    case A_OVERHEATING:
       // Overheating.
       packOverheatingStart();
     break;
 
-    case W_VENTING:
+    case A_VENTING:
       // Quick Vent function.
       packVentingStart();
     break;
 
-    case W_CYCLOTRON_NORMAL_SPEED:
+    case A_CYCLOTRON_NORMAL_SPEED:
       // Attenuator told us to reset, so stop beeps.
       stopOverheatBeepWarnings();
 
@@ -2048,7 +2105,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_CYCLOTRON_NORMAL_SPEED);
     break;
 
-    case W_CYCLOTRON_INCREASE_SPEED:
+    case A_CYCLOTRON_INCREASE_SPEED:
       // Speed up Cyclotron.
       cyclotronSpeedIncrease();
 
@@ -2056,7 +2113,9 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_CYCLOTRON_INCREASE_SPEED);
     break;
 
-    case W_BEEP_START:
+    case A_OVERHEAT_BEEP_START:
+      i_overheat_remaining = i_value;
+
       // Play overheat alert beeps before we overheat.
       switch(gpstarPack.getSystemTheme()) {
         case SYSTEM_AFTERLIFE:
@@ -2072,145 +2131,88 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_POWER_LEVEL_1:
-      // Wand power level 1
-      gpstarPack.setPowerLevel(LEVEL_1);
-
-      // Reset the smoke timer and cyclotron speed timer if the wand is firing.
-      if(b_wand_firing) {
-        if(ms_smoke_timer.isRunning()) {
-          ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
+    case A_SET_POWER_LEVEL:
+      // Power level set (d1: POWER_LEVELS)
+      if(i_value >= 1 && i_value <= 5) {
+        switch(i_value) {
+          case 1:
+            gpstarPack.setPowerLevel(LEVEL_1);
+          break;
+          case 2:
+            gpstarPack.setPowerLevel(LEVEL_2);
+          break;
+          case 3:
+            gpstarPack.setPowerLevel(LEVEL_3);
+          break;
+          case 4:
+            gpstarPack.setPowerLevel(LEVEL_4);
+          break;
+          case 5:
+          default:
+            gpstarPack.setPowerLevel(LEVEL_5);
+          break;
         }
 
-        if(gpstarPack.inStreamMode(MESON)) {
-          // Make sure to update the Meson pulse timing.
-          rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_1);
+        // Reset the smoke timer and cyclotron speed timer if the wand is firing.
+        if(b_wand_firing) {
+          if(ms_smoke_timer.isRunning()) {
+            ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
+          }
+
+          if(gpstarPack.inStreamMode(MESON)) {
+            // Make sure to update the Meson pulse timing.
+            rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_1 + (i_value - 1));
+          }
         }
+
+        attenuatorSerialSend(A_SET_POWER_LEVEL, i_value);
       }
-
-      attenuatorSerialSend(A_POWER_LEVEL_1);
     break;
 
-    case W_POWER_LEVEL_2:
-      // Wand power level 2
-      gpstarPack.setPowerLevel(LEVEL_2);
-
-      // Reset the smoke timer and cyclotron speed timer if the wand is firing.
-      if(b_wand_firing) {
-        if(ms_smoke_timer.isRunning()) {
-          ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
-        }
-
-        if(gpstarPack.inStreamMode(MESON)) {
-          // Make sure to update the Meson pulse timing.
-          rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_2);
-        }
-      }
-
-      attenuatorSerialSend(A_POWER_LEVEL_2);
-    break;
-
-    case W_POWER_LEVEL_3:
-      // Wand power level 3
-      gpstarPack.setPowerLevel(LEVEL_3);
-
-      // Reset the smoke timer and cyclotron speed timer if the wand is firing.
-      if(b_wand_firing) {
-        if(ms_smoke_timer.isRunning()) {
-          ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
-        }
-
-        if(gpstarPack.inStreamMode(MESON)) {
-          // Make sure to update the Meson pulse timing.
-          rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_3);
-        }
-      }
-
-      attenuatorSerialSend(A_POWER_LEVEL_3);
-    break;
-
-    case W_POWER_LEVEL_4:
-      // Wand power level 4
-      gpstarPack.setPowerLevel(LEVEL_4);
-
-      // Reset the smoke timer and cyclotron speed timer if the wand is firing.
-      if(b_wand_firing) {
-        if(ms_smoke_timer.isRunning()) {
-          ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
-        }
-
-        if(gpstarPack.inStreamMode(MESON)) {
-          // Make sure to update the Meson pulse timing.
-          rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_4);
-        }
-      }
-
-      attenuatorSerialSend(A_POWER_LEVEL_4);
-    break;
-
-    case W_POWER_LEVEL_5:
-      // Wand power level 5
-      gpstarPack.setPowerLevel(LEVEL_5);
-
-      // Reset the smoke timer and cyclotron speed timer if the wand is firing.
-      // Note that since the wand cannot enter or exit Power Level 5 while firing, this should never be necessary.
-      if(b_wand_firing) {
-        if(ms_smoke_timer.isRunning()) {
-          ms_smoke_timer.start(PROGMEM_READU16(i_smoke_timer[(uint8_t)gpstarPack.getPowerLevel() - 1]));
-        }
-
-        if(gpstarPack.inStreamMode(MESON)) {
-          // Make sure to update the Meson pulse timing.
-          rapidEffectDelay(S_MESON_FIRE_PULSE, i_meson_blast_delay_level_5);
-        }
-      }
-
-      attenuatorSerialSend(A_POWER_LEVEL_5);
-    break;
-
-    case W_OVERHEAT_INCREASE_LEVEL_1:
+    case A_OVERHEAT_INCREASE_LEVEL_1:
       overheatIncrement(1);
     break;
 
-    case W_OVERHEAT_INCREASE_LEVEL_2:
+    case A_OVERHEAT_INCREASE_LEVEL_2:
       overheatIncrement(2);
     break;
 
-    case W_OVERHEAT_INCREASE_LEVEL_3:
+    case A_OVERHEAT_INCREASE_LEVEL_3:
       overheatIncrement(3);
     break;
 
-    case W_OVERHEAT_INCREASE_LEVEL_4:
+    case A_OVERHEAT_INCREASE_LEVEL_4:
       overheatIncrement(4);
     break;
 
-    case W_OVERHEAT_INCREASE_LEVEL_5:
+    case A_OVERHEAT_INCREASE_LEVEL_5:
       overheatIncrement(5);
     break;
 
-    case W_OVERHEAT_DECREASE_LEVEL_1:
+    case A_OVERHEAT_DECREASE_LEVEL_1:
       overheatDecrement(1);
     break;
 
-    case W_OVERHEAT_DECREASE_LEVEL_2:
+    case A_OVERHEAT_DECREASE_LEVEL_2:
       overheatDecrement(2);
     break;
 
-    case W_OVERHEAT_DECREASE_LEVEL_3:
+    case A_OVERHEAT_DECREASE_LEVEL_3:
       overheatDecrement(3);
     break;
 
-    case W_OVERHEAT_DECREASE_LEVEL_4:
+    case A_OVERHEAT_DECREASE_LEVEL_4:
       overheatDecrement(4);
     break;
 
-    case W_OVERHEAT_DECREASE_LEVEL_5:
+    case A_OVERHEAT_DECREASE_LEVEL_5:
       overheatDecrement(5);
     break;
 
-    case W_FIRING_INTENSIFY_MIX:
+    case A_FIRING_INTENSIFY_MIX:
       // Wand firing in intensify mode mix.
       b_firing_intensify = true;
+      attenuatorSerialSend(A_FIRING_INTENSIFY_MIX);
 
       if(b_wand_firing && !b_sound_firing_intensify_trigger) {
         if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
@@ -2223,7 +2225,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_FIRING_INTENSIFY_STOPPED_MIX:
+    case A_FIRING_INTENSIFY_STOPPED_MIX:
       // Wand no longer firing in intensify mode; drop back to alt fire mix.
       if(b_firing_intensify) {
         if(gpstarPack.getSystemTheme() == SYSTEM_1984) {
@@ -2236,11 +2238,13 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
       b_firing_intensify = false;
       b_sound_firing_intensify_trigger = false;
+      attenuatorSerialSend(A_FIRING_INTENSIFY_STOPPED_MIX);
     break;
 
-    case W_FIRING_ALT_MIX:
+    case A_FIRING_ALT_MIX:
       // Wand firing in alt mode mix.
       b_firing_alt = true;
+      attenuatorSerialSend(A_FIRING_ALT_MIX);
 
       if(b_wand_firing && !b_sound_firing_alt_trigger) {
         b_sound_firing_alt_trigger = true;
@@ -2265,7 +2269,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_FIRING_ALT_STOPPED_MIX:
+    case A_FIRING_ALT_STOPPED_MIX:
       // Wand no longer firing in alt mode; drop back to intensify fire mix.
       if(b_firing_alt) {
         stopEffect(S_FIRING_LOOP_GB1);
@@ -2297,23 +2301,24 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
       b_firing_alt = false;
       b_sound_firing_alt_trigger = false;
+      attenuatorSerialSend(A_FIRING_ALT_STOPPED_MIX);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_1984:
+    case A_FIRING_CROSSING_THE_STREAMS_1984:
       // Wand is crossing the streams.
       STATUS_CTS = CTS_FIRING_1984;
 
       // Stop the impact sound timer.
       ms_firing_sound_mix.stop();
 
-      if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+      if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
         stopEffect(S_CROSS_STREAMS_START);
       }
       playEffect(S_CROSS_STREAMS_START, false, i_volume_effects, false, 0, false);
       attenuatorSerialSend(A_FIRING_CTS);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_2021:
+    case A_FIRING_CROSSING_THE_STREAMS_2021:
       // Wand is crossing the streams.
       STATUS_CTS = CTS_FIRING_2021;
 
@@ -2326,14 +2331,14 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_FIRING_CTS);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_MIX_1984:
+    case A_FIRING_CROSSING_THE_STREAMS_MIX_1984:
       // Wand is crossing the streams.
       STATUS_CTS = CTS_FIRING_1984;
 
       // Stop the impact sound timer.
       ms_firing_sound_mix.stop();
 
-      if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+      if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
         stopEffect(S_CROSS_STREAMS_END);
         stopEffect(S_CROSS_STREAMS_START);
       }
@@ -2342,7 +2347,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_FIRING_CTS);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_MIX_2021:
+    case A_FIRING_CROSSING_THE_STREAMS_MIX_2021:
       // Wand is crossing the streams.
       STATUS_CTS = CTS_FIRING_2021;
 
@@ -2356,7 +2361,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_FIRING_CTS);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984:
+    case A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_1984:
       // The wand is no longer crossing the streams.
       STATUS_CTS = CTS_NOT_FIRING;
 
@@ -2365,7 +2370,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         ms_firing_sound_mix.start(random(7,15) * 1000);
       }
 
-      if(AUDIO_DEVICE == A_WAV_TRIGGER) {
+      if(AUDIO_DEVICE == AUDIO_WAV_TRIGGER) {
         stopEffect(S_CROSS_STREAMS_START);
         stopEffect(S_CROSS_STREAMS_END);
       }
@@ -2374,7 +2379,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_FIRING_CTS_STOPPED);
     break;
 
-    case W_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021:
+    case A_FIRING_CROSSING_THE_STREAMS_STOPPED_MIX_2021:
       // The wand is no longer crossing the streams.
       STATUS_CTS = CTS_NOT_FIRING;
 
@@ -2390,14 +2395,14 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       attenuatorSerialSend(A_FIRING_CTS_STOPPED);
     break;
 
-    case W_YEAR_MODES_CYCLE:
+    case A_YEAR_MODES_CYCLE:
       // Turn on the year mode override flag. This resets when you flip the year mode toggle switch on the pack.
       b_switch_mode_override = true;
 
       toggleYearModes();
     break;
 
-    case W_VIDEO_GAME_MODE:
+    case A_VIDEO_GAME_MODE:
       stopEffect(S_CLICK);
       playEffect(S_CLICK);
 
@@ -2408,7 +2413,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_VIDEO_GAME_MODES);
     break;
 
-    case W_CROSS_THE_STREAMS:
+    case A_CROSS_THE_STREAMS:
       stopEffect(S_CLICK);
       playEffect(S_CLICK);
 
@@ -2419,7 +2424,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_CROSS_THE_STREAMS);
     break;
 
-    case W_CROSS_THE_STREAMS_MIX:
+    case A_CROSS_THE_STREAMS_MIX:
       stopEffect(S_CLICK);
       playEffect(S_CLICK);
 
@@ -2430,22 +2435,10 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_CROSS_THE_STREAMS_MIX);
     break;
 
-    case W_SPECTRAL_MODES_ENABLED:
-      stopEffect(S_VOICE_SPECTRAL_MODES_DISABLED);
-      stopEffect(S_VOICE_SPECTRAL_MODES_ENABLED);
-      playEffect(S_VOICE_SPECTRAL_MODES_ENABLED);
-    break;
-
-    case W_SPECTRAL_MODES_DISABLED:
-      stopEffect(S_VOICE_SPECTRAL_MODES_DISABLED);
-      stopEffect(S_VOICE_SPECTRAL_MODES_ENABLED);
-      playEffect(S_VOICE_SPECTRAL_MODES_DISABLED);
-    break;
-
-    case W_VIBRATION_DISABLED:
-      // Neutrona Wand vibration disabled.
+    case A_SET_VIBRATION_MODE:
+      // Set Wand vibration mode.
+      // i_value: 1=ALWAYS, 2=FIRING_ONLY, 3=NEVER, 4=DEFAULT, 5=CYCLOTRON_MOTOR (cycle toggle)
       stopEffect(S_BEEPS_ALT);
-
       playEffect(S_BEEPS_ALT);
 
       stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
@@ -2453,241 +2446,197 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
       stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
 
-      playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
-    break;
-
-    case W_VIBRATION_ENABLED:
-      // Neutrona Wand vibration enabled.
-      stopEffect(S_BEEPS_ALT);
-
-      playEffect(S_BEEPS_ALT);
-
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
-
-      playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_ENABLED);
-    break;
-
-    case W_VIBRATION_FIRING_ENABLED:
-      // Neutrona Wand vibration during firing only enabled.
-      stopEffect(S_BEEPS_ALT);
-
-      playEffect(S_BEEPS_ALT);
-
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
-
-      playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
-    break;
-
-    case W_VIBRATION_DEFAULT:
-      // Neutrona Wand vibration reset to defaults.
-      stopEffect(S_BEEPS_ALT);
-
-      playEffect(S_BEEPS_ALT);
-
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_ENABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
-
-      playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
-
-      // Tell the Wand what state the vibration switch is in.
-      if(switch_vibration.getState() == LOW) {
-        packSerialSend(P_VIBRATION_ENABLED);
-      }
-      else {
-        packSerialSend(P_VIBRATION_DISABLED);
-      }
-    break;
-
-    case W_VIBRATION_CYCLE_TOGGLE:
-      stopEffect(S_BEEPS_ALT);
-
-      playEffect(S_BEEPS_ALT);
-
-      switch(gpstarPack.getVibrationMode()) {
-        case VIBRATION_ALWAYS:
-          gpstarPack.setVibrationMode(VIBRATION_FIRING_ONLY);
-          b_vibration_switch_on = true; // Override the Proton Pack vibration toggle switch.
-
-          // Proton Pack vibration while firing enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-
-          packSerialSend(P_PACK_VIBRATION_FIRING_ENABLED);
-
-          ms_menu_vibration.start(250); // Confirmation buzz for 250ms.
+      switch(i_value) {
+        case 1:
+          // ALWAYS
+          playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_ENABLED);
         break;
-
-        case VIBRATION_FIRING_ONLY:
-        default:
-          gpstarPack.setVibrationMode(VIBRATION_NEVER);
-
-          // Proton Pack vibration disabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-
-          packSerialSend(P_PACK_VIBRATION_DISABLED);
+        case 2:
+          // FIRING_ONLY
+          playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_FIRING_ENABLED);
         break;
+        case 3:
+          // NEVER
+          playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DISABLED);
+        break;
+        case 4:
+          // DEFAULT (reset to defaults)
+          playEffect(S_VOICE_NEUTRONA_WAND_VIBRATION_DEFAULT);
 
-        case VIBRATION_NEVER:
-          gpstarPack.setVibrationMode(CYCLOTRON_MOTOR);
-
-          // Reset the vibration switch state.
+          // Tell the Wand what state the vibration switch is in.
           if(switch_vibration.getState() == LOW) {
-            b_vibration_switch_on = true;
+            wandSerialSend(A_SET_WAND_VIBRATION_MODE, 1); // ALWAYS
           }
           else {
-            b_vibration_switch_on = false;
+            wandSerialSend(A_SET_WAND_VIBRATION_MODE, 3); // NEVER
           }
-
-          // Proton Pack motorized cyclotron support enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          packSerialSend(P_PACK_MOTORIZED_CYCLOTRON_ENABLED);
         break;
+        case 5:
+          // CYCLE_TOGGLE (cycle through modes)
+          switch(gpstarPack.getVibrationMode()) {
+            case VIBRATION_ALWAYS:
+              gpstarPack.setVibrationMode(VIBRATION_FIRING_ONLY);
+              b_vibration_switch_on = true;
 
-        case CYCLOTRON_MOTOR:
-          gpstarPack.setVibrationMode(VIBRATION_ALWAYS);
-          b_vibration_switch_on = true; // Override the Proton Pack vibration toggle switch.
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
 
-          // Proton Pack vibration enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
 
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 2); // FIRING_ONLY
 
-          packSerialSend(P_PACK_VIBRATION_ENABLED);
+              ms_menu_vibration.start(250);
+            break;
 
-          ms_menu_vibration.start(250); // Confirmation buzz for 250ms.
+            case VIBRATION_FIRING_ONLY:
+            default:
+              gpstarPack.setVibrationMode(VIBRATION_NEVER);
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 3); // NEVER
+            break;
+
+            case VIBRATION_NEVER:
+              gpstarPack.setVibrationMode(CYCLOTRON_MOTOR);
+
+              if(switch_vibration.getState() == LOW) {
+                b_vibration_switch_on = true;
+              }
+              else {
+                b_vibration_switch_on = false;
+              }
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 5); // CYCLOTRON_MOTOR
+            break;
+
+            case CYCLOTRON_MOTOR:
+              gpstarPack.setVibrationMode(VIBRATION_ALWAYS);
+              b_vibration_switch_on = true;
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 1); // ALWAYS
+
+              ms_menu_vibration.start(250);
+            break;
+          }
+        break;
+        case 6:
+          // CYCLE_TOGGLE_EEPROM (cycle through modes and save to EEPROM)
+          switch(VIBRATION_MODE_EEPROM) {
+            case VIBRATION_DEFAULT:
+            default:
+              VIBRATION_MODE_EEPROM = VIBRATION_ALWAYS;
+              gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
+              b_vibration_switch_on = true;
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 1); // ALWAYS
+
+              ms_menu_vibration.start(250);
+            break;
+            case VIBRATION_ALWAYS:
+              VIBRATION_MODE_EEPROM = VIBRATION_FIRING_ONLY;
+              gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
+              b_vibration_switch_on = true;
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 2); // FIRING_ONLY
+
+              ms_menu_vibration.start(250);
+            break;
+            case VIBRATION_FIRING_ONLY:
+              VIBRATION_MODE_EEPROM = VIBRATION_NEVER;
+              gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 3); // NEVER
+            break;
+            case VIBRATION_NEVER:
+              VIBRATION_MODE_EEPROM = CYCLOTRON_MOTOR;
+              gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
+              b_vibration_switch_on = true;
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 5); // CYCLOTRON_MOTOR
+            break;
+            case CYCLOTRON_MOTOR:
+              VIBRATION_MODE_EEPROM = VIBRATION_DEFAULT;
+              gpstarPack.setVibrationMode(VIBRATION_FIRING_ONLY);
+
+              if(switch_vibration.getState() == LOW) {
+                b_vibration_switch_on = true;
+              }
+              else {
+                b_vibration_switch_on = false;
+              }
+
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
+              stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+              stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
+
+              playEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
+
+              wandSerialSend(A_SET_PACK_VIBRATION_MODE, 4); // DEFAULT
+
+              ms_menu_vibration.start(250);
+            break;
+          }
         break;
       }
     break;
 
-    case W_VIBRATION_CYCLE_TOGGLE_EEPROM:
-      stopEffect(S_BEEPS_ALT);
-
-      playEffect(S_BEEPS_ALT);
-
-      switch(VIBRATION_MODE_EEPROM) {
-        case VIBRATION_DEFAULT:
-        default:
-          VIBRATION_MODE_EEPROM = VIBRATION_ALWAYS;
-          gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
-          b_vibration_switch_on = true; // Override the Proton Pack vibration toggle switch.
-
-          // Proton Pack vibration enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-
-          packSerialSend(P_PACK_VIBRATION_ENABLED);
-
-          ms_menu_vibration.start(250); // Confirmation buzz for 250ms.
-        break;
-        case VIBRATION_ALWAYS:
-          VIBRATION_MODE_EEPROM = VIBRATION_FIRING_ONLY;
-          gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
-          b_vibration_switch_on = true; // Override the Proton Pack vibration toggle switch.
-
-          // Proton Pack vibration firing enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-
-          packSerialSend(P_PACK_VIBRATION_FIRING_ENABLED);
-
-          ms_menu_vibration.start(250); // Confirmation buzz for 250ms.
-        break;
-        case VIBRATION_FIRING_ONLY:
-          VIBRATION_MODE_EEPROM = VIBRATION_NEVER;
-          gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
-
-          // Proton Pack vibration disabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-
-          packSerialSend(P_PACK_VIBRATION_DISABLED);
-        break;
-        case VIBRATION_NEVER:
-          VIBRATION_MODE_EEPROM = CYCLOTRON_MOTOR;
-          gpstarPack.setVibrationMode(VIBRATION_MODE_EEPROM);
-          b_vibration_switch_on = true; // Override the Proton Pack vibration toggle switch.
-
-          // Proton Pack motorized cyclotron support enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          packSerialSend(P_PACK_MOTORIZED_CYCLOTRON_ENABLED);
-        break;
-        case CYCLOTRON_MOTOR:
-          VIBRATION_MODE_EEPROM = VIBRATION_DEFAULT;
-          gpstarPack.setVibrationMode(VIBRATION_FIRING_ONLY);
-
-          // Reset the vibration switch state.
-          if(switch_vibration.getState() == LOW) {
-            b_vibration_switch_on = true;
-          }
-          else {
-            b_vibration_switch_on = false;
-          }
-
-          // Proton Pack vibration firing enabled.
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_FIRING_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_ENABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DISABLED);
-          stopEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-          stopEffect(S_VOICE_MOTORIZED_CYCLOTRON_ENABLED);
-
-          playEffect(S_VOICE_PROTON_PACK_VIBRATION_DEFAULT);
-
-          packSerialSend(P_PACK_VIBRATION_DEFAULT);
-
-          ms_menu_vibration.start(250); // Confirmation buzz for 250ms.
-        break;
-      }
-    break;
-
-    case W_SMOKE_TOGGLE:
+    case A_SMOKE_TOGGLE:
       if(b_smoke_enabled) {
         b_smoke_enabled = false;
 
@@ -2699,7 +2648,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_SMOKE_DISABLED);
 
         // Tell the wand to play the smoke disabled voice.
-        packSerialSend(P_SMOKE_DISABLED);
+        wandSerialSend(A_SET_SMOKE, 0);
       }
       else {
         b_smoke_enabled = true;
@@ -2712,11 +2661,11 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_SMOKE_ENABLED);
 
         // Tell the wand to play the smoke enabled voice.
-        packSerialSend(P_SMOKE_ENABLED);
+        wandSerialSend(A_SET_SMOKE, 1);
       }
     break;
 
-    case W_CYCLOTRON_DIRECTION_TOGGLE:
+    case A_CYCLOTRON_DIRECTION_TOGGLE:
       // Toggle the Cyclotron direction.
       if(b_clockwise) {
         b_clockwise = false;
@@ -2731,7 +2680,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_CYCLOTRON_COUNTER_CLOCKWISE);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_CYCLOTRON_COUNTER_CLOCKWISE);
+        wandSerialSend(A_CYCLOTRON_COUNTER_CLOCKWISE);
       }
       else {
         b_clockwise = true;
@@ -2746,11 +2695,11 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_CYCLOTRON_CLOCKWISE);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_CYCLOTRON_CLOCKWISE);
+        wandSerialSend(A_CYCLOTRON_CLOCKWISE);
       }
     break;
 
-    case W_CYCLOTRON_LED_TOGGLE:
+    case A_CYCLOTRON_LED_TOGGLE:
       // Toggle single LED or 3 LEDs per Cyclotron lens in 1984/1989 modes.
       if(b_cyclotron_single_led) {
         b_cyclotron_single_led = false;
@@ -2761,7 +2710,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_THREE_LED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_CYCLOTRON_THREE_LED);
+        wandSerialSend(A_CYCLOTRON_THREE_LED);
       }
       else {
         b_cyclotron_single_led = true;
@@ -2773,11 +2722,11 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_SINGLE_LED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_CYCLOTRON_SINGLE_LED);
+        wandSerialSend(A_CYCLOTRON_SINGLE_LED);
       }
     break;
 
-    case W_VIDEO_GAME_MODE_COLOUR_TOGGLE:
+    case A_VIDEO_GAME_MODE_COLOUR_TOGGLE:
       stopEffect(S_VOICE_VIDEO_GAME_COLOURS_DISABLED);
       stopEffect(S_VOICE_VIDEO_GAME_COLOURS_ENABLED);
       stopEffect(S_VOICE_VIDEO_GAME_COLOURS_POWERCELL_ENABLED);
@@ -2792,7 +2741,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_VIDEO_GAME_COLOURS_DISABLED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_VIDEO_GAME_MODE_COLOURS_DISABLED);
+        wandSerialSend(A_SET_VIDEO_GAME_MODE_COLOURS, 0);
       }
       else if(!b_cyclotron_colour_toggle && !b_powercell_colour_toggle) {
         // Power Cell only.
@@ -2802,7 +2751,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_VIDEO_GAME_COLOURS_POWERCELL_ENABLED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_VIDEO_GAME_MODE_POWER_CELL_ENABLED);
+        wandSerialSend(A_VIDEO_GAME_MODE_POWER_CELL_ENABLED);
       }
       else if(!b_cyclotron_colour_toggle && b_powercell_colour_toggle) {
         // Cyclotron only.
@@ -2812,7 +2761,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_VIDEO_GAME_COLOURS_CYCLOTRON_ENABLED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_VIDEO_GAME_MODE_CYCLOTRON_ENABLED);
+        wandSerialSend(A_VIDEO_GAME_MODE_CYCLOTRON_ENABLED);
       }
       else {
         // Enabled, both Cyclotron and Power Cell video game colours.
@@ -2822,166 +2771,113 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         playEffect(S_VOICE_VIDEO_GAME_COLOURS_ENABLED);
 
         // Tell the wand to play the same sound.
-        packSerialSend(P_VIDEO_GAME_MODE_COLOURS_ENABLED);
+        wandSerialSend(A_SET_VIDEO_GAME_MODE_COLOURS, 1);
       }
     break;
 
-    case W_OVERHEATING_DISABLED:
-      // Play the overheating disabled voice.
-      stopEffect(S_VOICE_OVERHEAT_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_ENABLED);
+    case A_SAY_MENU_LEVEL:
+      // Play a beep and menu level sound (d1: 1-5)
+      if(i_value >= 1 && i_value <= 5) {
+        stopEffect(S_BEEPS);
+        playEffect(S_BEEPS);
 
-      playEffect(S_VOICE_OVERHEAT_DISABLED);
+        stopEffect(S_LEVEL_1);
+        stopEffect(S_LEVEL_2);
+        stopEffect(S_LEVEL_3);
+        stopEffect(S_LEVEL_4);
+        stopEffect(S_LEVEL_5);
+
+        switch(i_value) {
+          case 1:
+            playEffect(S_LEVEL_1);
+          break;
+          case 2:
+            playEffect(S_LEVEL_2);
+          break;
+          case 3:
+            playEffect(S_LEVEL_3);
+          break;
+          case 4:
+            playEffect(S_LEVEL_4);
+          break;
+          case 5:
+          default:
+            playEffect(S_LEVEL_5);
+          break;
+        }
+      }
     break;
 
-    case W_OVERHEATING_ENABLED:
-      // Play the overheating enabled voice.
-      stopEffect(S_VOICE_OVERHEAT_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_ENABLED);
-
-      playEffect(S_VOICE_OVERHEAT_ENABLED);
-    break;
-
-    case W_MENU_LEVEL_1:
-      // Play a beep and other sounds when changing menu levels.
-      stopEffect(S_BEEPS);
-      playEffect(S_BEEPS);
-
-      stopEffect(S_LEVEL_1);
-      stopEffect(S_LEVEL_2);
-      stopEffect(S_LEVEL_3);
-      stopEffect(S_LEVEL_4);
-      stopEffect(S_LEVEL_5);
-
-      playEffect(S_LEVEL_1);
-    break;
-
-    case W_MENU_LEVEL_2:
-      // Play a beep and other sounds when changing menu levels.
-      stopEffect(S_BEEPS);
-      playEffect(S_BEEPS);
-
-      stopEffect(S_LEVEL_1);
-      stopEffect(S_LEVEL_2);
-      stopEffect(S_LEVEL_3);
-      stopEffect(S_LEVEL_4);
-      stopEffect(S_LEVEL_5);
-
-      playEffect(S_LEVEL_2);
-    break;
-
-    case W_MENU_LEVEL_3:
-      // Play a beep and other sounds when changing menu levels.
-      stopEffect(S_BEEPS);
-      playEffect(S_BEEPS);
-
-      stopEffect(S_LEVEL_1);
-      stopEffect(S_LEVEL_2);
-      stopEffect(S_LEVEL_3);
-      stopEffect(S_LEVEL_4);
-      stopEffect(S_LEVEL_5);
-
-      playEffect(S_LEVEL_3);
-    break;
-
-    case W_MENU_LEVEL_4:
-      // Play a beep and other sounds when changing menu levels.
-      stopEffect(S_BEEPS);
-      playEffect(S_BEEPS);
-
-      stopEffect(S_LEVEL_1);
-      stopEffect(S_LEVEL_2);
-      stopEffect(S_LEVEL_3);
-      stopEffect(S_LEVEL_4);
-      stopEffect(S_LEVEL_5);
-
-      playEffect(S_LEVEL_4);
-    break;
-
-    case W_MENU_LEVEL_5:
-      // Play a beep and other sounds when changing menu levels.
-      stopEffect(S_BEEPS);
-      playEffect(S_BEEPS);
-
-      stopEffect(S_LEVEL_1);
-      stopEffect(S_LEVEL_2);
-      stopEffect(S_LEVEL_3);
-      stopEffect(S_LEVEL_4);
-      stopEffect(S_LEVEL_5);
-
-      playEffect(S_LEVEL_5);
-    break;
-
-    case W_VOLUME_MUSIC_DECREASE:
+    case A_VOLUME_MUSIC_DECREASE:
       // Lower music volume.
       if(b_playing_music) {
         decreaseVolumeMusic();
       }
     break;
 
-    case W_VOLUME_MUSIC_INCREASE:
+    case A_VOLUME_MUSIC_INCREASE:
       // Increase music volume.
       if(b_playing_music) {
         increaseVolumeMusic();
       }
     break;
 
-    case W_VOLUME_SOUND_EFFECTS_DECREASE:
+    case A_VOLUME_SOUND_EFFECTS_DECREASE:
       // Lower the sound effects volume.
       decreaseVolumeEffects();
     break;
 
-    case W_VOLUME_SOUND_EFFECTS_INCREASE:
+    case A_VOLUME_SOUND_EFFECTS_INCREASE:
       // Increase the sound effects volume.
       increaseVolumeEffects();
     break;
 
-    case W_MUSIC_TRACK_LOOP_TOGGLE:
+    case A_MUSIC_TRACK_LOOP_TOGGLE:
       // Inverting the logic acts as a push-button on/off toggle.
       toggleMusicLoop(!b_repeat_track);
       attenuatorSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, b_repeat_track ? 2 : 1);
-      packSerialSend(P_MUSIC_LOOP_STATUS, b_repeat_track ? 2 : 1);
+      wandSerialSend(A_MUSIC_TRACK_LOOP_STATUS, b_repeat_track ? 2 : 1);
     break;
 
-    case W_MUSIC_TRACK_SHUFFLE_TOGGLE:
+    case A_MUSIC_TRACK_SHUFFLE_TOGGLE:
       // Inverting the logic acts as a push-button on/off toggle.
       toggleMusicShuffle(!b_shuffle_tracks);
       attenuatorSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, b_shuffle_tracks ? 2 : 1);
-      packSerialSend(P_MUSIC_SHUFFLE_STATUS, b_shuffle_tracks ? 2 : 1);
+      wandSerialSend(A_MUSIC_TRACK_SHUFFLE_STATUS, b_shuffle_tracks ? 2 : 1);
     break;
 
-    case W_TOGGLE_MUTE:
+    case A_TOGGLE_MUTE:
       // Inverting the logic acts as a push-button on/off toggle.
       toggleMute(i_volume_master != i_volume_abs_min);
 
       // Notify serial devices of our mute status.
       attenuatorSerialSend(A_TOGGLE_MUTE, i_volume_master == i_volume_abs_min ? 2 : 1);
-      packSerialSend(P_MASTER_AUDIO_STATUS, i_volume_master == i_volume_abs_min ? 2 : 1);
+      wandSerialSend(A_MASTER_AUDIO_STATUS, i_volume_master == i_volume_abs_min ? 2 : 1);
     break;
 
-    case W_NEUTRONA_WAND_VOLUME_ADJUSTMENT:
+    case A_NEUTRONA_WAND_VOLUME_ADJUSTMENT:
       stopEffect(S_VOICE_NEUTRONA_WAND_VOLUME_ADJUSTMENT);
       stopEffect(S_VOICE_PROTON_PACK_VOLUME_ADJUSTMENT);
       playEffect(S_VOICE_NEUTRONA_WAND_VOLUME_ADJUSTMENT);
     break;
 
-    case W_PROTON_PACK_VOLUME_ADJUSTMENT:
+    case A_PROTON_PACK_VOLUME_ADJUSTMENT:
       stopEffect(S_VOICE_NEUTRONA_WAND_VOLUME_ADJUSTMENT);
       stopEffect(S_VOICE_PROTON_PACK_VOLUME_ADJUSTMENT);
       playEffect(S_VOICE_PROTON_PACK_VOLUME_ADJUSTMENT);
     break;
 
-    case W_VOLUME_DECREASE:
+    case A_VOLUME_DECREASE:
       // Lower overall pack volume.
       decreaseVolume();
     break;
 
-    case W_VOLUME_INCREASE:
+    case A_VOLUME_INCREASE:
       // Increase overall pack volume.
       increaseVolume();
     break;
 
-    case W_MUSIC_TOGGLE:
+    case A_MUSIC_TOGGLE:
       // Start or stop music depending on whether we are already playing music or not.
       if(b_playing_music) {
         stopMusic();
@@ -2991,123 +2887,73 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SOUND_OVERHEAT_SMOKE_DURATION_LEVEL_5:
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
+    case A_SOUND_OVERHEAT_SMOKE_DURATION:
+      if(i_value >= 1 && i_value <= 5) {
+        stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
+        stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
+        stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
+        stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
+        stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
 
-      playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
+        switch(i_value) {
+          case 5:
+            playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
+          break;
+          case 4:
+            playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
+          break;
+          case 3:
+            playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
+          break;
+          case 2:
+            playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
+          break;
+          case 1:
+            playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
+          break;
+        }
+      }
     break;
 
-    case W_SOUND_OVERHEAT_SMOKE_DURATION_LEVEL_4:
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-    break;
-
-    case W_VOLUME_DECREASE_EEPROM:
+    case A_VOLUME_DECREASE_EEPROM:
       // Decrease the overall default pack volume which is saved into the EEPROM.
       decreaseVolumeEEPROM();
     break;
 
-    case W_VOLUME_INCREASE_EEPROM:
+    case A_VOLUME_INCREASE_EEPROM:
       // Increase the overall default pack volume which is saved into the EEPROM.
       increaseVolumeEEPROM();
     break;
 
-    case W_SOUND_OVERHEAT_SMOKE_DURATION_LEVEL_3:
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
+    case A_SOUND_OVERHEAT_START_TIMER:
+      if(i_value >= 1 && i_value <= 5) {
+        stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
+        stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
+        stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
+        stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
+        stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
 
-      playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
+        switch(i_value) {
+          case 5:
+            playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
+          break;
+          case 4:
+            playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
+          break;
+          case 3:
+            playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
+          break;
+          case 2:
+            playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
+          break;
+          case 1:
+            playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
+          break;
+        }
+      }
     break;
 
-    case W_SOUND_OVERHEAT_SMOKE_DURATION_LEVEL_2:
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-    break;
-
-    case W_SOUND_OVERHEAT_SMOKE_DURATION_LEVEL_1:
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_SMOKE_DURATION_LEVEL_1);
-    break;
-
-    case W_SOUND_OVERHEAT_START_TIMER_LEVEL_5:
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-    break;
-
-    case W_SOUND_OVERHEAT_START_TIMER_LEVEL_4:
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-    break;
-
-    case W_SOUND_OVERHEAT_START_TIMER_LEVEL_3:
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-    break;
-
-    case W_SOUND_OVERHEAT_START_TIMER_LEVEL_2:
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-    break;
-
-    case W_SOUND_OVERHEAT_START_TIMER_LEVEL_1:
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_5);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_4);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_3);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_2);
-      stopEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-
-      playEffect(S_VOICE_OVERHEAT_START_TIMER_LEVEL_1);
-    break;
-
-    case W_SOUND_DEFAULT_SYSTEM_VOLUME_ADJUSTMENT:
-      stopEffect(S_VOICE_DEFAULT_SYSTEM_VOLUME_ADJUSTMENT);
-
-      playEffect(S_VOICE_DEFAULT_SYSTEM_VOLUME_ADJUSTMENT);
-    break;
-
-    case W_PROTON_STREAM_IMPACT_TOGGLE:
+    case A_SET_PROTON_STREAM_IMPACT:
       // Enable flag if i_value is even; otherwise disable.
       b_stream_effects = (i_value % 2 == 0);
 
@@ -3119,7 +2965,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_CTS_1984:
+    case A_CTS_1984:
       stopEffect(S_VOICE_CTS_1984);
       stopEffect(S_VOICE_CTS_DEFAULT);
       stopEffect(S_VOICE_CTS_AFTERLIFE);
@@ -3127,7 +2973,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_CTS_1984);
     break;
 
-    case W_CTS_AFTERLIFE:
+    case A_CTS_AFTERLIFE:
       stopEffect(S_VOICE_CTS_AFTERLIFE);
       stopEffect(S_VOICE_CTS_1984);
       stopEffect(S_VOICE_CTS_DEFAULT);
@@ -3135,7 +2981,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_CTS_AFTERLIFE);
     break;
 
-    case W_CTS_DEFAULT:
+    case A_CTS_DEFAULT:
       stopEffect(S_VOICE_CTS_DEFAULT);
       stopEffect(S_VOICE_CTS_AFTERLIFE);
       stopEffect(S_VOICE_CTS_1984);
@@ -3143,7 +2989,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_CTS_DEFAULT);
     break;
 
-    case W_MODE_TOGGLE:
+    case A_MODE_TOGGLE:
       switch(gpstarPack.getSystemMode()) {
         case MODE_ORIGINAL:
           gpstarPack.setSystemMode(MODE_SUPER_HERO);
@@ -3152,8 +2998,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_MODE_ORIGINAL);
           playEffect(S_VOICE_MODE_SUPER_HERO);
 
-          packSerialSend(P_SOUND_SUPER_HERO);
-          packSerialSend(P_MODE_SUPER_HERO);
+          wandSerialSend(A_SOUND_SUPER_HERO);
+          wandSerialSend(A_MODE_SUPER_HERO);
           attenuatorSerialSend(A_MODE_SUPER_HERO);
         break;
 
@@ -3165,22 +3011,14 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_MODE_SUPER_HERO);
           playEffect(S_VOICE_MODE_ORIGINAL);
 
-          packSerialSend(P_SOUND_MODE_ORIGINAL);
-          packSerialSend(P_MODE_ORIGINAL);
+          wandSerialSend(A_SOUND_MODE_ORIGINAL);
+          wandSerialSend(A_MODE_ORIGINAL);
           attenuatorSerialSend(A_MODE_ORIGINAL);
         break;
       }
     break;
 
-    case W_SPECTRAL_LIGHTS_ON:
-      spectralLightsOn();
-    break;
-
-    case W_SPECTRAL_LIGHTS_OFF:
-      spectralLightsOff();
-    break;
-
-    case W_SPECTRAL_INNER_CYCLOTRON_CUSTOM_DECREASE:
+    case A_SPECTRAL_INNER_CYCLOTRON_CUSTOM_DECREASE:
       if(i_spectral_cyclotron_inner_custom_colour > 1 && i_spectral_cyclotron_inner_custom_saturation > 253) {
         i_spectral_cyclotron_inner_custom_colour--;
       }
@@ -3198,7 +3036,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_SPECTRAL_CYCLOTRON_CUSTOM_DECREASE:
+    case A_SPECTRAL_CYCLOTRON_CUSTOM_DECREASE:
       if(i_spectral_cyclotron_custom_colour > 1 && i_spectral_cyclotron_custom_saturation > 253) {
         i_spectral_cyclotron_custom_colour--;
       }
@@ -3216,7 +3054,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_SPECTRAL_POWERCELL_CUSTOM_DECREASE:
+    case A_SPECTRAL_POWERCELL_CUSTOM_DECREASE:
       if(i_spectral_powercell_custom_colour > 1 && i_spectral_powercell_custom_saturation > 253) {
         i_spectral_powercell_custom_colour--;
       }
@@ -3234,7 +3072,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_SPECTRAL_POWERCELL_CUSTOM_INCREASE:
+    case A_SPECTRAL_POWERCELL_CUSTOM_INCREASE:
       if(i_spectral_powercell_custom_saturation < 254) {
         i_spectral_powercell_custom_saturation++;
 
@@ -3252,7 +3090,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_SPECTRAL_CYCLOTRON_CUSTOM_INCREASE:
+    case A_SPECTRAL_CYCLOTRON_CUSTOM_INCREASE:
       if(i_spectral_cyclotron_custom_saturation < 254) {
         i_spectral_cyclotron_custom_saturation++;
 
@@ -3277,7 +3115,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_SPECTRAL_INNER_CYCLOTRON_CUSTOM_INCREASE:
+    case A_SPECTRAL_INNER_CYCLOTRON_CUSTOM_INCREASE:
       if(i_spectral_cyclotron_inner_custom_saturation < 254) {
         i_spectral_cyclotron_inner_custom_saturation++;
 
@@ -3302,7 +3140,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       spectralLightsOn();
     break;
 
-    case W_DIMMING_TOGGLE:
+    case A_DIMMING_TOGGLE:
       switch(pack_dim_toggle) {
         case DIM_CYCLOTRON:
           pack_dim_toggle = DIM_INNER_CYCLOTRON;
@@ -3314,7 +3152,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
           playEffect(S_VOICE_CYCLOTRON_INNER_BRIGHTNESS);
 
-          packSerialSend(P_INNER_CYCLOTRON_DIMMING);
+          wandSerialSend(A_INNER_CYCLOTRON_DIMMING);
         break;
 
         case DIM_INNER_CYCLOTRON:
@@ -3327,7 +3165,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
           playEffect(S_VOICE_INNER_CYCLOTRON_PANEL_BRIGHTNESS);
 
-          packSerialSend(P_CYCLOTRON_PANEL_DIMMING);
+          wandSerialSend(A_CYCLOTRON_PANEL_DIMMING);
         break;
 
         case DIM_CYCLOTRON_PANEL:
@@ -3340,7 +3178,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
           playEffect(S_VOICE_POWERCELL_BRIGHTNESS);
 
-          packSerialSend(P_POWERCELL_DIMMING);
+          wandSerialSend(A_POWERCELL_DIMMING);
         break;
 
         case DIM_POWERCELL:
@@ -3354,12 +3192,12 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
           playEffect(S_VOICE_CYCLOTRON_BRIGHTNESS);
 
-          packSerialSend(P_CYCLOTRON_DIMMING);
+          wandSerialSend(A_CYCLOTRON_DIMMING);
         break;
       }
     break;
 
-    case W_DIMMING_INCREASE:
+    case A_DIMMING_INCREASE:
       switch(pack_dim_toggle) {
         case DIM_CYCLOTRON:
           if(i_cyclotron_brightness < 100) {
@@ -3372,7 +3210,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
             resetCyclotronState();
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3393,7 +3231,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
               i_cyclotron_inner_brightness = i_cyclotron_inner_brightness + 5;
             }
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3414,7 +3252,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
               i_cyclotron_panel_brightness = i_cyclotron_panel_brightness + 5;
             }
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3439,7 +3277,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
             // Reset the Power Cell.
             powercellDraw();
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3453,7 +3291,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_DIMMING_DECREASE:
+    case A_DIMMING_DECREASE:
       switch(pack_dim_toggle) {
         case DIM_CYCLOTRON:
           if(i_cyclotron_brightness > 20) {
@@ -3466,7 +3304,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
             resetCyclotronState();
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3487,7 +3325,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
               i_cyclotron_inner_brightness = i_cyclotron_inner_brightness - 5;
             }
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3508,7 +3346,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
               i_cyclotron_panel_brightness = i_cyclotron_panel_brightness - 5;
             }
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3533,7 +3371,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
             // Reset the Power Cell.
             powercellDraw();
 
-            packSerialSend(P_DIMMING);
+            wandSerialSend(A_DIMMING);
 
             stopEffect(S_BEEPS);
             playEffect(S_BEEPS);
@@ -3547,7 +3385,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_CLEAR_CONFIG_EEPROM_SETTINGS:
+    case A_CLEAR_CONFIG_EEPROM_SETTINGS:
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Only proceed if a wand is connected.
         stopEffect(S_VOICE_EEPROM_ERASE);
@@ -3557,7 +3395,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SAVE_CONFIG_EEPROM_SETTINGS:
+    case A_SAVE_CONFIG_EEPROM_SETTINGS:
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Only proceed if a wand is connected.
         stopEffect(S_VOICE_EEPROM_SAVE);
@@ -3567,7 +3405,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_CLEAR_LED_EEPROM_SETTINGS:
+    case A_CLEAR_LED_EEPROM_SETTINGS:
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Only proceed if a wand is connected.
         stopEffect(S_VOICE_EEPROM_ERASE);
@@ -3577,7 +3415,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_SAVE_LED_EEPROM_SETTINGS:
+    case A_SAVE_LED_EEPROM_SETTINGS:
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Only proceed if a wand is connected.
         stopEffect(S_VOICE_EEPROM_SAVE);
@@ -3587,7 +3425,8 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_TOGGLE_INNER_CYCLOTRON_LEDS:
+    case A_SET_INNER_CYCLOTRON_LED_COUNT:
+      // Set inner cyclotron LED count (12, 23, 24, 26, 35, 36) or toggle to next (d1=2)
       stopEffect(S_VOICE_INNER_CYCLOTRON_36);
       stopEffect(S_VOICE_INNER_CYCLOTRON_35);
       stopEffect(S_VOICE_INNER_CYCLOTRON_26);
@@ -3595,67 +3434,99 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       stopEffect(S_VOICE_INNER_CYCLOTRON_23);
       stopEffect(S_VOICE_INNER_CYCLOTRON_12);
 
-      switch(i_inner_cyclotron_cake_num_leds) {
-        case 12:
-          // Switching: 12 -> 23 LEDs.
-          i_inner_cyclotron_cake_num_leds = 23;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_23_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_23_LED;
+      if(i_value == 2) {
+        // Toggle to next LED count
+        switch(i_inner_cyclotron_cake_num_leds) {
+          case 12:
+            i_inner_cyclotron_cake_num_leds = 23;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_23_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_23_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_23);
+          break;
 
-          playEffect(S_VOICE_INNER_CYCLOTRON_23);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_23);
-        break;
+          case 23:
+            i_inner_cyclotron_cake_num_leds = 24;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_24_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_24_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_24);
+          break;
 
-        case 23:
-          // Switching: 23 -> 24 LEDs.
-          i_inner_cyclotron_cake_num_leds = 24;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_24_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_24_LED;
+          case 24:
+            i_inner_cyclotron_cake_num_leds = 26;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_26_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_26_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_26);
+          break;
 
-          playEffect(S_VOICE_INNER_CYCLOTRON_24);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_24);
-        break;
+          case 26:
+            i_inner_cyclotron_cake_num_leds = 35;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_35_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_35_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_35);
+          break;
 
-        case 24:
-          // Switching: 24 -> 26 LEDs.
-          i_inner_cyclotron_cake_num_leds = 26;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_26_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_26_LED;
+          case 35:
+            i_inner_cyclotron_cake_num_leds = 36;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_36_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_36_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_36);
+          break;
 
-          playEffect(S_VOICE_INNER_CYCLOTRON_26);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_26);
-        break;
+          case 36:
+          default:
+            i_inner_cyclotron_cake_num_leds = 12;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_12_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_12_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_12);
+          break;
+        }
+      }
+      else {
+        // Set to specific LED count
+        switch(i_value) {
+          case 23:
+            i_inner_cyclotron_cake_num_leds = 23;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_23_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_23_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_23);
+          break;
 
-        case 26:
-          // Switching: 26 -> 35 LEDs.
-          i_inner_cyclotron_cake_num_leds = 35;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_35_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_35_LED;
+          case 24:
+            i_inner_cyclotron_cake_num_leds = 24;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_24_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_24_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_24);
+          break;
 
-          playEffect(S_VOICE_INNER_CYCLOTRON_35);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_35);
-        break;
+          case 26:
+            i_inner_cyclotron_cake_num_leds = 26;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_26_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_26_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_26);
+          break;
 
-        case 35:
-        default:
-          // Switching: 35 -> 36 LEDs.
-          i_inner_cyclotron_cake_num_leds = 36;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_36_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_36_LED;
+          case 35:
+            i_inner_cyclotron_cake_num_leds = 35;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_35_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_35_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_35);
+          break;
 
-          playEffect(S_VOICE_INNER_CYCLOTRON_36);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_36);
-        break;
+          case 36:
+            i_inner_cyclotron_cake_num_leds = 36;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_36_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_36_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_36);
+          break;
 
-        case 36:
-          // Switching: 36 -> 12 LEDs.
-          i_inner_cyclotron_cake_num_leds = 12;
-          i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_12_LED;
-          i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_12_LED;
-
-          playEffect(S_VOICE_INNER_CYCLOTRON_12);
-          packSerialSend(P_INNER_CYCLOTRON_LEDS_12);
-        break;
+          case 12:
+          default:
+            i_inner_cyclotron_cake_num_leds = 12;
+            i_1984_inner_delay = INNER_CYCLOTRON_DELAY_1984_12_LED;
+            i_2021_inner_delay = INNER_CYCLOTRON_DELAY_2021_12_LED;
+            playEffect(S_VOICE_INNER_CYCLOTRON_12);
+          break;
+        }
       }
 
       updateProtonPackLEDCounts();
@@ -3666,31 +3537,48 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_TOGGLE_POWERCELL_LEDS:
+    case A_SET_POWERCELL_LED_COUNT:
+      // Set powercell LED count (13, 15) or toggle to next (d1=2)
       stopEffect(S_VOICE_POWERCELL_15);
       stopEffect(S_VOICE_POWERCELL_13);
 
-      switch(i_powercell_num_leds) {
-        case HASLAB_POWERCELL_LED_COUNT:
-        default:
-          // Switch to 15 Power Cell LEDs.
-          i_powercell_num_leds = MAX_POWERCELL_LED_COUNT;
-          i_powercell_delay_1984 = POWERCELL_DELAY_1984_15_LED;
-          i_powercell_delay_2021 = POWERCELL_DELAY_2021_15_LED;
+      if(i_value == 2) {
+        // Toggle to next LED count
+        switch(i_powercell_num_leds) {
+          case HASLAB_POWERCELL_LED_COUNT:
+          default:
+            i_powercell_num_leds = MAX_POWERCELL_LED_COUNT;
+            i_powercell_delay_1984 = POWERCELL_DELAY_1984_15_LED;
+            i_powercell_delay_2021 = POWERCELL_DELAY_2021_15_LED;
+            playEffect(S_VOICE_POWERCELL_15);
+          break;
 
-          playEffect(S_VOICE_POWERCELL_15);
-          packSerialSend(P_POWERCELL_LEDS_15);
-        break;
+          case MAX_POWERCELL_LED_COUNT:
+            i_powercell_num_leds = HASLAB_POWERCELL_LED_COUNT;
+            i_powercell_delay_1984 = POWERCELL_DELAY_1984_13_LED;
+            i_powercell_delay_2021 = POWERCELL_DELAY_2021_13_LED;
+            playEffect(S_VOICE_POWERCELL_13);
+          break;
+        }
+      }
+      else {
+        // Set to specific LED count
+        switch(i_value) {
+          case 15:
+            i_powercell_num_leds = MAX_POWERCELL_LED_COUNT;
+            i_powercell_delay_1984 = POWERCELL_DELAY_1984_15_LED;
+            i_powercell_delay_2021 = POWERCELL_DELAY_2021_15_LED;
+            playEffect(S_VOICE_POWERCELL_15);
+          break;
 
-        case MAX_POWERCELL_LED_COUNT:
-          // Switch to 13 Power Cell LEDs.
-          i_powercell_num_leds = HASLAB_POWERCELL_LED_COUNT;
-          i_powercell_delay_1984 = POWERCELL_DELAY_1984_13_LED;
-          i_powercell_delay_2021 = POWERCELL_DELAY_2021_13_LED;
-
-          playEffect(S_VOICE_POWERCELL_13);
-          packSerialSend(P_POWERCELL_LEDS_13);
-        break;
+          case 13:
+          default:
+            i_powercell_num_leds = HASLAB_POWERCELL_LED_COUNT;
+            i_powercell_delay_1984 = POWERCELL_DELAY_1984_13_LED;
+            i_powercell_delay_2021 = POWERCELL_DELAY_2021_13_LED;
+            playEffect(S_VOICE_POWERCELL_13);
+          break;
+        }
       }
 
       updateProtonPackLEDCounts();
@@ -3701,64 +3589,70 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_TOGGLE_CYCLOTRON_LEDS:
+    case A_SET_CYCLOTRON_LED_COUNT:
+      // Set cyclotron LED count (12, 20, 36, 40) or toggle to next (d1=2)
       stopEffect(S_VOICE_CYCLOTRON_40);
       stopEffect(S_VOICE_CYCLOTRON_36);
       stopEffect(S_VOICE_CYCLOTRON_20);
       stopEffect(S_VOICE_CYCLOTRON_12);
 
-      switch(i_cyclotron_num_leds) {
-        case OUTER_CYCLOTRON_LED_MAX:
-          // Switch to 36 LEDs. GPStar.
-          i_cyclotron_num_leds = MAX_CYCLOTRON_LED_COUNT;
+      if(i_value == 2) {
+        // Toggle to next LED count
+        switch(i_cyclotron_num_leds) {
+          case OUTER_CYCLOTRON_LED_MAX:
+            i_cyclotron_num_leds = MAX_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_36);
+          break;
 
-          resetCyclotronState();
+          case MAX_CYCLOTRON_LED_COUNT:
+          default:
+            i_cyclotron_num_leds = FRUTTO_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_20);
+          break;
 
-          playEffect(S_VOICE_CYCLOTRON_36);
-          packSerialSend(P_CYCLOTRON_LEDS_36);
-        break;
+          case FRUTTO_CYCLOTRON_LED_COUNT:
+            i_cyclotron_num_leds = HASLAB_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_12);
+          break;
 
-        case MAX_CYCLOTRON_LED_COUNT:
-        default:
-          // Switch to 20 LEDs. Frutto Technology.
-          i_cyclotron_num_leds = FRUTTO_CYCLOTRON_LED_COUNT;
+          case HASLAB_CYCLOTRON_LED_COUNT:
+            i_cyclotron_num_leds = OUTER_CYCLOTRON_LED_MAX;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_40);
+          break;
+        }
+      }
+      else {
+        // Set to specific LED count
+        switch(i_value) {
+          case 40:
+            i_cyclotron_num_leds = OUTER_CYCLOTRON_LED_MAX;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_40);
+          break;
 
-          resetCyclotronState();
+          case 36:
+            i_cyclotron_num_leds = MAX_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_36);
+          break;
 
-          playEffect(S_VOICE_CYCLOTRON_20);
-          packSerialSend(P_CYCLOTRON_LEDS_20);
-        break;
+          case 20:
+            i_cyclotron_num_leds = FRUTTO_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_20);
+          break;
 
-        case FRUTTO_CYCLOTRON_LED_COUNT:
-          // Switch to stock 12 LEDs configuration.
-          i_cyclotron_num_leds = HASLAB_CYCLOTRON_LED_COUNT;
-
-          /**
-           * Functionality Note:
-           *
-           * It is assumed that any user who is utilizing the wand menus
-           * either does not have an Attenuator device nor a GPStar II
-           * system capable of using the web UI to fine-tune those options.
-           *
-           * Therefore, this state should only affect the LED count and not
-           * the choice of stock pack, nor 3 vs. 1 LED center configuration.
-           */
-
-          resetCyclotronState();
-
-          playEffect(S_VOICE_CYCLOTRON_12);
-          packSerialSend(P_CYCLOTRON_LEDS_12);
-        break;
-
-        case HASLAB_CYCLOTRON_LED_COUNT:
-          // Switch to 40 LEDs (true LED ring).
-          i_cyclotron_num_leds = OUTER_CYCLOTRON_LED_MAX;
-
-          resetCyclotronState();
-
-          playEffect(S_VOICE_CYCLOTRON_40);
-          packSerialSend(P_CYCLOTRON_LEDS_40);
-        break;
+          case 12:
+          default:
+            i_cyclotron_num_leds = HASLAB_CYCLOTRON_LED_COUNT;
+            resetCyclotronState();
+            playEffect(S_VOICE_CYCLOTRON_12);
+          break;
+        }
       }
 
       updateProtonPackLEDCounts();
@@ -3771,7 +3665,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_TOGGLE_RGB_INNER_CYCLOTRON_LEDS:
+    case A_TOGGLE_RGB_INNER_CYCLOTRON_LEDS:
       stopEffect(S_VOICE_RGB_INNER_CYCLOTRON);
       stopEffect(S_VOICE_GRB_INNER_CYCLOTRON);
 
@@ -3779,13 +3673,13 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
         CAKE_LED_TYPE = RGB_LED;
         playEffect(S_VOICE_RGB_INNER_CYCLOTRON);
 
-        packSerialSend(P_RGB_INNER_CYCLOTRON_LEDS);
+        wandSerialSend(A_RGB_INNER_CYCLOTRON_LEDS);
       }
       else {
         CAKE_LED_TYPE = GRB_LED;
         playEffect(S_VOICE_GRB_INNER_CYCLOTRON);
 
-        packSerialSend(P_GRB_INNER_CYCLOTRON_LEDS);
+        wandSerialSend(A_GRB_INNER_CYCLOTRON_LEDS);
       }
 
       if(b_spectral_lights_on) {
@@ -3793,7 +3687,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_EEPROM_LED_MENU:
+    case A_SAY_EEPROM_LED_MENU:
       stopEffect(S_BEEPS_BARGRAPH);
       playEffect(S_BEEPS_BARGRAPH);
 
@@ -3801,7 +3695,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_EEPROM_LED_MENU);
     break;
 
-    case W_EEPROM_CONFIG_MENU:
+    case A_SAY_EEPROM_CONFIG_MENU:
       stopEffect(S_BEEPS_BARGRAPH);
       playEffect(S_BEEPS_BARGRAPH);
 
@@ -3809,46 +3703,10 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_EEPROM_CONFIG_MENU);
     break;
 
-    case W_QUICK_VENT_DISABLED:
-      stopEffect(S_VOICE_QUICK_VENT_ENABLED);
-      stopEffect(S_VOICE_QUICK_VENT_DISABLED);
-
-      playEffect(S_VOICE_QUICK_VENT_DISABLED);
-    break;
-
-    case W_QUICK_VENT_ENABLED:
-      stopEffect(S_VOICE_QUICK_VENT_ENABLED);
-      stopEffect(S_VOICE_QUICK_VENT_DISABLED);
-
-      playEffect(S_VOICE_QUICK_VENT_ENABLED);
-    break;
-
-    case W_BOOTUP_ERRORS_DISABLED:
-      stopEffect(S_VOICE_BOOTUP_ERRORS_DISABLED);
-      stopEffect(S_VOICE_BOOTUP_ERRORS_ENABLED);
-
-      playEffect(S_VOICE_BOOTUP_ERRORS_DISABLED);
-    break;
-
-    case W_BOOTUP_ERRORS_ENABLED:
-      stopEffect(S_VOICE_BOOTUP_ERRORS_ENABLED);
-      stopEffect(S_VOICE_BOOTUP_ERRORS_DISABLED);
-
-      playEffect(S_VOICE_BOOTUP_ERRORS_ENABLED);
-    break;
-
-    case W_DEMO_LIGHT_MODE_TOGGLE:
-      if(b_demo_light_mode) {
-        b_demo_light_mode = false;
-
-        stopEffect(S_VOICE_DEMO_LIGHT_MODE_DISABLED);
-        stopEffect(S_VOICE_DEMO_LIGHT_MODE_ENABLED);
-
-        playEffect(S_VOICE_DEMO_LIGHT_MODE_DISABLED);
-
-        packSerialSend(P_DEMO_LIGHT_MODE_DISABLED);
-      }
-      else {
+    case A_SET_DEMO_LIGHT_MODE:
+      // Demo light mode state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_demo_light_mode ? 0 : 1) : i_value) == 1) {
         b_demo_light_mode = true;
 
         stopEffect(S_VOICE_DEMO_LIGHT_MODE_ENABLED);
@@ -3856,327 +3714,270 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
 
         playEffect(S_VOICE_DEMO_LIGHT_MODE_ENABLED);
 
-        packSerialSend(P_DEMO_LIGHT_MODE_ENABLED);
-      }
-    break;
-
-    case W_OVERHEAT_LEVEL_5_ENABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_4_ENABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_3_ENABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_2_ENABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_1_ENABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_5_DISABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_4_DISABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_3_DISABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_2_DISABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
-    break;
-
-    case W_OVERHEAT_LEVEL_1_DISABLED:
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
-      stopEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
-      playEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
-    break;
-
-    case W_CONTINUOUS_SMOKE_TOGGLE_5:
-      if(b_smoke_continuous_level_5) {
-        b_smoke_continuous_level_5 = false;
-
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_DISABLED);
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_ENABLED);
-        playEffect(S_VOICE_CONTINUOUS_SMOKE_5_DISABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_5_DISABLED);
+        // Send back the new state to the Wand
+        wandSerialSend(A_SET_DEMO_LIGHT_MODE, 1);
       }
       else {
-        b_smoke_continuous_level_5 = true;
+        b_demo_light_mode = false;
 
+        stopEffect(S_VOICE_DEMO_LIGHT_MODE_DISABLED);
+        stopEffect(S_VOICE_DEMO_LIGHT_MODE_ENABLED);
+
+        playEffect(S_VOICE_DEMO_LIGHT_MODE_DISABLED);
+
+        // Send back the new state to the Wand
+        wandSerialSend(A_SET_DEMO_LIGHT_MODE, 0);
+      }
+    break;
+
+    case A_SET_OVERHEAT_LEVEL_5:
+      if(i_value) {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
+      }
+      else {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_5_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_5_DISABLED);
+      }
+    break;
+
+    case A_SET_OVERHEAT_LEVEL_4:
+      if(i_value) {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
+      }
+      else {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_4_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_4_DISABLED);
+      }
+    break;
+
+    case A_SET_OVERHEAT_LEVEL_3:
+      if(i_value) {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
+      }
+      else {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_3_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_3_DISABLED);
+      }
+    break;
+
+    case A_SET_OVERHEAT_LEVEL_2:
+      if(i_value) {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
+      }
+      else {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_2_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_2_DISABLED);
+      }
+    break;
+
+    case A_SET_OVERHEAT_LEVEL_1:
+      if(i_value) {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
+      }
+      else {
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LEVEL_1_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LEVEL_1_DISABLED);
+      }
+    break;
+
+    case A_SET_CONTINUOUS_SMOKE_5:
+      if(i_value) {
+        b_smoke_continuous_level_5 = true;
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_ENABLED);
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_DISABLED);
         playEffect(S_VOICE_CONTINUOUS_SMOKE_5_ENABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_5_ENABLED);
       }
-
+      else {
+        b_smoke_continuous_level_5 = false;
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_DISABLED);
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_5_ENABLED);
+        playEffect(S_VOICE_CONTINUOUS_SMOKE_5_DISABLED);
+      }
       updateContinuousSmoke();
     break;
 
-    case W_CONTINUOUS_SMOKE_TOGGLE_4:
-      if(b_smoke_continuous_level_4) {
-        b_smoke_continuous_level_4 = false;
-
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_DISABLED);
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_ENABLED);
-        playEffect(S_VOICE_CONTINUOUS_SMOKE_4_DISABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_4_DISABLED);
-      }
-      else {
+    case A_SET_CONTINUOUS_SMOKE_4:
+      if(i_value) {
         b_smoke_continuous_level_4 = true;
-
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_ENABLED);
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_DISABLED);
         playEffect(S_VOICE_CONTINUOUS_SMOKE_4_ENABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_4_ENABLED);
       }
-
+      else {
+        b_smoke_continuous_level_4 = false;
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_DISABLED);
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_4_ENABLED);
+        playEffect(S_VOICE_CONTINUOUS_SMOKE_4_DISABLED);
+      }
       updateContinuousSmoke();
     break;
 
-    case W_CONTINUOUS_SMOKE_TOGGLE_3:
-      if(b_smoke_continuous_level_3) {
-        b_smoke_continuous_level_3 = false;
-
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_DISABLED);
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_ENABLED);
-        playEffect(S_VOICE_CONTINUOUS_SMOKE_3_DISABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_3_DISABLED);
-      }
-      else {
+    case A_SET_CONTINUOUS_SMOKE_3:
+      if(i_value) {
         b_smoke_continuous_level_3 = true;
-
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_ENABLED);
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_DISABLED);
         playEffect(S_VOICE_CONTINUOUS_SMOKE_3_ENABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_3_ENABLED);
       }
-
+      else {
+        b_smoke_continuous_level_3 = false;
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_DISABLED);
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_3_ENABLED);
+        playEffect(S_VOICE_CONTINUOUS_SMOKE_3_DISABLED);
+      }
       updateContinuousSmoke();
     break;
 
-    case W_CONTINUOUS_SMOKE_TOGGLE_2:
-      if(b_smoke_continuous_level_2) {
-        b_smoke_continuous_level_2 = false;
-
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_DISABLED);
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_ENABLED);
-        playEffect(S_VOICE_CONTINUOUS_SMOKE_2_DISABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_2_DISABLED);
-      }
-      else {
+    case A_SET_CONTINUOUS_SMOKE_2:
+      if(i_value) {
         b_smoke_continuous_level_2 = true;
-
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_ENABLED);
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_DISABLED);
         playEffect(S_VOICE_CONTINUOUS_SMOKE_2_ENABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_2_ENABLED);
       }
-
+      else {
+        b_smoke_continuous_level_2 = false;
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_DISABLED);
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_2_ENABLED);
+        playEffect(S_VOICE_CONTINUOUS_SMOKE_2_DISABLED);
+      }
       updateContinuousSmoke();
     break;
 
-    case W_CONTINUOUS_SMOKE_TOGGLE_1:
-      if(b_smoke_continuous_level_1) {
-        b_smoke_continuous_level_1 = false;
-
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_DISABLED);
-        stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_ENABLED);
-        playEffect(S_VOICE_CONTINUOUS_SMOKE_1_DISABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_1_DISABLED);
-      }
-      else {
+    case A_SET_CONTINUOUS_SMOKE_1:
+      if(i_value) {
         b_smoke_continuous_level_1 = true;
-
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_ENABLED);
         stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_DISABLED);
         playEffect(S_VOICE_CONTINUOUS_SMOKE_1_ENABLED);
-
-        packSerialSend(P_CONTINUOUS_SMOKE_1_ENABLED);
       }
-
+      else {
+        b_smoke_continuous_level_1 = false;
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_DISABLED);
+        stopEffect(S_VOICE_CONTINUOUS_SMOKE_1_ENABLED);
+        playEffect(S_VOICE_CONTINUOUS_SMOKE_1_DISABLED);
+      }
       updateContinuousSmoke();
     break;
 
-    case W_GPSTAR_BARREL_MINI:
-      //stopEffect(S_VOICE_HASBRO_BARREL);
-      //stopEffect(S_VOICE_FRUTTO_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL);
-      stopEffect(S_VOICE_GPSTAR_BARREL_II);
-      //stopEffect(S_VOICE_BARREL_LED_MINI);
-
-      playEffect(S_VOICE_BARREL_LED_MINI);
-    break;
-
-    case W_HASBRO_BARREL:
-      //stopEffect(S_VOICE_HASBRO_BARREL);
-      //stopEffect(S_VOICE_FRUTTO_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL_II);
-      stopEffect(S_VOICE_BARREL_LED_MINI);
-
-      playEffect(S_VOICE_HASBRO_BARREL);
-    break;
-
-    case W_FRUTTO_BARREL:
+    case A_SET_BARREL_TYPE:
       stopEffect(S_VOICE_HASBRO_BARREL);
-      //stopEffect(S_VOICE_FRUTTO_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL_II);
-      //stopEffect(S_VOICE_BARREL_LED_MINI);
-
-      playEffect(S_VOICE_FRUTTO_BARREL);
-    break;
-
-    case W_GPSTAR_BARREL:
-      //stopEffect(S_VOICE_HASBRO_BARREL);
       stopEffect(S_VOICE_FRUTTO_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL_II);
-      //stopEffect(S_VOICE_BARREL_LED_MINI);
-
-      playEffect(S_VOICE_GPSTAR_BARREL);
-    break;
-
-    case W_GPSTAR_BARREL_II:
-      //stopEffect(S_VOICE_HASBRO_BARREL);
-      //stopEffect(S_VOICE_FRUTTO_BARREL);
       stopEffect(S_VOICE_GPSTAR_BARREL);
-      //stopEffect(S_VOICE_GPSTAR_BARREL_II);
-      //stopEffect(S_VOICE_BARREL_LED_MINI);
-
-      playEffect(S_VOICE_GPSTAR_BARREL_II);
+      stopEffect(S_VOICE_GPSTAR_BARREL_II);
+      stopEffect(S_VOICE_BARREL_LED_MINI);
+      switch(i_value) {
+        case 1: playEffect(S_VOICE_HASBRO_BARREL); break;
+        case 2: playEffect(S_VOICE_FRUTTO_BARREL); break;
+        case 3: playEffect(S_VOICE_GPSTAR_BARREL); break;
+        case 4: playEffect(S_VOICE_GPSTAR_BARREL_II); break;
+        case 5: default: playEffect(S_VOICE_BARREL_LED_MINI); break;
+      }
     break;
 
-    case W_TOGGLE_POWERCELL_DIRECTION:
+    case A_TOGGLE_POWERCELL_DIRECTION:
+      stopEffect(S_VOICE_POWERCELL_NOT_INVERTED);
+      stopEffect(S_VOICE_POWERCELL_INVERTED);
+
       if(b_powercell_invert) {
         b_powercell_invert = false;
 
-        stopEffect(S_VOICE_POWERCELL_NOT_INVERTED);
-        stopEffect(S_VOICE_POWERCELL_INVERTED);
-
         playEffect(S_VOICE_POWERCELL_NOT_INVERTED);
-        packSerialSend(P_POWERCELL_NOT_INVERTED);
+        wandSerialSend(A_SET_POWERCELL_INVERT, 0);
       }
       else {
         b_powercell_invert = true;
 
-        stopEffect(S_VOICE_POWERCELL_INVERTED);
-        stopEffect(S_VOICE_POWERCELL_NOT_INVERTED);
-
         playEffect(S_VOICE_POWERCELL_INVERTED);
-        packSerialSend(P_POWERCELL_INVERTED);
+        wandSerialSend(A_SET_POWERCELL_INVERT, 1);
       }
     break;
 
-    case W_RGB_VENT_DISABLED:
+    case A_TOGGLE_INNER_CYCLOTRON_DIRECTION:
+      stopEffect(S_VOICE_INNER_CYCLOTRON_NOT_INVERTED);
+      stopEffect(S_VOICE_INNER_CYCLOTRON_INVERTED);
+
+      if(b_inner_cyclotron_inverted) {
+        b_inner_cyclotron_inverted = false;
+
+        playEffect(S_VOICE_INNER_CYCLOTRON_NOT_INVERTED);
+        wandSerialSend(A_SET_INNER_CYCLOTRON_INVERT, 0);
+      }
+      else {
+        b_inner_cyclotron_inverted = true;
+
+        playEffect(S_VOICE_INNER_CYCLOTRON_INVERTED);
+        wandSerialSend(A_SET_INNER_CYCLOTRON_INVERT, 1);
+      }
+    break;
+
+    case A_SET_RGB_VENT:
+      // RGB vent enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
       stopEffect(S_VOICE_RGB_VENT_LIGHTS_ENABLED);
       stopEffect(S_VOICE_RGB_VENT_LIGHTS_DISABLED);
 
-      playEffect(S_VOICE_RGB_VENT_LIGHTS_DISABLED);
+      if(i_value == 0) {
+        playEffect(S_VOICE_RGB_VENT_LIGHTS_DISABLED);
+      }
+      else {
+        playEffect(S_VOICE_RGB_VENT_LIGHTS_ENABLED);
+      }
     break;
 
-    case W_RGB_VENT_ENABLED:
-      stopEffect(S_VOICE_RGB_VENT_LIGHTS_ENABLED);
-      stopEffect(S_VOICE_RGB_VENT_LIGHTS_DISABLED);
-
-      playEffect(S_VOICE_RGB_VENT_LIGHTS_ENABLED);
-    break;
-
-    case W_AUTO_VENT_INTENSITY_DISABLED:
+    case A_SET_AUTO_VENT_INTENSITY:
       stopEffect(S_VOICE_VENT_LIGHT_INTENSITY_ENABLED);
       stopEffect(S_VOICE_VENT_LIGHT_INTENSITY_DISABLED);
 
-      playEffect(S_VOICE_VENT_LIGHT_INTENSITY_DISABLED);
+      if(i_value == 0) {
+        playEffect(S_VOICE_VENT_LIGHT_INTENSITY_DISABLED);
+      }
+      else {
+        playEffect(S_VOICE_VENT_LIGHT_INTENSITY_ENABLED);
+      }
     break;
 
-    case W_AUTO_VENT_INTENSITY_ENABLED:
-      stopEffect(S_VOICE_VENT_LIGHT_INTENSITY_ENABLED);
-      stopEffect(S_VOICE_VENT_LIGHT_INTENSITY_DISABLED);
-
-      playEffect(S_VOICE_VENT_LIGHT_INTENSITY_ENABLED);
-    break;
-
-    case W_VENT_LIGHT_COLOURS_DISABLED:
+    case A_SET_VENT_LIGHT_COLOURS:
       stopEffect(S_VOICE_VENT_LIGHT_COLOURS_ENABLED);
       stopEffect(S_VOICE_VENT_LIGHT_COLOURS_DISABLED);
 
-      playEffect(S_VOICE_VENT_LIGHT_COLOURS_DISABLED);
+      if(i_value == 0) {
+        playEffect(S_VOICE_VENT_LIGHT_COLOURS_DISABLED);
+      }
+      else {
+        playEffect(S_VOICE_VENT_LIGHT_COLOURS_ENABLED);
+      }
     break;
 
-    case W_VENT_LIGHT_COLOURS_ENABLED:
-      stopEffect(S_VOICE_VENT_LIGHT_COLOURS_ENABLED);
-      stopEffect(S_VOICE_VENT_LIGHT_COLOURS_DISABLED);
-
-      playEffect(S_VOICE_VENT_LIGHT_COLOURS_ENABLED);
-    break;
-
-    case W_BARGRAPH_28_SEGMENTS:
+    case A_BARGRAPH_28_SEGMENTS:
       stopEffect(S_VOICE_BARGRAPH_28_SEGMENTS);
       stopEffect(S_VOICE_BARGRAPH_30_SEGMENTS);
 
       playEffect(S_VOICE_BARGRAPH_28_SEGMENTS);
     break;
 
-    case W_BARGRAPH_30_SEGMENTS:
+    case A_BARGRAPH_30_SEGMENTS:
       stopEffect(S_VOICE_BARGRAPH_28_SEGMENTS);
       stopEffect(S_VOICE_BARGRAPH_30_SEGMENTS);
 
       playEffect(S_VOICE_BARGRAPH_30_SEGMENTS);
     break;
 
-    case W_BARGRAPH_INVERTED:
-      stopEffect(S_VOICE_BARGRAPH_INVERTED);
-      stopEffect(S_VOICE_BARGRAPH_NOT_INVERTED);
-
-      playEffect(S_VOICE_BARGRAPH_INVERTED);
-    break;
-
-    case W_BARGRAPH_NOT_INVERTED:
-      stopEffect(S_VOICE_BARGRAPH_NOT_INVERTED);
-      stopEffect(S_VOICE_BARGRAPH_INVERTED);
-
-      playEffect(S_VOICE_BARGRAPH_NOT_INVERTED);
-    break;
-
-    case W_DEFAULT_BARGRAPH:
+    case A_DEFAULT_BARGRAPH:
       stopEffect(S_VOICE_DEFAULT_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_BARGRAPH);
       stopEffect(S_VOICE_SUPER_HERO_BARGRAPH);
@@ -4184,7 +3985,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_DEFAULT_BARGRAPH);
     break;
 
-    case W_MODE_ORIGINAL_BARGRAPH:
+    case A_MODE_ORIGINAL_BARGRAPH:
       stopEffect(S_VOICE_DEFAULT_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_BARGRAPH);
       stopEffect(S_VOICE_SUPER_HERO_BARGRAPH);
@@ -4192,7 +3993,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_MODE_ORIGINAL_BARGRAPH);
     break;
 
-    case W_SUPER_HERO_BARGRAPH:
+    case A_SUPER_HERO_BARGRAPH:
       stopEffect(S_VOICE_DEFAULT_BARGRAPH);
       stopEffect(S_VOICE_SUPER_HERO_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_BARGRAPH);
@@ -4200,7 +4001,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_SUPER_HERO_BARGRAPH);
     break;
 
-    case W_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH:
+    case A_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH:
       stopEffect(S_VOICE_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_DEFAULT_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH);
@@ -4208,7 +4009,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH);
     break;
 
-    case W_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH:
+    case A_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH:
       stopEffect(S_VOICE_DEFAULT_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH);
@@ -4216,7 +4017,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH);
     break;
 
-    case W_DEFAULT_FIRING_ANIMATIONS_BARGRAPH:
+    case A_DEFAULT_FIRING_ANIMATIONS_BARGRAPH:
       stopEffect(S_VOICE_DEFAULT_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_MODE_ORIGINAL_FIRING_ANIMATIONS_BARGRAPH);
       stopEffect(S_VOICE_SUPER_HERO_FIRING_ANIMATIONS_BARGRAPH);
@@ -4224,7 +4025,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_DEFAULT_FIRING_ANIMATIONS_BARGRAPH);
     break;
 
-    case W_NEUTRONA_WAND_1984_MODE:
+    case A_NEUTRONA_WAND_1984_MODE:
       stopEffect(S_VOICE_NEUTRONA_WAND_1984);
       stopEffect(S_VOICE_NEUTRONA_WAND_1989);
       stopEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
@@ -4234,7 +4035,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_NEUTRONA_WAND_1984);
     break;
 
-    case W_NEUTRONA_WAND_1989_MODE:
+    case A_NEUTRONA_WAND_1989_MODE:
       stopEffect(S_VOICE_NEUTRONA_WAND_1984);
       stopEffect(S_VOICE_NEUTRONA_WAND_1989);
       stopEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
@@ -4244,7 +4045,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_NEUTRONA_WAND_1989);
     break;
 
-    case W_NEUTRONA_WAND_AFTERLIFE_MODE:
+    case A_NEUTRONA_WAND_AFTERLIFE_MODE:
       stopEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
       stopEffect(S_VOICE_NEUTRONA_WAND_FROZEN_EMPIRE);
       stopEffect(S_VOICE_NEUTRONA_WAND_AFTERLIFE);
@@ -4254,7 +4055,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_NEUTRONA_WAND_AFTERLIFE);
     break;
 
-    case W_NEUTRONA_WAND_FROZEN_EMPIRE_MODE:
+    case A_NEUTRONA_WAND_FROZEN_EMPIRE_MODE:
       stopEffect(S_VOICE_NEUTRONA_WAND_1984);
       stopEffect(S_VOICE_NEUTRONA_WAND_1989);
       stopEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
@@ -4264,7 +4065,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_NEUTRONA_WAND_FROZEN_EMPIRE);
     break;
 
-    case W_NEUTRONA_WAND_DEFAULT_MODE:
+    case A_NEUTRONA_WAND_DEFAULT_MODE:
       stopEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
       stopEffect(S_VOICE_NEUTRONA_WAND_FROZEN_EMPIRE);
       stopEffect(S_VOICE_NEUTRONA_WAND_AFTERLIFE);
@@ -4274,70 +4075,76 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       playEffect(S_VOICE_NEUTRONA_WAND_DEFAULT_MODE);
     break;
 
-    case W_OVERHEAT_STROBE_TOGGLE:
-      if(b_overheat_strobe) {
-        b_overheat_strobe = false;
-
-        stopEffect(S_VOICE_OVERHEAT_STROBE_DISABLED);
-        stopEffect(S_VOICE_OVERHEAT_STROBE_ENABLED);
-        playEffect(S_VOICE_OVERHEAT_STROBE_DISABLED);
-
-        packSerialSend(P_OVERHEAT_STROBE_DISABLED);
-      }
-      else {
+    case A_SET_OVERHEAT_STROBE:
+      // Overheat strobe state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_overheat_strobe ? 0 : 1) : i_value) == 1) {
         b_overheat_strobe = true;
 
         stopEffect(S_VOICE_OVERHEAT_STROBE_ENABLED);
         stopEffect(S_VOICE_OVERHEAT_STROBE_DISABLED);
         playEffect(S_VOICE_OVERHEAT_STROBE_ENABLED);
 
-        packSerialSend(P_OVERHEAT_STROBE_ENABLED);
+        wandSerialSend(A_SET_OVERHEAT_STROBE, 1);
+      }
+      else {
+        b_overheat_strobe = false;
+
+        stopEffect(S_VOICE_OVERHEAT_STROBE_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_STROBE_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_STROBE_DISABLED);
+
+        wandSerialSend(A_SET_OVERHEAT_STROBE, 0);
       }
     break;
 
-    case W_OVERHEAT_LIGHTS_OFF_TOGGLE:
-      if(b_overheat_lights_off) {
-        b_overheat_lights_off = false;
-
-        stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_DISABLED);
-        stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_ENABLED);
-        playEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_DISABLED);
-
-        packSerialSend(P_OVERHEAT_LIGHTS_OFF_DISABLED);
-      }
-      else {
+    case A_SET_OVERHEAT_LIGHTS_OFF:
+      // Overheat lights off state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_overheat_lights_off ? 0 : 1) : i_value) == 1) {
         b_overheat_lights_off = true;
 
         stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_ENABLED);
         stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_DISABLED);
         playEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_ENABLED);
 
-        packSerialSend(P_OVERHEAT_LIGHTS_OFF_ENABLED);
+        wandSerialSend(A_SET_OVERHEAT_LIGHTS_OFF, 1);
+      }
+      else {
+        b_overheat_lights_off = false;
+
+        stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_LIGHTS_OFF_DISABLED);
+
+        wandSerialSend(A_SET_OVERHEAT_LIGHTS_OFF, 0);
       }
     break;
 
-    case W_OVERHEAT_SYNC_TO_FAN_TOGGLE:
-      if(b_overheat_sync_to_fan) {
-        b_overheat_sync_to_fan = false;
-
-        stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_DISABLED);
-        stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_ENABLED);
-        playEffect(S_VOICE_OVERHEAT_FAN_SYNC_DISABLED);
-
-        packSerialSend(P_OVERHEAT_SYNC_FAN_DISABLED);
-      }
-      else {
+    case A_SET_OVERHEAT_SYNC_FAN:
+      // Overheat sync fan state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_overheat_sync_to_fan ? 0 : 1) : i_value) == 1) {
         b_overheat_sync_to_fan = true;
 
         stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_ENABLED);
         stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_DISABLED);
         playEffect(S_VOICE_OVERHEAT_FAN_SYNC_ENABLED);
 
-        packSerialSend(P_OVERHEAT_SYNC_FAN_ENABLED);
+        wandSerialSend(A_SET_OVERHEAT_SYNC_FAN, 1);
+      }
+      else {
+        b_overheat_sync_to_fan = false;
+
+        stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_DISABLED);
+        stopEffect(S_VOICE_OVERHEAT_FAN_SYNC_ENABLED);
+        playEffect(S_VOICE_OVERHEAT_FAN_SYNC_DISABLED);
+
+        wandSerialSend(A_SET_OVERHEAT_SYNC_FAN, 0);
       }
     break;
 
-    case W_YEAR_MODES_CYCLE_EEPROM:
+    case A_YEAR_MODES_CYCLE_EEPROM:
       if(b_switch_mode_override) {
         if(SYSTEM_THEME_TEMP == SYSTEM_FROZEN_EMPIRE) {
           // Disable the year mode override flag so the toggle switch takes effect.
@@ -4353,7 +4160,7 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
           stopEffect(S_VOICE_1989);
           playEffect(S_VOICE_YEAR_MODE_DEFAULT);
 
-          packSerialSend(P_YEAR_MODE_DEFAULT);
+          wandSerialSend(A_YEAR_MODE_DEFAULT);
 
           SYSTEM_THEME_EEPROM = SYSTEM_TOGGLE_SWITCH;
         }
@@ -4393,15 +4200,15 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_MUSIC_NEXT_TRACK:
+    case A_MUSIC_NEXT_TRACK:
       musicNextTrack();
     break;
 
-    case W_MUSIC_PREV_TRACK:
+    case A_MUSIC_PREV_TRACK:
       musicPrevTrack();
     break;
 
-    case W_IMPACT_SOUND:
+    case A_IMPACT_SOUND:
       // Plays the wand-specified impact sound effect.
       switch(i_value) {
         case 0:
@@ -4423,92 +4230,214 @@ void handleWandCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case W_BARREL_ERROR_SOUND:
+    case A_BARREL_ERROR_SOUND:
       // Plays the error sound for when the user forgets to extend the barrel before firing.
       stopEffect(S_VENT_DRY);
       playEffect(S_VENT_DRY);
     break;
 
-    case W_BARREL_SWITCH_DEFAULT:
-      stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
-      stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
-      stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
-
-      playEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
-    break;
-
-    case W_BARREL_SWITCH_INVERTED:
-      stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
-      stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
-      stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
-
-      playEffect(S_VOICE_BARREL_SWITCH_INVERTED);
-    break;
-
-    case W_BARREL_SWITCH_DISABLED:
-      stopEffect(S_VOICE_BARREL_SWITCH_DEFAULT);
-      stopEffect(S_VOICE_BARREL_SWITCH_INVERTED);
-      stopEffect(S_VOICE_BARREL_SWITCH_DISABLED);
-
-      playEffect(S_VOICE_BARREL_SWITCH_DISABLED);
-    break;
-
-    case W_GPSTAR_AUDIO_LED_TOGGLE:
-      stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_DISABLED);
-      stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_ENABLED);
-
-      if(b_gpstar_audio_led_enabled) {
-        // Turn off GPStar Audio LED.
-        b_gpstar_audio_led_enabled = false;
-        playEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_DISABLED);
-        packSerialSend(P_PACK_GPSTAR_AUDIO_LED_DISABLED);
+    case A_SET_PACK_GPSTAR_AUDIO_LED:
+      // Pack GPStar Audio LED state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_gpstar_audio_led_enabled ? 0 : 1) : i_value) == 1) {
+        b_gpstar_audio_led_enabled = true;
+        stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_DISABLED);
+        stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_ENABLED);
+        playEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_ENABLED);
+        setAudioLED(true);
+        wandSerialSend(A_SET_PACK_GPSTAR_AUDIO_LED, 1);
       }
       else {
-        // Turn on GPStar Audio LED.
-        b_gpstar_audio_led_enabled = true;
-        playEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_ENABLED);
-        packSerialSend(P_PACK_GPSTAR_AUDIO_LED_ENABLED);
+        b_gpstar_audio_led_enabled = false;
+        stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_ENABLED);
+        stopEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_DISABLED);
+        playEffect(S_VOICE_PROTON_PACK_GPSTAR_AUDIO_LED_DISABLED);
+        setAudioLED(false);
+        wandSerialSend(A_SET_PACK_GPSTAR_AUDIO_LED, 0);
       }
-
-      setAudioLED(b_gpstar_audio_led_enabled);
     break;
 
-    case W_WAND_GPSTAR_AUDIO_LED_DISABLED:
+    case A_SET_WAND_GPSTAR_AUDIO_LED:
+      // Wand GPStar Audio LED state (d1: 0=DISABLED, 1=ENABLED)
       stopEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_DISABLED);
       stopEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_ENABLED);
-      playEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_DISABLED);
+      }
     break;
 
-    case W_WAND_GPSTAR_AUDIO_LED_ENABLED:
-      stopEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_DISABLED);
-      stopEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_ENABLED);
-      playEffect(S_VOICE_NEUTRONA_WAND_GPSTAR_AUDIO_LED_ENABLED);
-    break;
-
-    case W_WAND_AUDIO_VERSION:
+    case A_WAND_AUDIO_VERSION:
       i_wand_audio_version = i_value;
       attenuatorSerialSend(A_WAND_AUDIO_VERSION, i_wand_audio_version);
     break;
 
-    case W_QUICK_BOOTUP_TOGGLE:
-      stopEffect(S_VOICE_QUICK_BOOTUP_ENABLED);
-      stopEffect(S_VOICE_QUICK_BOOTUP_DISABLED);
-
-      if(b_wand_long_startup) {
-        // Wand quick boot enabled.
+    case A_SET_QUICK_BOOTUP:
+      // Quick bootup state.
+      // i_value: 0=DISABLED, 1=ENABLED, 2=TOGGLE
+      if(((i_value == 2) ? (b_wand_long_startup ? 0 : 1) : i_value) == 1) {
+        // Quick bootup enabled (wand quick startup)
         b_wand_long_startup = false;
+        stopEffect(S_VOICE_QUICK_BOOTUP_DISABLED);
+        stopEffect(S_VOICE_QUICK_BOOTUP_ENABLED);
         playEffect(S_VOICE_QUICK_BOOTUP_ENABLED);
-        packSerialSend(P_QUICK_BOOTUP_ENABLED);
+        wandSerialSend(A_SET_QUICK_BOOTUP, 1);
       }
       else {
-        // Wand quick boot disabled.
+        // Quick bootup disabled (full startup)
         b_wand_long_startup = true;
+        stopEffect(S_VOICE_QUICK_BOOTUP_ENABLED);
+        stopEffect(S_VOICE_QUICK_BOOTUP_DISABLED);
         playEffect(S_VOICE_QUICK_BOOTUP_DISABLED);
-        packSerialSend(P_QUICK_BOOTUP_DISABLED);
+        wandSerialSend(A_SET_QUICK_BOOTUP, 0);
       }
     break;
 
-    case W_COM_SOUND_NUMBER:
+    case A_SET_QUICK_VENT:
+      // Quick vent enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_QUICK_VENT_ENABLED);
+      stopEffect(S_VOICE_QUICK_VENT_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_QUICK_VENT_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_QUICK_VENT_DISABLED);
+      }
+    break;
+
+    case A_SET_BOOTUP_ERRORS:
+      // Bootup errors enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_BOOTUP_ERRORS_ENABLED);
+      stopEffect(S_VOICE_BOOTUP_ERRORS_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_BOOTUP_ERRORS_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_BOOTUP_ERRORS_DISABLED);
+      }
+    break;
+
+    case A_SET_SMOKE:
+      // Smoke enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_SMOKE_ENABLED);
+      stopEffect(S_VOICE_SMOKE_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_SMOKE_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_SMOKE_DISABLED);
+      }
+    break;
+
+    case A_SET_BARGRAPH_OVERHEAT_BLINK:
+      // Bargraph overheat blink enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_ENABLED);
+      stopEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_BARGRAPH_OVERHEAT_BLINK_DISABLED);
+      }
+    break;
+
+    case A_SET_MODE_BEEP_LOOP:
+      // Mode beep loop enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_ENABLED);
+      stopEffect(S_VOICE_NEUTRONA_WAND_BEEPING_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_NEUTRONA_WAND_BEEPING_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_NEUTRONA_WAND_BEEPING_DISABLED);
+      }
+    break;
+
+    case A_SET_WAND_WIFI:
+      // Wand WiFi enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_WAND_WIFI_ENABLED);
+      stopEffect(S_VOICE_WAND_WIFI_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_WAND_WIFI_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_WAND_WIFI_DISABLED);
+      }
+    break;
+
+    case A_SET_VIDEO_GAME_MODE_COLOURS:
+      // Video game mode colours enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_VIDEO_GAME_COLOURS_ENABLED);
+      stopEffect(S_VOICE_VIDEO_GAME_COLOURS_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_VIDEO_GAME_COLOURS_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_VIDEO_GAME_COLOURS_DISABLED);
+      }
+    break;
+
+    case A_SET_SPECTRAL_MODES:
+      // Spectral modes enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_SPECTRAL_MODES_ENABLED);
+      stopEffect(S_VOICE_SPECTRAL_MODES_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_SPECTRAL_MODES_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_SPECTRAL_MODES_DISABLED);
+      }
+    break;
+
+    case A_SET_VOICE_NEUTRONA_WAND_SOUNDS:
+      // Voice Neutrona Wand sounds enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_ENABLED);
+      stopEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_DISABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_NEUTRONA_WAND_SOUNDS_DISABLED);
+      }
+    break;
+
+    case A_SET_SPECTRAL_LIGHTS:
+      // Spectral lights off/on state (d1: 0=OFF, 1=ON)
+      if(i_value == 1) {
+        spectralLightsOn();
+      }
+      else {
+        spectralLightsOff();
+      }
+    break;
+
+    case A_SET_OVERHEATING:
+      // Overheating enabled/disabled state (d1: 0=DISABLED, 1=ENABLED)
+      stopEffect(S_VOICE_OVERHEAT_DISABLED);
+      stopEffect(S_VOICE_OVERHEAT_ENABLED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_OVERHEAT_ENABLED);
+      }
+      else {
+        playEffect(S_VOICE_OVERHEAT_DISABLED);
+      }
+    break;
+
+    case A_SET_BARGRAPH_INVERT:
+      // Bargraph invert not-inverted/inverted state (d1: 0=NOT_INVERTED, 1=INVERTED)
+      stopEffect(S_VOICE_BARGRAPH_NOT_INVERTED);
+      stopEffect(S_VOICE_BARGRAPH_INVERTED);
+      if(i_value == 1) {
+        playEffect(S_VOICE_BARGRAPH_INVERTED);
+      }
+      else {
+        playEffect(S_VOICE_BARGRAPH_NOT_INVERTED);
+      }
+    break;
+
+    case A_COM_SOUND_NUMBER:
       if(i_value > 0 && i_value < i_music_track_start) {
         // The Neutrona Wand is telling us to play a sound effect only (S_1 through S_60).
         if(i_value + 1 <= S_60) {

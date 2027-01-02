@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -21,31 +21,9 @@
 #pragma once
 
 /*
- * Pin for Addressable LEDs
+ * Pin for Built-in LED
  */
 #define BUILT_IN_LED 2
-#define DEVICE_LED_PIN 23
-#define DEVICE_NUM_LEDS 3 // States there are 3 LEDs: Top, Upper, and Lower
-CRGB device_leds[DEVICE_NUM_LEDS];
-
-/*
- * LED Device Ordering - Top, Upper, and Lower
- * Creates a simple byte array of N elements for the ID of each of the 3 LEDs.
- * Due to space constraints, users may have had to install the LEDs in reverse.
- * Therefore, the order of this list may change depending on user preference.
- * This feature will only be available for the ESP32-based controller.
- */
-uint8_t i_device_led[DEVICE_NUM_LEDS] = {0, 1, 2}; // Default Order
-
-/*
- * LED Animation Options
- */
-enum LED_ANIMATION : uint8_t {
-  AMBER_PULSE = 0,
-  ORANGE_FADE = 1,
-  RED_FADE = 2
-};
-enum LED_ANIMATION RAD_LENS_IDLE = AMBER_PULSE;
 
 /*
  * Flag to indicate serial comms have been established after bootup.
@@ -61,6 +39,16 @@ enum DISPLAY_TYPES : uint8_t {
   STATUS_BOTH = 2
 };
 enum DISPLAY_TYPES DISPLAY_TYPE = STATUS_GRAPHIC;
+
+/*
+ * LED Animation Options
+ */
+enum LED_ANIMATION : uint8_t {
+  AMBER_PULSE = 0,
+  ORANGE_FADE = 1,
+  RED_FADE = 2
+};
+enum LED_ANIMATION RAD_LENS_IDLE = AMBER_PULSE;
 
 /*
  * Manage the colour and blink pattern for the top LED.
@@ -115,7 +103,7 @@ bool b_blink_blank = false; // Denotes when upper/lower LEDs are mid-blink.
  */
 HT16K33 ht_bargraph;
 const uint8_t i_bargraph_delay = 12; // Base delay (ms) for bargraph refresh (this should be a value evenly divisible by 2, 3, or 4).
-const uint8_t i_bargraph_elements = 28; // Maximum elements for bargraph device; not likely to change but adjustable just in case.
+uint8_t i_bargraph_elements = 28; // Maximum elements for bargraph device; dynamically set based on BARGRAPH_TYPE.
 const uint8_t i_bargraph_levels = 5; // Reflects the count of POWER_LEVELS elements (the only dependency on other device behavior).
 uint8_t i_bargraph_sim_max = i_bargraph_elements; // Simulated maximum for patterns which may be dependent on other factors.
 uint8_t i_bargraph_steps = i_bargraph_elements / 2; // Steps for patterns (1/2 max) which are bilateral/mirrored.
@@ -124,6 +112,29 @@ int i_bargraph_element = 0; // Indicates current LED element for adjustment.
 bool b_bargraph_present = false; // Denotes that i2c bus found the bargraph device.
 millisDelay ms_bargraph; // Timer to control bargraph updates consistently.
 
+/*
+ * Bargraph Patterns and States
+ *
+ * Patterns
+ * - Ramp Up: Turns on all elements, from bottom to top
+ * - Ramp Down: Starts full and turns off top to bottom
+ * - Outer-Inner: Moves a pair of single elements starting from the top/bottom to middle then back outward again
+ * - Inner Pulse: Pulses elements from the middle of the bargraph outward to the top/bottom and back inward again
+ * - Power Ramp: Uses the power level to ramp up/down to an equivalent position on the display (as levels 1-5)
+ *               The initial pattern name will trigger transition to special ramp-up or ramp-down patterns
+ *
+ * States
+ * - Off: Denotes bargraph is not in use and should not be animated
+ * - On: Denotes bargraph may be mid-pattern, but state is unknown
+ * - Empty: Denotes bargraph was last seen as completely empty (dark)
+ * - Mid: Denotes bargraph pattern reached the middle of the display
+ * - Full: Denotes bargraph was last seen as completely full (lit)
+ */
+enum BARGRAPH_PATTERNS { BG_RAMP_UP, BG_RAMP_DOWN, BG_OUTER_INNER, BG_INNER_PULSE, BG_POWER_RAMP, BG_POWER_DOWN, BG_POWER_UP, BG_MUSIC_VU };
+enum BARGRAPH_PATTERNS BARGRAPH_PATTERN;
+enum BARGRAPH_STATES { BG_OFF, BG_ON, BG_EMPTY, BG_MID, BG_FULL };
+enum BARGRAPH_STATES BARGRAPH_STATE;
+
 // Denotes the speed of the cyclotron (1=Normal) which increases as firing continues.
 uint8_t i_cyclotron_multiplier = 1;
 
@@ -131,16 +142,64 @@ uint8_t i_cyclotron_multiplier = 1;
 bool b_cyclotron_lid_on = true;
 
 /*
- * Barmeter 28 segment bargraph mapping: allows accessing elements sequentially (0-27)
- * If the pattern appears inverted from what is expected, flip by using the following:
- * TODO: Make this toggleable from the web UI rather than requiring a buildtime constant
+ * Bargraph segment type configuration.
+ * SEGMENTS_28 => Barmeter BL28Z-3005SA04Y
+ * SEGMENTS_30 => GPStar GPS-B-Y-30
  */
-//#define GPSTAR_INVERT_BARGRAPH
-#ifdef GPSTAR_INVERT_BARGRAPH
-  const uint8_t i_bargraph[28] PROGMEM = {54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
-#else
-  const uint8_t i_bargraph[28] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54};
-#endif
+enum BARGRAPH_TYPES : uint8_t {
+  SEGMENTS_28 = 0,
+  SEGMENTS_30 = 1
+};
+enum BARGRAPH_TYPES BARGRAPH_TYPE = SEGMENTS_28;
+
+// Bargraph inversion/orientation setting
+bool b_bargraph_inverted = false;  // false = normal, true = inverted
+
+/*
+ * Bargraph segment arrays - both normal and inverted orientations for each size.
+ *
+ * 28-segment: Barmeter BL28Z-3005SA04Y
+ *  5: full: 23 - 27  (5 segments)
+ *  4: 3/4: 17 - 22   (6 segments)
+ *  3: 1/2: 12 - 16   (5 segments)
+ *  2: 1/4: 5 - 11    (7 segments)
+ *  1: none: 0 - 4    (5 segments)
+ *
+ * 30-segment: GPStar GPS-B-Y-30
+ *  5: full: 24 - 29  (6 segments)
+ *  4: 3/4: 18 - 23   (6 segments)
+ *  3: 1/2: 12 - 17   (6 segments)
+ *  2: 1/4: 6 - 11    (6 segments)
+ *  1: none: 0 - 5    (6 segments)
+ */
+const uint8_t i_bargraph_28_normal[28] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54};
+const uint8_t i_bargraph_28_invert[28] PROGMEM = {54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
+const uint8_t i_bargraph_30_normal[30] PROGMEM = {0, 16, 32, 48, 1, 17, 33, 49, 2, 18, 34, 50, 3, 19, 35, 51, 4, 20, 36, 52, 5, 21, 37, 53, 6, 22, 38, 54, 7, 23};
+const uint8_t i_bargraph_30_invert[30] PROGMEM = {23, 7, 54, 38, 22, 6, 53, 37, 21, 5, 52, 36, 20, 4, 51, 35, 19, 3, 50, 34, 18, 2, 49, 33, 17, 1, 48, 32, 16, 0};
+
+/*
+ * Helper function to access bargraph values based on segment type and inversion.
+ */
+inline uint8_t getBarGraphValue(uint8_t index) {
+  if (BARGRAPH_TYPE == SEGMENTS_30) {
+    if (index < 30) {
+      if (b_bargraph_inverted) {
+        return pgm_read_byte(&i_bargraph_30_invert[index]);
+      } else {
+        return pgm_read_byte(&i_bargraph_30_normal[index]);
+      }
+    }
+  } else {  // SEGMENTS_28
+    if (index < 28) {
+      if (b_bargraph_inverted) {
+        return pgm_read_byte(&i_bargraph_28_invert[index]);
+      } else {
+        return pgm_read_byte(&i_bargraph_28_normal[index]);
+      }
+    }
+  }
+  return 0;
+}
 
 /*
  * Wand Firing Settings
@@ -330,6 +389,8 @@ bool b_wand_on = false;
 bool b_wand_mismatch = false;
 bool b_pack_alarm = false;
 bool b_wand_firing = false;
+bool b_firing_intensify = false;
+bool b_firing_alt = false;
 bool b_wand_firing_cts = false;
 bool b_wand_mash_lockout = false;
 bool b_overheating = false;

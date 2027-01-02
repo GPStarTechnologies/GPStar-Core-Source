@@ -25,15 +25,11 @@
 #include <WebSocketsClient.h>
 
 // Declare the external binary data markers for embedded files.
+// Common Assets
+#include "../../SharedLib/WebAssets/CommonAssets.h"
 // common.js
 extern const uint8_t _binary_assets_common_js_gz_start[];
 extern const uint8_t _binary_assets_common_js_gz_end[];
-// favicon.ico
-extern const uint8_t _binary_assets_favicon_ico_gz_start[];
-extern const uint8_t _binary_assets_favicon_ico_gz_end[];
-// favicon.svg
-extern const uint8_t _binary_assets_favicon_svg_gz_start[];
-extern const uint8_t _binary_assets_favicon_svg_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -52,9 +48,6 @@ extern const uint8_t _binary_assets_network_html_gz_end[];
 // password.html
 extern const uint8_t _binary_assets_password_html_gz_start[];
 extern const uint8_t _binary_assets_password_html_gz_end[];
-// swaggerui.html
-extern const uint8_t _binary_assets_swaggerui_html_gz_start[];
-extern const uint8_t _binary_assets_swaggerui_html_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -79,6 +72,9 @@ AsyncWebServer httpServer(WS_PORT);
 // Define a websocket endpoint for the async web server.
 AsyncWebSocket ws(WS_URI);
 
+// Create a server-side event source on /events.
+AsyncEventSource events("/events");
+
 // Track the number of connected WebSocket clients.
 uint8_t i_ws_client_count = 0;
 
@@ -94,7 +90,6 @@ const uint16_t i_websocketCleanup = 5000;
 
 // Forward function declarations.
 void checkWebSocketClient();
-void ledsOff();
 void notifyWSClients();
 void updateStreamPalette();
 void sendDebug(const String& message);
@@ -111,10 +106,13 @@ String getDeviceConfig() {
 
   // Provide current values for the device.
   jsonBody["buildDate"] = build_date;
+  jsonBody["numLeds"] = i_num_leds; // User-selected count of LEDs.
+  jsonBody["ledType"] = LED_COLOR_TYPE; // [0=RGB,1=GRB,2=GBR]
+  jsonBody["maxBrightness"] = i_max_brightness; // Maximum brightness 0-255
+  jsonBody["defaultWandPower"] = i_default_wand_power; // Default power level 1-5
+  jsonBody["invertDirection"] = b_invert_direction; // Invert animation direction
   jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
   jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
-  jsonBody["numLeds"] = i_num_leds; // User-selected count of LEDs.
-  jsonBody["ledType"] = LED_COLOR_TYPE; // [1=RGB,2=GRB,3=GBR]
 
   // Refresh external WiFi info when/if connected and get the values.
   if(wirelessMgr->getExtWifiNetworkInfo()) {
@@ -172,6 +170,29 @@ String getEquipmentStatus() {
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipStatus);
   return equipStatus;
+}
+
+String getNetworkStatus() {
+  // Prepare a JSON object with network configuration and client statistics.
+  String networkStatus;
+  JsonDocument jsonBody;
+
+  try {
+    // Populate with current network configuration and statistics.
+    JsonObject statusObj = jsonBody.to<JsonObject>();
+    wirelessMgr->getNetworkStatus(statusObj);
+
+    // Add device-specific client connection counts.
+    statusObj["apClients"] = i_ap_client_count; // WiFi AP clients
+    statusObj["wsClients"] = i_ws_client_count; // WebSocket clients
+    statusObj["captivePortalRequests"] = captivePortalRequests; // HTTP captive portal endpoint hits
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, networkStatus);
+  return networkStatus;
 }
 
 String getWifiSettings() {
@@ -249,6 +270,14 @@ void onWebSocketEventHandler(AsyncWebSocket *server, AsyncWebSocketClient *clien
       #if defined(DEBUG_SEND_TO_CONSOLE)
         debugf("WebSocket[%s][C:%lu] Data[L:%u]: %s\n", server->url(), client->id(), len, (len)?(char*)data:"");
       #endif
+      // Handle heartbeat request from browser client
+      if(len > 0 && data) {
+        String message((char*)data, len);
+        if(message == "heartbeat") {
+          // Send heartbeat acknowledgment
+          client->text("pong");
+        }
+      }
     break;
   }
 }
@@ -298,6 +327,14 @@ void startWebServer() {
   ws.onEvent(onWebSocketEventHandler);
   httpServer.addHandler(&ws);
 
+  // Configure the Server-Sent Events endpoint.
+  events.onConnect([](AsyncEventSourceClient *client){
+    if(client->lastId()){
+      debugf("Client reconnected! Last message ID that it got is: %u\n", client->lastId());
+    }
+  });
+  httpServer.addHandler(&events);
+
   // Configure the OTA firmware endpoint handler.
   ElegantOTA.begin(&httpServer);
 
@@ -317,6 +354,13 @@ void startWebServer() {
   #endif
 }
 
+void sendNetworkStatus() {
+  if(b_httpd_started) {
+    // Push network status via Server-Sent Events to all connected clients.
+    events.send(getNetworkStatus().c_str(), "network", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {
@@ -330,7 +374,17 @@ void webLoops() {
 
     if(ms_apclient.remaining() < 1) {
       // Update the current count of AP clients.
+      static uint8_t prev_ap_count = 0;
+      static uint8_t prev_ws_count = 0;
+
       i_ap_client_count = WiFi.softAPgetStationNum();
+
+      // Detect if AP or WebSocket client counts changed, and push update if they did.
+      if(i_ap_client_count != prev_ap_count || i_ws_client_count != prev_ws_count) {
+        prev_ap_count = i_ap_client_count;
+        prev_ws_count = i_ws_client_count;
+        sendNetworkStatus();
+      }
 
       // Restart timer for next count.
       ms_apclient.start(i_apClientDelay);
@@ -614,6 +668,16 @@ void handleFavSvg(AsyncWebServerRequest *request) {
   request->send(response); // Serve gzipped .svg file.
 }
 
+void handleContextHelp(AsyncWebServerRequest *request) {
+  // Serves the contextual help JSON file for web UI field descriptions.
+  debugln(F("Sending -> Help JSON"));
+  size_t i_file_len = embeddedFileSize(_binary_assets_help_json_gz_start, _binary_assets_help_json_gz_end);
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, _binary_assets_help_json_gz_start, i_file_len);
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  response->addHeader(HEADER_CONTENT_ENCODING, ENCODING_GZIP); // Tell the client this is gzipped content.
+  request->send(response);
+}
+
 void handleNetwork(AsyncWebServerRequest *request) {
   // Used for the network page from the web server.
   debugln(F("Sending -> Network HTML"));
@@ -702,22 +766,8 @@ void handleGetSSIDs(AsyncWebServerRequest *request) {
 }
 
 void handleGetNetworkStatus(AsyncWebServerRequest *request) {
-  // Return network status and statistics including DNS request count and connected clients.
-  String statusJson;
-  JsonDocument jsonBody;
-  JsonObject statusObj = jsonBody.to<JsonObject>();
-
-  // Populate with current network configuration and statistics.
-  wirelessMgr->getNetworkStatus(statusObj);
-
-  // Add device-specific client connection counts.
-  statusObj["apClients"] = i_ap_client_count;  // WiFi AP clients
-  statusObj["wsClients"] = i_ws_client_count;  // WebSocket clients
-  statusObj["captivePortalRequests"] = captivePortalRequests;  // HTTP captive portal endpoint hits
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, statusJson);
-  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, statusJson);
+  // Return network status and statistics including client connection counts.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getNetworkStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -799,7 +849,7 @@ void handleEnableSelfTest(AsyncWebServerRequest *request) {
     debugln(F("Web: Self Test Enabled"));
     gpstarSystem.setStreamMode(SELFTEST); // Switch to self-test mode.
     ms_selftest_cycle.start(i_selftest_interval); // Start the self-test cycling timer.
-    cp_StreamPalette = paletteWhite; // Use white palette for self-test start.
+    cp_StreamPalette = getPaletteWhite(); // Use white palette for self-test start.
     i_selftest_palette = 0; // Reset palette index.
     updateStreamPalette(); // Update stream colours.
   }
@@ -812,9 +862,9 @@ void handleDisableSelfTest(AsyncWebServerRequest *request) {
     gpstarSystem.setStreamMode(gpstarSystem.getPreviousStreamMode()); // Restore previous mode.
     ms_selftest_cycle.stop(); // Stop the self-test cycling timer.
     i_selftest_palette = 0; // Reset palette index.
-    wsData.wandPower = 5; // Reset to maximum power.
+    wsData.wandPower = i_default_wand_power; // Reset to default power.
     updateStreamPalette(); // Reset stream palette.
-    ledsOff(); // Turn off all LEDs.
+    LightingManager::getInstance().lightsOff(); // Turn off all LEDs.
   }
 
   request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus());
@@ -860,6 +910,7 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       else {
         // Immediately return an error if the network name was invalid.
         request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
+        return;
       }
     }
 
@@ -870,20 +921,39 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
 
     // Override the current LED colour order.
     if(jsonBody["ledType"].is<uint8_t>()) {
-      LED_COLOR_TYPE = (LED_COLOR_TYPES)jsonBody["ledType"].as<uint8_t>(); // [1=RGB,2=GRB,3=GBR]
+      LED_COLOR_TYPE = (ColorOrder)jsonBody["ledType"].as<uint8_t>(); // [0=RGB,1=GRB,2=GBR]
+      // Sync color order change to Lighting library immediately.
+      LightingManager::getInstance().setColorOrder(LED_COLOR_TYPE);
+    }
+
+    // Set maximum brightness for animations.
+    if(jsonBody["maxBrightness"].is<uint8_t>()) {
+      i_max_brightness = jsonBody["maxBrightness"].as<uint8_t>();
+    }
+
+    // Set default power level for animations.
+    if(jsonBody["defaultWandPower"].is<uint8_t>()) {
+      i_default_wand_power = jsonBody["defaultWandPower"].as<uint8_t>();
+    }
+
+    // Set animation direction.
+    if(jsonBody["invertDirection"].is<bool>()) {
+      b_invert_direction = jsonBody["invertDirection"].as<bool>();
     }
 
     // Accesses namespace in read/write mode.
     if(preferences.begin("device", false)) {
       preferences.putUShort("numLeds", i_num_leds);
       preferences.putUChar("ledType", (uint8_t)LED_COLOR_TYPE);
+      preferences.putUChar("maxBrightness", i_max_brightness);
+      preferences.putUChar("defaultPower", i_default_wand_power);
+      preferences.putBool("invertDirection", b_invert_direction);
       preferences.end();
     }
 
     if(b_ssid_changed) {
       request->send(HTTP_STATUS_201, MIME_JSON, returnJsonStatus("Settings updated, restart required. Please use the new network name to connect to your device."));
-    }
-    else {
+    } else {
       request->send(HTTP_STATUS_200, MIME_JSON, returnJsonStatus("Settings updated."));
     }
   }
@@ -958,14 +1028,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

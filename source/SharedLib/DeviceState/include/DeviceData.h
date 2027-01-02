@@ -24,6 +24,12 @@
 #include "Themes.h"
 #include "Vibration.h"
 
+// Wand electronics types supported by the system.
+enum WAND_TYPES : uint8_t {
+  HASLAB_WAND = 0,
+  GPSTAR_WAND = 1
+};
+
 // Preferences for the Proton Pack device.
 // All bool values are treated as bits and purposefully placed at the end of the struct to ensure proper and efficient packing.
 struct __attribute__((packed)) PackPrefs {
@@ -31,6 +37,7 @@ struct __attribute__((packed)) PackPrefs {
   SYSTEM_THEMES defaultYearThemePack = SYSTEM_TOGGLE_SWITCH; // [1=TOGGLE,2=1984,3=1989,4=AFTERLIFE,5=FROZEN_EMPIRE]
   SYSTEM_THEMES currentYearThemePack = SYSTEM_AFTERLIFE; // [2=1984,3=1989,4=AFTERLIFE,5=FROZEN_EMPIRE]
   VIBRATION_MODES packVibration = VIBRATION_DEFAULT; // [1=ALWAYS,2=FIRING_ONLY,3=NEVER,4=DEFAULT,5=CYCLOTRON_MOTOR]
+  WAND_TYPES liteDevice = HASLAB_WAND; // [0=Haslab,1=GPStar]
   uint8_t defaultPackVolume = 50; // 5-100
   uint8_t fadeoutIdleDelay = 30; // 20-60
   uint8_t ledCycLidCount = 12; // Cyclotron Lid LED Count [12,20,36,40]
@@ -50,6 +57,7 @@ struct __attribute__((packed)) PackPrefs {
   uint8_t ledPowercellHue = 2; // Spectral custom colour/hue 2-254
   uint8_t ledPowercellSat = 2; // Spectral custom saturation 2-254
   uint8_t ledPowercellLum = 50; // Brightness 20-100
+  uint8_t vuColorTheme = 0; // VU colour palette choice
   bool isESP32 : 1;
   bool fadeoutIdleSounds : 1;
   bool ribbonCableAlarm : 1; // Ignore ribbon cable switch state
@@ -64,12 +72,14 @@ struct __attribute__((packed)) PackPrefs {
   bool ledCycLidSimRing : 1;
   bool disableLidDetection : 1; // Ignore cyclotron lid switch state
   bool ledCycCakeGRB : 1;
+  bool ledCycCakeInvert : 1; // Inner Cyclotron cake animation inverted
   bool ledCycCavInvert : 1; // Cyclotron cavity animation inverted
   bool ledVGCyclotron : 1;
   bool ledInvertPowercell : 1;
   bool ledVGPowercell : 1;
   bool audioVolumeBoosted : 1; // Whether audio is boosted by +10dB or not
   bool gpstarAudioLed : 1;
+  bool enableWiFiDefault : 1; // Always enable Wifi on boot (true)
   bool isWiFiEnabled : 1; // WiFi Enabled (true) or Disabled (false)
   bool resetWifiPassword : 1;
 };
@@ -94,6 +104,7 @@ struct __attribute__((packed)) WandPrefs {
   uint8_t numBargraphSegments = 28; // [28=28-segment,30=30-segment]
   uint8_t bargraphIdleAnimation = 1; // [1=System,2=SuperHero,3=ModeOriginal]
   uint8_t bargraphFireAnimation = 1; // [1=System,2=SuperHero,3=ModeOriginal]
+  uint8_t vuColorTheme = 0; // VU colour palette choice
   bool isESP32 : 1;
   bool wandSoundsToPack : 1;
   bool rgbVentEnabled : 1;
@@ -101,6 +112,8 @@ struct __attribute__((packed)) WandPrefs {
   bool extraProtonSounds : 1;
   bool quickVenting : 1;
   bool rgbVentColours : 1;
+  bool rgbClippardEnable : 1;
+  bool rgbTopHatEnable : 1;
   bool autoVentLight : 1;
   bool wandBeepLoop : 1;
   bool wandBootError : 1;
@@ -108,6 +121,7 @@ struct __attribute__((packed)) WandPrefs {
   bool bargraphOverheatBlink : 1;
   bool audioVolumeBoosted : 1; // Whether audio is boosted by +10dB or not
   bool gpstarAudioLed : 1;
+  bool enableWiFiDefault : 1; // Always enable Wifi on boot (true)
   bool isWiFiEnabled : 1; // WiFi Enabled (true) or Disabled (false)
   bool resetWifiPassword : 1;
 };
@@ -144,14 +158,28 @@ struct __attribute__((packed)) SmokePrefs {
 // Output a compiler message if the final struct exceeds a specific size needed for SerialTransfer.
 static_assert(sizeof(SmokePrefs) < 35, "WARNING: SmokePrefs has grown too large (>34 bytes)");
 
+// Physical controls on the Neutrona Wand.
+// Toggle fields are true when up; button fields are true while pressed.
+// All bool values treated as bits and serialized data should fit into a uint16_t for transfer via d1.
+struct __attribute__((packed)) WandControlState {
+  bool activateUp : 1;        // Bit 0, value 1
+  bool lowerToggleUp : 1;     // Bit 1, value 2
+  bool upperToggleUp : 1;     // Bit 2, value 4
+  bool intensifyPressed : 1;  // Bit 3, value 8
+  bool barrelWingPressed : 1; // Bit 4, value 16
+};
+
 // Data for synchronizing the Neutrona Wand.
 // All bool values treated as bits and are purposefully placed at the end of the struct to ensure proper and efficient packing.
 struct __attribute__((packed)) WandSyncData {
+  WandSyncData() : vibrationToggle(false) {}
+
   SYSTEM_MODES systemMode = MODE_SUPER_HERO;
   SYSTEM_THEMES systemTheme = SYSTEM_AFTERLIFE;
   uint8_t streamFlags = FLAG_PROTON;
   STREAM_MODES streamMode = PROTON;
   POWER_LEVELS powerLevel = LEVEL_5;
+  uint8_t packVibrationLevel = 0;
   uint8_t packAudioVersion = 0;
   uint8_t effectsVolume = 50;
   uint8_t musicStatus = 0;

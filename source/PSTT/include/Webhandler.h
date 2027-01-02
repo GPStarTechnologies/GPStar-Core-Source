@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Stream Target Trainer
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -28,15 +28,11 @@
 extern InfraredManager* irManager;
 
 // Declare the external binary data markers for embedded files.
+// Common Assets
+#include "../../SharedLib/WebAssets/CommonAssets.h"
 // common.js
 extern const uint8_t _binary_assets_common_js_gz_start[];
 extern const uint8_t _binary_assets_common_js_gz_end[];
-// favicon.ico
-extern const uint8_t _binary_assets_favicon_ico_gz_start[];
-extern const uint8_t _binary_assets_favicon_ico_gz_end[];
-// favicon.svg
-extern const uint8_t _binary_assets_favicon_svg_gz_start[];
-extern const uint8_t _binary_assets_favicon_svg_gz_end[];
 // style.css
 extern const uint8_t _binary_assets_style_css_gz_start[];
 extern const uint8_t _binary_assets_style_css_gz_end[];
@@ -55,9 +51,6 @@ extern const uint8_t _binary_assets_network_html_gz_end[];
 // password.html
 extern const uint8_t _binary_assets_password_html_gz_start[];
 extern const uint8_t _binary_assets_password_html_gz_end[];
-// swaggerui.html
-extern const uint8_t _binary_assets_swaggerui_html_gz_start[];
-extern const uint8_t _binary_assets_swaggerui_html_gz_end[];
 
 // Define standard ports and URI endpoints.
 const uint16_t WS_PORT = 80; // Web Server (+WebSocket) port
@@ -112,8 +105,10 @@ String getDeviceConfig() {
 
   // Provide current values for the device.
   jsonBody["buildDate"] = build_date;
+  jsonBody["resetWifiPassword"] = false;
   jsonBody["wifiName"] = wirelessMgr->getLocalNetworkName();
   jsonBody["wifiNameExt"] = wirelessMgr->getExtWifiNetworkName();
+  jsonBody["invertLEDs"] = b_invert_leds;
 
   // Refresh external WiFi info when/if connected and get the values.
   if(wirelessMgr->getExtWifiNetworkInfo()) {
@@ -136,6 +131,8 @@ String getDeviceConfig() {
   jsonBody["wandPower3"] = targetConfig.wandPower3;
   jsonBody["wandPower4"] = targetConfig.wandPower4;
   jsonBody["wandPower5"] = targetConfig.wandPower5;
+  jsonBody["autoReset"] = targetConfig.autoReset;
+  jsonBody["autoResetDelay"] = targetConfig.autoResetDelay;
 
   // Serialize JSON object to string.
   serializeJson(jsonBody, equipSettings);
@@ -183,6 +180,29 @@ String getWifiSettings() {
   // Serialize JSON object to string.
   serializeJson(jsonBody, wifiSettings);
   return wifiSettings;
+}
+
+String getNetworkStatus() {
+  // Prepare a JSON object with network configuration and client statistics.
+  String networkStatus;
+  JsonDocument jsonBody;
+
+  try {
+    // Populate with current network configuration and statistics.
+    JsonObject statusObj = jsonBody.to<JsonObject>();
+    wirelessMgr->getNetworkStatus(statusObj);
+
+    // Add device-specific client connection counts.
+    statusObj["apClients"] = i_ap_client_count; // WiFi AP clients
+    statusObj["wsClients"] = i_ws_client_count; // WebSocket clients
+    statusObj["captivePortalRequests"] = captivePortalRequests; // HTTP captive portal endpoint hits
+  }
+  catch (...) {
+  }
+
+  // Serialize JSON object to string.
+  serializeJson(jsonBody, networkStatus);
+  return networkStatus;
 }
 
 /*
@@ -233,6 +253,14 @@ void onWebSocketEventHandler(AsyncWebSocket *server, AsyncWebSocketClient *clien
       #if defined(DEBUG_SEND_TO_CONSOLE)
         debugf("WebSocket[%s][C:%lu] Data[L:%u]: %s\n", server->url(), client->id(), len, (len)?(char*)data:"");
       #endif
+      // Handle heartbeat request from browser client
+      if(len > 0 && data) {
+        String message((char*)data, len);
+        if(message == "heartbeat") {
+          // Send heartbeat acknowledgment
+          client->text("pong");
+        }
+      }
     break;
   }
 }
@@ -285,7 +313,7 @@ void startWebServer() {
   ws.onEvent(onWebSocketEventHandler);
   httpServer.addHandler(&ws);
 
-  // Handle web server Events for telemetry data.
+  // Configure the Server-Sent Events endpoint.
   events.onConnect([](AsyncEventSourceClient *client){
     if(client->lastId()){
       debugf("Client reconnected! Last message ID that it got is: %u\n", client->lastId());
@@ -312,6 +340,13 @@ void startWebServer() {
   #endif
 }
 
+void sendNetworkStatus() {
+  if(b_httpd_started) {
+    // Push network status via Server-Sent Events to all connected clients.
+    events.send(getNetworkStatus().c_str(), "network", millis());
+  }
+}
+
 // Perform management if the AP and web server are started.
 void webLoops() {
   if(b_local_ap_started && b_httpd_started) {
@@ -325,7 +360,17 @@ void webLoops() {
 
     if(ms_apclient.remaining() < 1) {
       // Update the current count of AP clients.
+      static uint8_t prev_ap_count = 0;
+      static uint8_t prev_ws_count = 0;
+
       i_ap_client_count = WiFi.softAPgetStationNum();
+
+      // Detect if AP or WebSocket client counts changed, and push update if they did.
+      if(i_ap_client_count != prev_ap_count || i_ws_client_count != prev_ws_count) {
+        prev_ap_count = i_ap_client_count;
+        prev_ws_count = i_ws_client_count;
+        sendNetworkStatus();
+      }
 
       // Restart timer for next count.
       ms_apclient.start(i_apClientDelay);
@@ -484,6 +529,16 @@ void handleFavSvg(AsyncWebServerRequest *request) {
   request->send(response); // Serve gzipped .svg file.
 }
 
+void handleContextHelp(AsyncWebServerRequest *request) {
+  // Serves the contextual help JSON file for web UI field descriptions.
+  debugln(F("Sending -> Help JSON"));
+  size_t i_file_len = embeddedFileSize(_binary_assets_help_json_gz_start, _binary_assets_help_json_gz_end);
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, _binary_assets_help_json_gz_start, i_file_len);
+  response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
+  response->addHeader(HEADER_CONTENT_ENCODING, ENCODING_GZIP); // Tell the client this is gzipped content.
+  request->send(response);
+}
+
 void handleNetwork(AsyncWebServerRequest *request) {
   // Used for the network page from the web server.
   debugln(F("Sending -> Network HTML"));
@@ -572,22 +627,8 @@ void handleGetSSIDs(AsyncWebServerRequest *request) {
 }
 
 void handleGetNetworkStatus(AsyncWebServerRequest *request) {
-  // Return network status and statistics including DNS request count and connected clients.
-  String statusJson;
-  JsonDocument jsonBody;
-  JsonObject statusObj = jsonBody.to<JsonObject>();
-
-  // Populate with current network configuration and statistics.
-  wirelessMgr->getNetworkStatus(statusObj);
-
-  // Add device-specific client connection counts.
-  statusObj["apClients"] = i_ap_client_count;  // WiFi AP clients
-  statusObj["wsClients"] = i_ws_client_count;  // WebSocket clients
-  statusObj["captivePortalRequests"] = captivePortalRequests;  // HTTP captive portal endpoint hits
-
-  // Serialize JSON object to string.
-  serializeJson(jsonBody, statusJson);
-  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, statusJson);
+  // Return network status and statistics including client connection counts.
+  AsyncWebServerResponse *response = request->beginResponse(HTTP_STATUS_200, MIME_JSON, getNetworkStatus());
   response->addHeader(HEADER_CACHE_CONTROL, CACHE_NO_CACHE);
   request->send(response);
 }
@@ -646,29 +687,33 @@ void handleResetTarget(AsyncWebServerRequest *request) {
 }
 
 void handleInfraredSignal(AsyncWebServerRequest *request) {
-  String c_signal_type = "";
   JsonDocument jsonResponse;
+  bool validCommand = request->hasParam("command");
+  String commandValue = validCommand ? request->getParam("command")->value() : "";
+  validCommand = validCommand && commandValue.length() > 0;
+  uint16_t entryIndex = 0;
 
-  if(request->hasParam("type")) {
-    // Get the parameter "type" if it exists (will be a String).
-    c_signal_type = request->getParam("type")->value();
-
-    // Convert string to IR command type enum
-    IR_COMMAND_TYPE commandType;
-    if(InfraredManager::stringToCommandType(c_signal_type, commandType)) {
-      jsonResponse = irManager->sendCommand(commandType);
-      jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
-    }
-    else {
-      // Invalid command type
-      jsonResponse["status"] = "failure";
-      jsonResponse["error"] = "Invalid command type: " + c_signal_type;
+  for(size_t characterIndex = 0; validCommand && characterIndex < commandValue.length(); characterIndex++) {
+    char character = commandValue[characterIndex];
+    if(character < '0' || character > '9') {
+      validCommand = false;
+    } else {
+      entryIndex = entryIndex * 10 + (character - '0');
+      if(entryIndex >= IR_COMMAND_MAX) {
+        validCommand = false;
+      }
     }
   }
+
+  if(validCommand) {
+    jsonResponse = irManager->sendCommand(static_cast<uint8_t>(entryIndex));
+    jsonResponse["deviceName"] = wirelessMgr->getLocalNetworkName();
+  }
   else {
-    // No type parameter provided
     jsonResponse["status"] = "failure";
-    jsonResponse["error"] = "Missing 'type' parameter";
+    jsonResponse["error"] = request->hasParam("command")
+      ? "Invalid command index"
+      : "Missing 'command' parameter";
   }
 
   // Serialize and send the response
@@ -696,12 +741,12 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
     newSSID = sanitizeSSID(newSSID); // Jacques, clean him!
     bool b_ssid_changed = false;
 
+    // Create Preferences object to handle non-volatile storage (NVS).
+    Preferences preferences;
+
     // Update the private network name ONLY if the new value differs from the current SSID.
     if(newSSID != "" && newSSID != wirelessMgr->getLocalNetworkName()){
       if(newSSID.length() >= 8 && newSSID.length() <= 32) {
-        // Create Preferences object to handle non-volatile storage (NVS).
-        Preferences preferences;
-
         // Accesses namespace in read/write mode.
         if(preferences.begin("credentials", false)) {
           #if defined(DEBUG_SEND_TO_CONSOLE)
@@ -719,6 +764,19 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
         request->send(HTTP_STATUS_400, MIME_JSON, returnJsonStatus("Error: Network name must be between 8 and 32 characters in length.")); // 400 Bad Request
         return;
       }
+    }
+
+    // General Options - Returned as unsigned integers
+    if(jsonBody["resetWifiPassword"].is<bool>()) {
+      // Reset the WiFi password if set by the user.
+      if(jsonBody["resetWifiPassword"].as<bool>()) {
+        wirelessMgr->resetWifiPassword();
+      }
+    }
+
+    if(jsonBody["invertLEDs"].is<bool>()) {
+      // Inverts the order of the LEDs as seen by the device.
+      b_invert_leds = jsonBody["invertLEDs"].as<bool>();
     }
 
     // Target Health Settings
@@ -757,10 +815,19 @@ AsyncCallbackJsonWebHandler *handleSaveDeviceConfig = new AsyncCallbackJsonWebHa
       targetConfig.wandPower5 = jsonBody["wandPower5"].as<uint16_t>();
     }
 
-    // Save target configuration settings to preferences
-    Preferences preferences;
+    // Target Auto-Reset Settings
+    if(jsonBody["autoReset"].is<bool>()) {
+      // Enables the ability for the target to automatically reset.
+      targetConfig.autoReset = jsonBody["autoReset"].as<bool>();
+    }
+    if(jsonBody["autoResetDelay"].is<uint16_t>()) {
+      // Sets the delay before the target automatically resets after being defeated.
+      targetConfig.autoResetDelay = jsonBody["autoResetDelay"].as<uint16_t>();
+    }
+
     if(preferences.begin("device", false)) {
       preferences.putBytes("targetConfig", &targetConfig, sizeof(targetConfig));
+      preferences.putBool("invert_led", b_invert_leds);
       preferences.end();
     }
 
@@ -841,14 +908,14 @@ AsyncCallbackJsonWebHandler *wifiChangeHandler = new AsyncCallbackJsonWebHandler
     String wifiNetwork = activeObj["ssid"].as<String>();
     String wifiPasswd = activeObj["password"].as<String>();
 
-    // Handle staticIP logic: if false, blank the fields; if true, use provided string values if present
+    // Handle useStaticIP logic: if false, blank the fields; if true, use provided string values if present
     bool b_static_ip = false;
     String localAddr = "";
     String subnetMask = "";
     String gatewayIP = "";
 
-    if(activeObj["staticIP"].is<bool>()) {
-      b_static_ip = activeObj["staticIP"].as<bool>();
+    if(activeObj["useStaticIP"].is<bool>()) {
+      b_static_ip = activeObj["useStaticIP"].as<bool>();
     }
 
     if(b_static_ip) {

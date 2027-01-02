@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,6 +28,18 @@
 // Required for PlatformIO
 #include <Arduino.h>
 
+// Specify all #define statements for task scheduler first
+// See: https://github.com/arkhipenko/TaskScheduler/tree/master/examples
+#define _TASK_SCHEDULING_OPTIONS
+#ifndef ESP32
+  // This only works on ATMEGA; it will crash wifi on ESP32
+  #define _TASK_SLEEP_ON_IDLE_RUN
+#endif
+#define _TASK_TIMECRITICAL
+
+// See: https://github.com/arkhipenko/TaskScheduler/wiki/API-Documentation
+#include <TaskScheduler.h>
+
 // Set to 1 to enable built-in debug messages via Serial device output.
 // Use with DEBUG_SEND_TO_CONSOLE and other DEBUG_'s in Configuration.h
 #define GPSTAR_DEBUG 0
@@ -53,9 +65,7 @@
 #include <CRC32.h>
 #include <digitalWriteFast.h>
 #include <millisDelay.h>
-#include <FastLED.h>
 #include <avdweb_Switch.h>
-#include <Ramp.h>
 #include <ht16k33.h>
 #include <SerialTransfer.h>
 #include <Wire.h>
@@ -68,9 +78,20 @@
 // Forward declaration for use in all includes.
 void sendDebug(const String& message);
 
+// Forward declaration of scheduler task callback(s).
+void animateTaskCallback();
+void musicTaskCallback();
+#ifdef ESP32
+void motionTaskCallback();
+#endif
+
+// Create the primary task scheduler.
+Scheduler schedule;
+
 // Shared Libraries
 #include <DeviceState.h>
 #include <Communication.h>
+#include <Sounds/PackWandUnified.h>
 #ifdef ESP32
   #include <MagCalibration.h>
   MagCalibration magCal;
@@ -93,7 +114,9 @@ void sendDebug(const String& message);
 #endif
 
 // Global instance of DeviceState class for the Neutrona Wand.
-DeviceState gpstarWand;
+DeviceState gpstarWand; // Indicates theme, mode, and other data.
+WandControlState wandControlState{}; // Indicates user inputs.
+WandControlState lastWandControlState{}; // Previous input state.
 
 // References to global instances of all preference/sync structs.
 extern WandPrefs wandConfig;
@@ -101,17 +124,18 @@ extern SmokePrefs smokeConfig;
 extern WandSyncData wandSyncData;
 
 // Local Files
+#include "LightConfig.h"
 #include "Configuration.h"
-#include "MusicSounds.h"
 #include "Header.h"
-#include "Colours.h"
 #include "Audio.h"
+#include "VU.h"
 #ifdef ESP32
   #include "Motion.h"
   #include "PreferencesESP.h"
 #else
   #include "PreferencesATMega.h"
 #endif
+#include "Bargraph.h"
 #include "System.h"
 #include "Actions.h"
 #include "Command.h"
@@ -137,27 +161,35 @@ void sendDebug(const String& message) {
   #endif
 }
 
-void setup() {
+// Create a task to handle all updates for LED animations.
+// 6ms reflects a refresh rate equivalent to ~167fps.
+Task animateTask(6, TASK_FOREVER, &animateTaskCallback);
+
+// Create a task to handle checks for music playback every 250ms.
+Task musicTask(250, TASK_FOREVER, &musicTaskCallback);
+
 #ifdef ESP32
-  // Force RMT driver exclusively (requires FastLED 3.10.4 at a minimum, not yet released).
-  // This avoids issues with WiFi/networking on ESP32 when using the default bit-banging method.
-  //FastLED.setExclusiveDriver("RMT");
+  // Create a task to check for motion via IMU/magnetometer.
+  // We only need to update every 50ms (20Hz).
+  Task motionTask(50, TASK_FOREVER, &motionTaskCallback);
 #endif
 
-  // Barrel LEDs - NOTE: These are GRB not RGB so note that all CRGB objects will have R/G swapped.
-  FastLED.addLeds<NEOPIXEL, BARREL_LED_PIN>(barrel_leds, BARREL_LEDS_MAX).setCorrection(TypicalLEDStrip);
-  FastLED.setMaxRefreshRate(0); // Disable FastLED's blocking 2.5ms delay.
-
-  // RGB Vent Light.
-  FastLED.addLeds<NEOPIXEL, TOP_LED_PIN>(vent_leds, VENT_LEDS_MAX).setCorrection(TypicalLEDStrip);
-
-  // Update all addressable LEDs to prevent stale LED states.
-  FastLED.show();
+void setup() {
+  // Initialize LED driver for each hardware chain
+#ifdef ESP32
+  // ESP32: Single shared NeoPXL8 driver manages all pins - internally is initialized once
+  LightingManager::getInstance(CHAIN_BARREL).initializeDriver();
+  LightingManager::getInstance(CHAIN_VENT).initializeDriver();
+#else
+  // ATMega: Separate NeoPixel instance per chain - initialize for each instance
+  LightingManager::getInstance(CHAIN_BARREL).initializeDriver();
+  LightingManager::getInstance(CHAIN_VENT).initializeDriver();
+#endif
 
 #ifdef ESP32
   // Reduce CPU frequency to 160 MHz to save ~33% power compared to 240 MHz.
   // Alternatively set CPU to 80 MHz to save ~50% power compared to 240 MHz.
-  // Do not set below 80 MHz as it will affect WiFi and other peripherals.
+  // NEVER set below 80 MHz as it will affect WiFi and other peripherals.
   setCpuFrequencyMhz(80);
 
   // This is required in order to make sure the board boots successfully.
@@ -200,6 +232,7 @@ void setup() {
     if(irManager == nullptr) {
       irManager = new InfraredManager(IR_DEVICE_NEUTRONA_WAND, wirelessMgr->getDeviceID());
     }
+    loadInfraredTriggerSettings();
 
     #if defined(RESET_AP_SETTINGS)
       // Reset the WiFi password to the expected default on every startup.
@@ -218,6 +251,9 @@ void setup() {
   // Setup the audio device for this controller.
   setupAudioDevice();
 
+  // Initialize the VU Meter for music visualization
+  vuMeter = new LocalVUMeter();
+
 #ifdef ESP32
   // Use of the register is not needed by ESP32, as it uses a different method for PWM.
   ledcAttachChannel(VIBRATION_PIN, 155, 8, 5); // Uses 155 Hz frequency, 8-bit resolution, channel 5
@@ -227,8 +263,6 @@ void setup() {
   TCCR1B = (TCCR1B & B11111000) | B00000100;
   pinMode(VIBRATION_PIN, OUTPUT); // Vibration motor is PWM, so fallback to default pinMode just to be safe.
 #endif
-
-  ms_vent_light.start(i_vent_light_update_interval); // Setup a timer for updating the vent light.
 
   // Setup default system settings.
   gpstarWand.setFiringModeVG();
@@ -305,8 +339,8 @@ void setup() {
 
   pinModeFast(SLO_BLO_LED_PIN, OUTPUT); // SLO-BLO LED under the toggle switches.
   pinModeFast(CLIPPARD_LED_PIN, OUTPUT); // Front left LED underneath the Clippard valve.
-  pinModeFast(BARREL_HAT_LED_PIN, OUTPUT); // Hat light at front of the wand near the barrel tip.
-  pinModeFast(TOP_HAT_LED_PIN, OUTPUT); // Hat light at top of the wand body (gun box).
+  pinModeFast(BARREL_HAT_LED_PIN, OUTPUT); // Hat light [1] at front of the wand near the barrel tip.
+  pinModeFast(TOP_HAT_LED_PIN, OUTPUT); // Hat light [2] at top of the wand body (gun box).
   pinModeFast(BARREL_TIP_LED_PIN, OUTPUT); // LED at the tip of the wand barrel.
 
 #ifndef ESP32
@@ -329,7 +363,7 @@ void setup() {
   gpstarWand.enableVGStreams();
 
   // Select a random GB1/GB2 white LED blink rate for this session.
-  i_classic_blink_index = random(0,5);
+  i_classic_blink_index = random(0,7);
 
   // Load any saved settings stored in the EEPROM memory of the GPStar Neutrona Wand.
   if(b_eeprom) {
@@ -360,9 +394,6 @@ void setup() {
   // Start up some timers for MODE_ORIGINAL.
   ms_slo_blo_blink.start(i_slo_blo_blink_delay);
 
-  // Initialize the fastLED state update timer.
-  ms_fast_led.start(i_fast_led_delay);
-
   // Initialize the timer for initial handshake.
   ms_packsync.start(0);
 
@@ -373,9 +404,6 @@ void setup() {
 
     // Stop the pack sync timer since we are no longer syncing to a pack.
     ms_packsync.stop();
-
-    // Starts music track completion check timer (bench test mode only).
-    ms_check_music.start(i_music_check_delay);
   }
   else {
     WAND_CONN_STATE = PACK_DISCONNECTED;
@@ -384,6 +412,79 @@ void setup() {
 #ifdef ESP32
   debugf("Setup complete, free heap: %u bytes\n", ESP.getFreeHeap());
 #endif
+
+  // Set the options for the tasks so that it "catches up" if there is a delay.
+  animateTask.setSchedulingOption(TASK_SCHEDULE);
+
+  // Initialize the task scheduler and enable the core tasks.
+  schedule.init();
+  schedule.addTask(animateTask);
+  schedule.addTask(musicTask);
+  animateTask.enable();
+  musicTask.enable();
+#ifdef ESP32
+  schedule.addTask(motionTask);
+  motionTask.enable();
+#endif
+}
+
+// Task callback for handling animations.
+void animateTaskCallback() {
+#ifdef ESP32
+  // No need to create any dedicated manager instances for ESP32.
+#else
+  // Create reusable access to the CHAIN_VENT manager to get the color.
+  auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
+#endif
+
+  if(b_vent_lights_changed) {
+    if(b_rgb_vent_light || (WAND_CONN_STATE == PACK_DISCONNECTED || WAND_CONN_STATE == PACK_MISMATCH)) {
+      // Only commit an update if the addressable LED panel is installed or if the Neutrona Wand can not make a connection to the Proton Pack.
+
+    #ifndef ESP32
+      LED_RGB ventPixel = ventMgr.getPixelColor(1);
+      if((WAND_CONN_STATE == PACK_DISCONNECTED || WAND_CONN_STATE == PACK_MISMATCH) && ventPixel == LED_RGB_BLACK) {
+        // Make sure we turn the actual pin back off so the non-addressable LED still blinks.
+        digitalWriteFast(TOP_LED_PIN, HIGH);
+      }
+    #endif
+    }
+
+    b_vent_lights_changed = false;
+  }
+
+  // Update all LED's when the task runs.
+#ifdef ESP32
+  // Call show() on any segment to cause all to update (parallel update to all HW pins).
+  LightingManager::getInstance(CHAIN_BARREL).show();
+#else
+  // Call show() on a representative segment from each chain.
+  LightingManager::getInstance(CHAIN_BARREL).show();
+  ventMgr.show();
+#endif
+}
+
+#ifdef ESP32
+// Task callback for handling motion detection.
+void motionTaskCallback() {
+  if(b_mag_found && b_imu_found) {
+    checkMotionSensors();
+  }
+}
+#endif
+
+// Task callback for handling music playback.
+void musicTaskCallback() {
+  if (WAND_CONN_STATE == NC_BENCHTEST) {
+    checkMusicAdvance(); // Handle detection of music playback and pausing between tracks.
+
+    // Pick up the current track title once the audio board has returned it.
+    if(checkTrackTitle()) {
+    #ifdef ESP32
+      notifyWSClients(); // Push the new title to the web UI.
+    #endif
+    }
+  }
 }
 
 // Loop logic dedicated to this device which handles all of the standard operations.
@@ -395,10 +496,15 @@ void mainLoop() {
     // If we aren't locked out due to the button mash, check for switch-related actions.
     checkSwitches();
     checkRotaryEncoder();
+
+    // Check the latest button/toggle states and send the data by API if changes occurred.
+    sendWandControlState();
   }
 
   // Handle one-off vibrations such as those in menus.
   checkMenuVibration();
+
+  auto& ventMgr = LightingManager::getInstance(CHAIN_VENT);
 
   if(WAND_ACTION_STATUS != ACTION_FIRING) {
     if(ms_bmash.remaining() < 1) {
@@ -416,7 +522,7 @@ void mainLoop() {
 
         stopMashErrorSounds();
 
-        wandSerialSend(W_MASH_ERROR_RESTART);
+        packSerialSend(A_MASH_ERROR_RESTART);
 
         bargraphClearAlt();
       }
@@ -448,7 +554,7 @@ void mainLoop() {
             wandLightsOffMenuSystem();
 
             // Tell the pack we are in settings mode.
-            wandSerialSend(W_SET_STREAM_MODE, (uint8_t)SETTINGS);
+            packSerialSend(A_SET_STREAM_MODE, (uint8_t)SETTINGS);
           }
           else {
             // Only exit the settings menu when on menu #5 in the top menu or the pack ribbon cable alarm is active.
@@ -490,8 +596,8 @@ void mainLoop() {
         stopEffect(S_EEPROM_LED_MENU);
         playEffect(S_EEPROM_LED_MENU);
 
-        wandSerialSend(W_EEPROM_LED_MENU);
-        wandSerialSend(W_SPECTRAL_LIGHTS_ON);
+        packSerialSend(A_SAY_EEPROM_LED_MENU);
+        packSerialSend(A_SET_SPECTRAL_LIGHTS, 1);
 
         i_wand_menu = 5;
 
@@ -519,7 +625,7 @@ void mainLoop() {
         stopEffect(S_EEPROM_CONFIG_MENU);
         playEffect(S_EEPROM_CONFIG_MENU);
 
-        wandSerialSend(W_EEPROM_CONFIG_MENU);
+        packSerialSend(A_SAY_EEPROM_CONFIG_MENU);
 
         i_wand_menu = 5;
 
@@ -537,6 +643,10 @@ void mainLoop() {
         }
       }
 
+      if(vuMeter->updateState()) {
+        vuMeter->draw();
+      }
+
       // Check to see if we should be blinking the power-on reminder LED.
       checkPowerOnReminder();
     break;
@@ -547,7 +657,7 @@ void mainLoop() {
 
         if(!b_wand_mash_lockout) {
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_WAND_BEEP_SOUNDS);
+            packSerialSend(A_WAND_BEEP_SOUNDS);
           }
 
           playEffect(S_BEEPS_LOW, false, i_volume_effects, false, 0, false);
@@ -559,7 +669,7 @@ void mainLoop() {
         if(!b_wand_mash_lockout) {
 
           if(b_extra_pack_sounds) {
-            wandSerialSend(W_WAND_BEEP_BARGRAPH);
+            packSerialSend(A_WAND_BEEP_BARGRAPH);
           }
 
           playEffect(S_BEEPS_BARGRAPH, false, i_volume_effects, false, 0, false);
@@ -591,24 +701,23 @@ void mainLoop() {
         if(getNeutronaWandYearMode() == SYSTEM_AFTERLIFE || getNeutronaWandYearMode() == SYSTEM_FROZEN_EMPIRE) {
           if(ms_gun_ramp_1.justFinished() && !switch_vent.on()) {
             if(b_extra_pack_sounds) {
-              wandSerialSend(W_AFTERLIFE_GUN_LOOP_1);
+              packSerialSend(A_AFTERLIFE_GUN_LOOP_1);
             }
 
-            if(AUDIO_DEVICE != A_GPSTAR_AUDIO_ADV) {
+            if(AUDIO_DEVICE != AUDIO_GPSTAR_ADV) {
               playEffect(S_AFTERLIFE_WAND_IDLE_1, true);
             }
           }
         }
       }
 
-      // Top white light.
+      // Top white light - blink based on the current color/state.
       if(ms_white_light.justFinished()) {
-        vent_leds[1] ? ventTopLightControl(false) : ventTopLightControl(true);
+        (ventMgr.getPixelColor(1) != LED_RGB_BLACK) ? ventTopLightControl(false) : ventTopLightControl(true);
 
         ms_white_light.repeat();
       }
 
-      // This is going to cause the bargraph to ramp down.
       if(ms_bargraph.justFinished()) {
         bargraphRamp();
       }
@@ -628,6 +737,8 @@ void mainLoop() {
     modeFireStop();
   }
 
+  checkFiringTimers();
+
   // Play the firing pulse effect animation.
   if(ms_firing_pulse.justFinished()) {
     firePulseEffect();
@@ -640,7 +751,7 @@ void mainLoop() {
 
   // Play the firing stream end animation.
   if(ms_firing_lights_end.justFinished()) {
-    fireStreamEnd(getHueColour(C_BLACK, WAND_BARREL_LED));
+    fireStreamEnd(LED_RGB_BLACK);
   }
 
   if(ms_semi_automatic_firing.justFinished()) {
@@ -656,9 +767,10 @@ void loop() {
       // While waiting for a compatible proton pack, issue a request for synchronization.
       if(ms_packsync.justFinished()) {
         // If not already doing so, explicitly tell the pack a wand is here to sync.
-        wandSerialSend(W_SYNC_NOW, PROTOCOL_SIGNATURE); // Perform an initial synchronization.
+        packSerialSend(A_SYNC_WAND, PROTOCOL_SIGNATURE); // Perform an initial synchronization.
         ms_packsync.start(i_sync_initial_delay); // Prepare for the next sync attempt.
-        vent_leds[1] ? ventTopLightControl(false) : ventTopLightControl(true); // Blink the top LED.
+        LED_RGB ventPixel = LightingManager::getInstance(CHAIN_VENT).getPixelColor(1);
+        (ventPixel != LED_RGB_BLACK) ? ventTopLightControl(false) : ventTopLightControl(true); // Blink the top LED.
         digitalWriteFast(WAND_STATUS_LED_PIN, (digitalReadFast(WAND_STATUS_LED_PIN) == LOW) ? HIGH : LOW); // Blink the onboard LED on the Neutrona Wand board.
 
         if(i_boot_connection_count < 10) {
@@ -673,7 +785,7 @@ void loop() {
     case PACK_CONNECTED:
       // When connected to a pack, prepare to send a regular handshake to indicate presence.
       if(ms_handshake.justFinished()) {
-        wandSerialSend(W_HANDSHAKE, PROTOCOL_SIGNATURE); // Remind the pack that a wand is still present.
+        packSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE); // Remind the pack that a wand is still present.
         ms_handshake.restart(); // Restart the handshake timer.
       }
 
@@ -687,36 +799,18 @@ void loop() {
     break;
 
     case NC_BENCHTEST:
-	  // User has opted to operate the Neutrona Wand in a standalone manner, without a Proton Pack attached.
+      // User has opted to operate the Neutrona Wand in a standalone manner, without a Proton Pack attached.
       updateAudio(); // Update the state of the selected sound board.
 
-      checkMusic(); // Music control is here since pack is not present.
-
-      mainLoop(); // Continue on to the main loop.
-    break;
-  }
-
-  // Update the addressable LEDs and restart the timer.
-  if(ms_fast_led.justFinished()) {
-    FastLED[0].showLeds(255);
-
-    if(b_vent_lights_changed) {
-      if(b_rgb_vent_light || WAND_CONN_STATE == PACK_DISCONNECTED) {
-        // Only commit an update if the addressable LED panel is installed or if the Neutrona Wand can not make a connection to the Proton Pack.
-        FastLED[1].showLeds(255);
-
-      #ifndef ESP32
-        if(WAND_CONN_STATE == PACK_DISCONNECTED && !vent_leds[1]) {
-          // Make sure we turn the actual pin back off so the non-addressable LED still blinks.
-          digitalWriteFast(TOP_LED_PIN, HIGH);
-        }
+      // Obtain the latest VU data from music, if playing and available.
+      if(vuMeter->pollMusicVU()) {
+      #ifdef ESP32
+        sendMusicVU(vuMeter->getLevel(), vuMeter->getFrequencyZone(), vuMeter->getPosition()); // Emit an event for changed VU data.
       #endif
       }
 
-      b_vent_lights_changed = false;
-    }
-
-    ms_fast_led.start(i_fast_led_delay);
+      mainLoop(); // Continue on to the main loop.
+    break;
   }
 
 #ifdef ESP32
@@ -728,41 +822,45 @@ void loop() {
   // Run checks on web-related tasks.
   webLoops();
 
-  // Check the motion sensors if they are available and the timer has completed.
-  if(b_mag_found && b_imu_found) {
-    checkMotionSensors();
-  }
-
-  // Check if the emergency WiFi toggle has been tripped.
-  if(WIFI_USER_MODE != WIFI_ENABLED && !switch_activate.on() && !switch_vent.on() && !switch_wand.on() && switch_intensify.on() && switch_mode.longPress()) {
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
     WIFI_USER_MODE = WIFI_ENABLED;
-    playEffect(S_VOICE_WAND_WIFI_ENABLED);
+    restartWireless();
   }
+  else {
+    // Check if the emergency WiFi toggle has been tripped.
+    if(WIFI_USER_MODE != WIFI_ENABLED && !switch_activate.on() && !switch_vent.on() && !switch_wand.on() && switch_intensify.on() && switch_mode.longPress()) {
+      WIFI_USER_MODE = WIFI_ENABLED;
+      playEffect(S_VOICE_WAND_WIFI_ENABLED);
+    }
 
-  // Take action with Wifi based on user preference.
-  switch(WIFI_USER_MODE) {
-    case WIFI_ENABLED:
-      // Begin by setting up WiFi as a prerequisite to all else.
-      restartWireless();
-    break;
-
-    case WIFI_DISABLED:
-      // Do not start WiFi or the web server.
-      shutdownWireless();
-    break;
-
-    case WIFI_DEFAULT:
-    default:
-      // Take action based solely on the presence of the Pack (Connected = WiFi Off, Disconnected = WiFi On).
-      if(WAND_CONN_STATE == PACK_CONNECTED || WAND_CONN_STATE == PACK_DISCONNECTED && i_boot_connection_count < 10) {
-        // Turn off WiFi and the web server if the Pack is connected.
-        shutdownWireless();
-      }
-      else if(!b_httpd_started) {
+    // Take action with Wifi based on user preference.
+    switch(WIFI_USER_MODE) {
+      case WIFI_ENABLED:
         // Begin by setting up WiFi as a prerequisite to all else.
         restartWireless();
-      }
-    break;
+      break;
+
+      case WIFI_DISABLED:
+        // Do not start WiFi or the web server.
+        shutdownWireless();
+      break;
+
+      case WIFI_DEFAULT:
+      default:
+        // Take action based solely on the presence of the Pack (Connected = WiFi Off, Disconnected = WiFi On).
+        if(WAND_CONN_STATE == PACK_CONNECTED || (WAND_CONN_STATE == PACK_DISCONNECTED && i_boot_connection_count < 10)) {
+          // Turn off WiFi and the web server if the Pack is connected.
+          shutdownWireless();
+        }
+        else if(!wirelessMgr->isWifiActive()) {
+          // Begin by setting up WiFi as a prerequisite to all else.
+          restartWireless();
+        }
+      break;
+    }
   }
 #endif
+
+  // Task execution via the scheduler.
+  schedule.execute();
 }

@@ -33,6 +33,39 @@
 // Library Header
 #include "DeviceState.h"
 
+uint16_t serializeWandControlState(const WandControlState& controls) {
+  uint16_t value = 0;
+
+  // |= turns on the control's bit without changing the other bits.
+  if(controls.activateUp) {
+    value |= FLAG_TOGGLE_ACTIVATE;
+  }
+  if(controls.lowerToggleUp) {
+    value |= FLAG_TOGGLE_LOWER;
+  }
+  if(controls.upperToggleUp) {
+    value |= FLAG_TOGGLE_UPPER;
+  }
+  if(controls.intensifyPressed) {
+    value |= FLAG_BUTTON_INTENSIFY;
+  }
+  if(controls.barrelWingPressed) {
+    value |= FLAG_BUTTON_BARREL_WING;
+  }
+
+  return value;
+}
+
+void deserializeWandControlState(uint16_t value, WandControlState& controls) {
+  // & isolates each control's bit; a nonzero result means it was set.
+  // Bits above bit 4 are ignored.
+  controls.activateUp = (value & FLAG_TOGGLE_ACTIVATE) != 0;
+  controls.lowerToggleUp = (value & FLAG_TOGGLE_LOWER) != 0;
+  controls.upperToggleUp = (value & FLAG_TOGGLE_UPPER) != 0;
+  controls.intensifyPressed = (value & FLAG_BUTTON_INTENSIFY) != 0;
+  controls.barrelWingPressed = (value & FLAG_BUTTON_BARREL_WING) != 0;
+}
+
 // Create the single global instances of each config/sync object.
 PackPrefs packConfig;
 WandPrefs wandConfig;
@@ -92,10 +125,6 @@ bool DeviceState::setSystemMode(SYSTEM_MODES mode) {
 
 // Getter for ionArmSwitch (private variable)
 RED_SWITCH_MODES DeviceState::getIonArmSwitch() const {
-  if(systemMode == MODE_SUPER_HERO) {
-    return RED_SWITCH_ON; // For Super Hero mode, always report switch as ON.
-  }
-
   return ionArmSwitch;
 }
 
@@ -302,7 +331,7 @@ bool DeviceState::supportsVGStreams() const {
 bool DeviceState::supportsAllVGStreams() const {
   if(systemMode == MODE_ORIGINAL) { return false; } // Not allowed in Mode Original.
   if(firingMode != FLAG_VG_MODE) { return false; } // Not allowed in CTS/CTS Mix.
-  return (streamModeOpts == (FLAG_STASIS | FLAG_SLIME | FLAG_MESON));
+  return (((streamModeOpts & FLAG_STASIS) != 0) && ((streamModeOpts & FLAG_SLIME) != 0) && ((streamModeOpts & FLAG_MESON) != 0));
 }
 
 // Return a boolean result if any spectral or holiday stream modes are enabled.
@@ -316,7 +345,7 @@ bool DeviceState::supportsSpectralStreams() const {
 bool DeviceState::supportsAllSpectralStreams() const {
   if(systemMode == MODE_ORIGINAL) { return false; } // Not allowed in Mode Original.
   if(firingMode != FLAG_VG_MODE) { return false; } // Not allowed in CTS/CTS Mix.
-  return (streamModeOpts == (FLAG_SPECTRAL | FLAG_SPECTRAL_CUSTOM | FLAG_HOLIDAY_HALLOWEEN | FLAG_HOLIDAY_CHRISTMAS));
+  return (((streamModeOpts & FLAG_SPECTRAL) != 0) && ((streamModeOpts & FLAG_SPECTRAL_CUSTOM) != 0) && ((streamModeOpts & FLAG_HOLIDAY_HALLOWEEN) != 0) && ((streamModeOpts & FLAG_HOLIDAY_CHRISTMAS) != 0));
 }
 
 // Return a boolean result if any stream other than Proton is enabled.
@@ -605,7 +634,7 @@ void DeviceState::importData(const WandSyncData& syncData) {
   setStreamMode(syncData.streamMode);
 
   // Apply ion arm switch
-  setIonArmSwitch(syncData.ionArmSwitch ? RED_SWITCH_ON : RED_SWITCH_OFF);
+  //setIonArmSwitch(syncData.ionArmSwitch ? RED_SWITCH_ON : RED_SWITCH_OFF);
 
   // Apply power level
   setPowerLevel(syncData.powerLevel);

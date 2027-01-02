@@ -1,6 +1,6 @@
 /**
  *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -30,6 +30,10 @@ SerialTransfer packComs;
 
 // Forward declarations
 void sendDebug(const String& message); // from main.cpp
+void sendWandTelemetry(); // From Webhandler.h
+bool handleCommand(uint16_t i_command, uint16_t i_value);
+bool handleData(uint16_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3);
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position); // From Webhandler.h
 
 // Declare external reference to WirelessManager pointer (allocated in main.cpp after NVS init)
 extern WirelessManager* wirelessMgr;
@@ -37,22 +41,21 @@ extern WirelessManager* wirelessMgr;
 // Command and Message Data Packets
 struct CommandPacket sendCmd;
 struct CommandPacket recvCmd;
-struct MessagePacket sendData;
-struct MessagePacket recvData;
+struct DataPacket sendData;
+struct DataPacket recvData;
+OrientationPacket motionData{}; // Latest wand motion data requested from the Pack.
 
 // Protocol signature for detecting incompatible firmware versions.
 // Calculated from packet sizes and message type counts at compile time.
 const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
   sizeof(CommandPacket),         // cmd_packet_size
-  sizeof(MessagePacket),         // msg_packet_size
+  sizeof(DataPacket),            // data_packet_size
   sizeof(PackPrefs),             // pack_prefs_size
   sizeof(WandPrefs),             // wand_prefs_size
   sizeof(SmokePrefs),            // smoke_prefs_size
   sizeof(WandSyncData),          // wand_sync_size
   sizeof(AttenuatorSyncData),    // atten_sync_size
-  P_NO_OP,                       // pack_msg_max
-  W_NO_OP,                       // wand_msg_max
-  A_NO_OP                        // api_msg_max
+  A_CMD_MAX                      // api_cmd_max
 );
 
 /*
@@ -60,7 +63,7 @@ const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
  */
 
 // Sends an API to the Proton Pack
-void attenuatorSerialSend(uint8_t i_command, uint16_t i_value = 0) {
+void packSerialSend(uint16_t i_command, uint16_t i_value = 0) {
   uint16_t i_send_size = 0;
 
   #if defined(DEBUG_SERIAL_COMMS)
@@ -68,32 +71,7 @@ void attenuatorSerialSend(uint8_t i_command, uint16_t i_value = 0) {
     sendDebug(String(F("Send Command: ")) + String(i_command));
   #endif
 
-  sendCmd.s = A_COM_START;
-  sendCmd.c = i_command;
-  sendCmd.d1 = i_value;
-  sendCmd.e = A_COM_END;
-
-  i_send_size = packComs.txObj(sendCmd);
-  packComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
-}
-
-// Sends an API to the Proton Pack
-void attenuatorSerialSendData(uint8_t i_message) {
-  uint16_t i_send_size = 0;
-
-  #if defined(DEBUG_SERIAL_COMMS)
-    // Can only debug communications when using the ESP32.
-    sendDebug(String(F("Send Data: ")) + String(i_message));
-  #endif
-
-  sendData.s = A_COM_START;
-  sendData.m = i_message;
-  sendData.e = A_COM_END;
-
-  // Set all elements of the data array to 0
-  memset(sendData.d, 0, sizeof(sendData.d));
-
-  switch(i_message) {
+  switch(i_command) {
     case A_SAVE_PREFERENCES_PACK:
       #if defined(DEBUG_SERIAL_COMMS)
         sendDebug(F("Saving Pack Preferences"));
@@ -122,13 +100,16 @@ void attenuatorSerialSendData(uint8_t i_message) {
     break;
 
     default:
-      // No-op for all other communications.
+      sendCmd.s = A_COM_START;
+      sendCmd.c = i_command;
+      sendCmd.d1 = i_value;
+      sendCmd.e = A_COM_END;
+
+      i_send_size = packComs.txObj(sendCmd);
+      packComs.sendData(i_send_size, (uint16_t) PACKET_COMMAND);
     break;
   }
 }
-
-// Forward function declaration.
-bool handleCommand(uint8_t i_command, uint16_t i_value);
 
 // Handles an API (and data) sent from the Proton Pack
 bool checkPack() {
@@ -150,7 +131,7 @@ bool checkPack() {
       switch(i_packet_id) {
         case PACKET_COMMAND:
           packComs.rxObj(recvCmd);
-          if(recvCmd.c > 0 && recvCmd.s == P_COM_START && recvCmd.e == P_COM_END) {
+          if(recvCmd.c > 0 && recvCmd.s == A_COM_START && recvCmd.e == A_COM_END) {
             #if defined(DEBUG_SERIAL_COMMS)
               sendDebug(String(F("Recv. Command: ")) + String(recvCmd.c));
             #endif
@@ -164,39 +145,19 @@ bool checkPack() {
         case PACKET_DATA:
           if(PACK_CONN_STATE != PACK_CONNECTED) {
             // Can't proceed if the Pack isn't connected; prevents phantom actions from occurring.
-			// Applies to either the disconnected, syncing, or protocol mismatch states.
+            // Applies to either the disconnected, syncing, or protocol mismatch states.
             return false;
           }
 
           packComs.rxObj(recvData);
-          if(recvData.m > 0 && recvData.s == P_COM_START && recvData.e == P_COM_END) {
+          if(recvData.c > 0 && recvData.s == A_COM_START && recvData.e == A_COM_END) {
             #if defined(DEBUG_SERIAL_COMMS)
-              sendDebug(String(F("Recv. Message: ")) + String(recvData.m));
+              sendDebug(String(F("Recv. Message: ")) + String(recvData.c));
             #endif
-
-            switch(recvData.m) {
-              case A_VOLUME_SYNC:
-                try {
-                  i_volume_master_percentage = recvData.d[0];
-                  i_volume_effects_percentage = recvData.d[1];
-                  i_volume_music_percentage = recvData.d[2];
-                }
-                catch (...) {
-                  sendDebug(F("Error during volume sync"));
-                }
-
-                return true; // Indicates a status change.
-              break;
-
-              case A_SPECTRAL_COLOUR_DATA:
-                if(recvData.d[0] > 0) {
-                  i_spectral_custom_colour = recvData.d[0];
-                }
-                if(recvData.d[1] > 0) {
-                  i_spectral_custom_saturation = recvData.d[1];
-                }
-              break;
-            }
+            return handleData(recvData.c, recvData.d[0], recvData.d[1], recvData.d[2]);
+          }
+          else {
+            return false;
           }
         break;
 
@@ -245,6 +206,20 @@ bool checkPack() {
           packComs.rxObj(smokeConfig);
         break;
 
+        case PACKET_MOTION:
+          if(PACK_CONN_STATE != PACK_CONNECTED) {
+            // Can't proceed if the Pack isn't connected; prevents phantom actions from occurring.
+            return false;
+          }
+
+          // Store the latest wand reading when the size matches the expected struct.
+          if(packComs.bytesRead == sizeof(OrientationPacket)) {
+            packComs.rxObj(motionData);
+            sendWandTelemetry();
+          }
+          return false;
+        break;
+
         case PACKET_SYNC:
           // Used to sync the Attenuator to the pack.
           #if defined(DEBUG_SERIAL_COMMS)
@@ -269,6 +244,10 @@ bool checkPack() {
           i_cyclotron_multiplier = attenuatorSyncData.speedMultiplier;
           i_spectral_custom_colour = attenuatorSyncData.spectralColour;
           i_spectral_custom_saturation = attenuatorSyncData.spectralSaturation;
+
+          // Transfer custom color to the Lighting library for LOWER_LED (when needed)
+          LED_HSV customColor = {i_spectral_custom_colour, i_spectral_custom_saturation, 255};
+          LightingManager::getInstance().setCustomColorHSV(customColor);
 
           // Specific to the ESP32 and Web UI
           b_wand_connected = attenuatorSyncData.wandPresent;
@@ -317,7 +296,7 @@ bool checkPack() {
   return false; // Returns false if still here.
 }
 
-bool handleCommand(uint8_t i_command, uint16_t i_value) {
+bool handleCommand(uint16_t i_command, uint16_t i_value) {
   bool b_state_changed = false; // Indicates when a crucial state change occurred.
 
   switch(i_command) {
@@ -331,11 +310,11 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
 
       if(PACK_CONN_STATE == PACK_CONNECTED) {
         // The pack is asking us if we are still here. Respond back with handshake.
-        attenuatorSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE);
+        packSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE);
       }
       else {
         // Not yet connected (or lost connection) - demand a sync!
-        attenuatorSerialSend(A_SYNC_START, PROTOCOL_SIGNATURE);
+        packSerialSend(A_SYNC_START, PROTOCOL_SIGNATURE);
       }
     break;
 
@@ -357,12 +336,18 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       b_state_changed = true;
       ms_packsync.start(i_sync_disconnect_delay);
 
-      attenuatorSerialSend(A_SYNC_END); // Signal end of sync.
+      packSerialSend(A_SYNC_END); // Signal end of sync.
     break;
 
     case A_RESET_WIFI_PASSWORD:
       // Pack told us to reset our Wifi password, so do that.
       wirelessMgr->resetWifiPassword();
+    break;
+
+    case A_WAND_CONTROL_STATE:
+      // Store the wand's physical control states received from the pack.
+      deserializeWandControlState(i_value, wandControlState);
+      b_state_changed = true;
     break;
 
     case A_WAND_CONNECTED:
@@ -378,7 +363,7 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       b_state_changed = true;
 
       if (!b_received_prefs_wand) {
-        attenuatorSerialSend(A_REQUEST_PREFERENCES_WAND); // Request current wand prefs.
+        packSerialSend(A_REQUEST_PREFERENCES_WAND); // Request current wand prefs.
       }
     break;
 
@@ -523,21 +508,6 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case A_MUSIC_TRACK_COUNT_SYNC:
-      sendDebug(String(F("Music Track Sync: ")) + String(i_value));
-
-      if(i_value > 0) {
-        i_music_track_count = i_value;
-      }
-
-      sendDebug(String(F("Track Count: ")) + String(i_music_track_count));
-
-      if(i_music_track_count > 0) {
-        i_music_track_min = i_music_track_offset; // First music track possible (eg. 500)
-        i_music_track_max = i_music_track_offset + i_music_track_count - 1; // 500 + N - 1 to be inclusive of the offset value.
-      }
-    break;
-
     case A_MODE_SUPER_HERO:
       if(gpstarSystem.getSystemMode() != MODE_SUPER_HERO) {
         sendDebug(F("Super Hero Sequence"));
@@ -633,29 +603,36 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case A_POWER_LEVEL_1:
-      sendDebug(F("Power Level 1"));
-      b_state_changed = gpstarSystem.setPowerLevel(LEVEL_1);
-    break;
+    case A_SET_POWER_LEVEL:
+      // Generic indicator of a power level change requires checking the sent value.
+      if(i_value >= 1 && i_value <= 5) {
+        switch(i_value) {
+          case 1:
+            sendDebug(F("Power Level 1"));
+            b_state_changed = gpstarSystem.setPowerLevel(LEVEL_1);
+          break;
 
-    case A_POWER_LEVEL_2:
-      sendDebug(F("Power Level 2"));
-      b_state_changed = gpstarSystem.setPowerLevel(LEVEL_2);
-    break;
+          case 2:
+            sendDebug(F("Power Level 2"));
+            b_state_changed = gpstarSystem.setPowerLevel(LEVEL_2);
+          break;
 
-    case A_POWER_LEVEL_3:
-      sendDebug(F("Power Level 3"));
-      b_state_changed = gpstarSystem.setPowerLevel(LEVEL_3);
-    break;
+          case 3:
+            sendDebug(F("Power Level 3"));
+            b_state_changed = gpstarSystem.setPowerLevel(LEVEL_3);
+          break;
 
-    case A_POWER_LEVEL_4:
-      sendDebug(F("Power Level 4"));
-      b_state_changed = gpstarSystem.setPowerLevel(LEVEL_4);
-    break;
+          case 4:
+            sendDebug(F("Power Level 4"));
+            b_state_changed = gpstarSystem.setPowerLevel(LEVEL_4);
+          break;
 
-    case A_POWER_LEVEL_5:
-      sendDebug(F("Power Level 5"));
-      b_state_changed = gpstarSystem.setPowerLevel(LEVEL_5);
+          case 5:
+            sendDebug(F("Power Level 5"));
+            b_state_changed = gpstarSystem.setPowerLevel(LEVEL_5);
+          break;
+        }
+      }
     break;
 
     case A_ALARM_ON:
@@ -776,6 +753,14 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       sendDebug(F("Firing"));
 
       b_wand_firing = true;
+      if(i_value == 1) {
+        b_firing_intensify = true;
+        b_firing_alt = false;
+      }
+      else if(i_value == 2) {
+        b_firing_intensify = false;
+        b_firing_alt = true;
+      }
       b_state_changed = true;
       ms_blink_leds.start(int(i_blink_leds / i_cyclotron_multiplier));
 
@@ -783,10 +768,32 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
       BARGRAPH_PATTERN = BG_OUTER_INNER;
     break;
 
+    case A_FIRING_INTENSIFY_MIX:
+      b_firing_intensify = true;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_INTENSIFY_STOPPED_MIX:
+      b_firing_intensify = false;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_ALT_MIX:
+      b_firing_alt = true;
+      b_state_changed = true;
+    break;
+
+    case A_FIRING_ALT_STOPPED_MIX:
+      b_firing_alt = false;
+      b_state_changed = true;
+    break;
+
     case A_FIRING_STOPPED:
       sendDebug(F("Idle"));
 
       b_wand_firing = false;
+      b_firing_intensify = false;
+      b_firing_alt = false;
       b_wand_firing_cts = false;
       b_state_changed = true;
       ms_blink_leds.stop();
@@ -927,6 +934,51 @@ bool handleCommand(uint8_t i_command, uint16_t i_value) {
 
     default:
       // No-op for anything else.
+    break;
+  }
+
+  // Indicates a change which should trigger an update to the websocket.
+  return b_state_changed;
+}
+
+bool handleData(uint16_t i_command, uint8_t i_value1, uint8_t i_value2, uint8_t i_value3) {
+  bool b_state_changed = false; // Indicates when a crucial state change occurred.
+
+  switch(i_command) {
+    case A_VOLUME_SYNC:
+      try {
+        i_volume_master_percentage = i_value1;
+        i_volume_effects_percentage = i_value2;
+        i_volume_music_percentage = i_value3;
+      }
+      catch (...) {
+        sendDebug(F("Error during volume sync"));
+      }
+
+      return true; // Indicates a status change.
+    break;
+
+    case A_MUSIC_VU:
+      // Only activate the VU display when playback and device states permit it.
+      if(vuMeter->isVUActive()) {
+        vuMeter->update(i_value1, i_value2, i_value3);  // d[0] = raw VU, d[1] = zone, d[2] = position
+      }
+
+      // Always forward to web clients for display (regardless of power state)
+      sendMusicVU(i_value1, i_value2, i_value3);
+    break;
+
+    case A_SPECTRAL_COLOUR_DATA:
+      if(i_value1 > 0) {
+        i_spectral_custom_colour = i_value1;
+      }
+      if(i_value2 > 0) {
+        i_spectral_custom_saturation = i_value2;
+      }
+
+      // Transfer custom color to the Lighting library for LOWER_LED (when needed)
+      LED_HSV customColor = {i_spectral_custom_colour, i_spectral_custom_saturation, 255};
+      LightingManager::getInstance().setCustomColorHSV(customColor);
     break;
   }
 

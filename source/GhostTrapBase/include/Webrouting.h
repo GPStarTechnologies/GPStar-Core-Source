@@ -1,6 +1,6 @@
 /**
- *   GPStar Attenuator - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   GPStar Ghost Trap - Ghostbusters Proton Pack & Neutrona Wand.
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -64,6 +64,7 @@ void registerWebRoutes() {
   // Static Pages
   addSimpleRoute("/", HTTP_GET, handleRoot, "Root page", "Serves the main index.html page", TAG_PAGES, RESP_HTML_PAGE);
   addSimpleRoute("/common.js", HTTP_GET, handleCommonJS, "Common JavaScript", "Serves common JavaScript for all pages", TAG_ASSETS, RESP_JAVASCRIPT_FILE);
+  addSimpleRoute("/help.json", HTTP_GET, handleContextHelp, "Help JSON", "Serves the help JSON file", TAG_ASSETS, RESP_JSON_OBJECT);
   addSimpleRoute("/favicon.ico", HTTP_GET, handleFavIco, "Favicon ICO", "Serves the favicon as ICO format", TAG_ASSETS, RESP_ICON_FILE);
   addSimpleRoute("/favicon.svg", HTTP_GET, handleFavSvg, "Favicon SVG", "Serves the favicon as SVG format", TAG_ASSETS, RESP_SVG_FILE);
   addSimpleRoute("/style.css", HTTP_GET, handleStylesheet, "Main stylesheet", "Serves the main CSS stylesheet", TAG_ASSETS, RESP_CSS_FILE);

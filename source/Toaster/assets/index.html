@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Cache-control" content="public" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-title" content="Toaster" />
+    <title>Toaster</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="dark">
+    <div class="tabs dark">
+      <button class="tablinks" onclick="openTab(event, 'tab1')">&#9883;</button>
+      <button class="tablinks" onclick="openTab(event, 'tab2')">&#9836;</button>
+      <button class="tablinks" onclick="openTab(event, 'tab3')">&#9211;</button>
+      <button class="tablinks" onclick="openTab(event, 'tab4')">&#9881;</button>
+    </div>
+
+    <div id="tab1" class="tab">
+      <div class="card animationControl">
+        <h2>Playback Control</h2>
+        <label for="playSlot">Animation:</label>
+        <select id="playSlot">
+          <option value="0">Slot 0</option>
+          <option value="1">Slot 1</option>
+          <option value="2">Slot 2</option>
+          <option value="3">Slot 3</option>
+        </select>
+        <br />
+        <button type="button" class="green" onclick="playFromSlot()" id="btnPlay">Play</button>
+        &nbsp;&nbsp;
+        <button type="button" class="blue" onclick="stopPlayback()" id="btnStop">Stop</button>
+      </div>
+      <div class="card animationProgress"></div>
+    </div>
+
+    <div id="tab2" class="tab">
+      <div>
+        <div class="volume-container">
+          <div class="volume-control">
+            <h3>Master</h3>
+            <button type="button" id="btnVolSysUp" onclick="volSysUp()">+</button>
+            <span id="masterVolume"></span>
+            <button type="button" id="btnVolSysDown" onclick="volSysDown()">&minus;</button>
+          </div>
+          <div class="volume-control">
+            <h3>Effects</h3>
+            <button type="button" id="btnVolFxUp" onclick="volFxUp()">+</button>
+            <span id="effectsVolume"></span>
+            <button type="button" id="btnVolFxDown" onclick="volFxDown()">&minus;</button>
+          </div>
+          <div class="volume-control">
+            <h3>Music</h3>
+            <button type="button" id="btnVolMusicUp" onclick="volMusicUp()">+</button>
+            <span id="musicVolume"></span>
+            <button type="button" id="btnVolMusicDown" onclick="volMusicDown()">&minus;</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="audio-toggles" class="card">
+        <div style="display: inline-block">
+          <h3>Master Mute</h3>
+          <label class="toggle-switchy">
+            <input id="toggleMute" name="toggleMute" type="checkbox" onchange="toggleMute(this)" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+          </label>
+        </div>
+        <div style="display: inline-block">
+          <h3>Music Repeat</h3>
+          <label class="toggle-switchy" data-text="repeat">
+            <input id="toggleLoop" name="toggleLoop" type="checkbox" onchange="musicLoop(this)" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+          </label>
+        </div>
+        <div style="display: inline-block">
+          <h3>Music Shuffle</h3>
+          <label class="toggle-switchy">
+            <input id="toggleShuffle" name="toggleShuffle" type="checkbox" onchange="musicShuffle(this)" />
+            <span class="toggle">
+              <span class="switch"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="centered">Music Navigation</h3>
+        <div class="music-navigation">
+          <button type="button" id="btnMusicPrev" onclick="musicPrev()" title="Previous Track">&#9664;&#9664;</button>
+          <button type="button" id="btnMusicStartStop" onclick="musicStartStop()" title="Start/Stop">&#9634;&nbsp;&#9654;</button>
+          <button type="button" id="btnMusicPauseResume" onclick="musicPauseResume()" title="Play/Pause">&#9646;&#9646;&nbsp;&#9654;</button>
+          <button type="button" id="btnMusicNext" onclick="musicNext()" title="Next Track">&#9654;&#9654;</button>
+        </div>
+        <div class="music-playback">
+          <span id="playbackStatus" class="infoLabel">&mdash;</span>
+        </div>
+        <select id="tracks" class="custom-select" onchange="musicSelect(this)"></select>
+      </div>
+    </div>
+
+    <div id="tab3" class="tab">
+      <div class="card animationControl">
+        <h2>Actuator Controls</h2>
+        <button type="button" class="green" onclick="triggerAct1()" id="btnAct1">#1</button>
+        &nbsp;&nbsp;
+        <button type="button" class="green" onclick="triggerAct2()" id="btnAct2">#2</button>
+        <br />
+        <br />
+        <button type="button" class="green" onclick="triggerAct3()" id="btnAct3">#3</button>
+        &nbsp;&nbsp;
+        <button type="button" class="green" onclick="triggerAct4()" id="btnAct4">#4</button>
+        <br />
+        <br />
+      </div>
+      <div class="card animationControl">
+        <h2>Recording Controls</h2>
+        <button type="button" class="orange" onclick="recordingStart()" id="btnStartRec">Start</button>
+        &nbsp;&nbsp;
+        <button type="button" class="blue" onclick="recordingStop()" id="btnStopRec">Stop</button>
+        <br />
+        <label for="saveSlot">Save Slot:</label>
+        <select id="saveSlot">
+          <option value="0">Slot 0</option>
+          <option value="1">Slot 1</option>
+          <option value="2">Slot 2</option>
+          <option value="3">Slot 3</option>
+        </select>
+        <br />
+        <button type="button" class="green" onclick="saveToSlot()" id="btnSave">Save</button>
+        &nbsp;&nbsp;
+        <button type="button" class="orange" onclick="discardRecording()" id="btnCancel">Cancel</button>
+        <br />
+        <br />
+      </div>
+      <div class="card animationProgress"></div>
+    </div>
+
+    <div id="tab4" class="tab">
+      <div class="card" style="text-align: center">
+        <a href="/settings/device">Toaster Settings</a>
+        <br />
+        <br />
+        <hr />
+        <br />
+        <a href="/update">Update Toaster Firmware</a>
+        <br />
+        <br />
+        <a href="/password">Secure Device WiFi</a>
+        <br />
+        <br />
+        <a href="/network">Change WiFi Settings</a>
+        <br />
+        <br />
+        <a href="javascript:doRestart()">Restart/Resync</a>
+        <br />
+        <br />
+        <hr />
+        <br />
+        <a href="https://gpstartechnologies.github.io/GPStar-Core-Source/" target="_blank" onclick="alert('This external link requires an active internet connection.')">Official Documentation</a>
+        <br />
+        <br />
+        <a href="/swaggerui" target="_blank" onclick="alert('This page requires internet access to download required files.')">Web API Listing</a>
+      </div>
+
+      <div class="footer">
+        <span id="buildDate"></span>
+        <br />
+        <span id="audioInfo"></span>
+        <br />
+        <span id="wifiName"></span>
+        <br />
+        <span id="clientInfo"></span>
+        <br />
+        <span id="extWifi"></span>
+      </div>
+    </div>
+
+    <script type="application/javascript" src="/common.js"></script>
+    <script type="application/javascript" src="/index.js"></script>
+  </body>
+</html>

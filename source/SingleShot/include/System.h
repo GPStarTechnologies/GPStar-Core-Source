@@ -1,6 +1,6 @@
 /**
  *   GPStar Single-Shot Blaster
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com
  *                    & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -50,9 +50,10 @@ void barrelLightsOff() {
 
   i_pulse_step = 0;
 
-  // Turn off the barrel LED.
+  // Turn off the barrel LEDs.
+  auto& mgr = LightingManager::getInstance(CHAIN_SYSTEM);
   for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
-    system_leds[i] = getHueAsRGB(C_BLACK);
+    mgr.setPixelColor(i, C_BLACK);
   }
 
   // Turn off the device barrel tip LED.
@@ -75,8 +76,9 @@ void allLightsOff() {
   ventLightControl(0);
   ventTopLightControl(false);
 
-  // Clear all addressable LEDs by filling the array with black.
-  fill_solid(system_leds, CYCLOTRON_LED_COUNT + BARREL_LED_COUNT, CRGB::Black);
+  // Clear all addressable LEDs by filling the arrays with black.
+  LightingManager::getInstance(CHAIN_SYSTEM).lightsOff();
+  LightingManager::getInstance(CHAIN_VENT).lightsOff();
 
   if(!b_playing_music) {
     // If music is not playing, arm the power-on reminder LED system.
@@ -159,6 +161,8 @@ void checkRotaryEncoder() {
 }
 
 void systemPOST() {
+  // NOTE: This is the only code allowed to run with direct delay() calls to modify the
+  // timing of the LED sequences. All other code MUST use the animation task for timing.
   uint8_t i_delay = 100;
 
   // Play a sound to test the audio system.
@@ -180,11 +184,12 @@ void systemPOST() {
 
   if(b_rgb_vent_light) {
     // These are driven from the TopWhite LED pin.
-    vent_leds[0] = getHueAsRGB(C_WARM_WHITE);
-    FastLED[1].showLeds(255);
+    auto& mgr = LightingManager::getInstance(CHAIN_VENT);
+    mgr.setPixelColor(0, C_WARM_WHITE);
+    mgr.show();
     delay(i_delay);
-    vent_leds[1] = getHueAsRGB(C_WHITE);
-    FastLED[1].showLeds(255);
+    mgr.setPixelColor(1, C_WHITE);
+    mgr.show();
     delay(i_delay);
   }
   #ifndef ESP32
@@ -201,23 +206,26 @@ void systemPOST() {
   led_Tip.turnOn();
   delay(i_delay);
 
+  // Get LED pointer for barrel operations
+  auto& mgr = LightingManager::getInstance(CHAIN_SYSTEM);
+
   // Sequentially turn on all LEDs in the barrel.
   for(uint8_t i = 0; i < i_num_barrel_leds; i++) {
-    system_leds[i] = getHueAsRGB(C_BLUE);
-    FastLED[0].showLeds(255);
+    mgr.setPixelColor(i, C_BLUE);
+    mgr.show();
     delay(i_delay);
   }
 
   // Sequentially turn on all LEDs in the cyclotron.
   for(uint8_t i = 0; i < i_num_cyclotron_leds; i++) {
-    system_leds[i_cyclotron_led_start + i] = getHueAsRGB(C_RED);
-    FastLED[0].showLeds(255);
+    mgr.setPixelColor(i_cyclotron_led_start + i, C_RED);
+    mgr.show();
     delay(i_delay);
   }
 
   // Turn on the front barrel.
-  system_leds[i_barrel_led] = getHueAsRGB(C_WHITE);
-  FastLED[0].showLeds(255);
+  mgr.setPixelColor(i_barrel_led, C_WHITE);
+  mgr.show();
 
   delay(i_delay * 8);
 
@@ -549,6 +557,25 @@ void checkCyclotron() {
   }
 }
 
+#ifdef ESP32
+void sendInfraredTrigger(IR_TRIGGER_EVENT eventIndex) {
+  uint8_t entryIndex = IR_TRIGGERS[eventIndex].entryIndex;
+  if(entryIndex == IR_NULL_COMMAND) {
+    return;
+  }
+  if(irManager == nullptr) {
+    sendDebug("Unable to send configured infrared trigger: manager is unavailable.");
+    return;
+  }
+
+  JsonDocument result = irManager->sendCommand(entryIndex);
+  if(result["status"] != "success") {
+    const char* errorMessage = result["error"] | "Unknown infrared send error";
+    sendDebug(String("Configured infrared trigger failed: ") + errorMessage);
+  }
+}
+#endif
+
 void firePulseEffect() {
   if(i_pulse_step == 0) {
     // Force clear and reset of bargraph state.
@@ -564,62 +591,63 @@ void firePulseEffect() {
   i_pulse_step % 2 == 0 ? led_Tip.turnOn() : led_Tip.turnOff();
 
   // Primary blast.
+  auto& mgr = LightingManager::getInstance(CHAIN_SYSTEM);
   switch(i_pulse_step) {
     case 0:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED);
+      mgr.setPixelColor(i_barrel_led, C_RED);
     break;
     case 1:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED3);
+      mgr.setPixelColor(i_barrel_led, C_RED3);
     break;
     case 2:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED5);
+      mgr.setPixelColor(i_barrel_led, C_RED5);
     break;
     case 3:
-      system_leds[i_barrel_led] = getHueAsRGB(C_WHITE);
+      mgr.setPixelColor(i_barrel_led, C_WHITE);
     break;
     case 4:
-      system_leds[i_barrel_led] = getHueAsRGB(C_BLACK);
+      mgr.setPixelColor(i_barrel_led, C_BLACK);
 
       for(uint8_t i = 0; i < i_num_barrel_leds - 1; i++) {
-        system_leds[i] = getHueAsRGB(C_WHITE);
+        mgr.setPixelColor(i, C_WHITE);
       }
     break;
     case 5:
-      system_leds[i_barrel_led] = getHueAsRGB(C_WHITE);
+      mgr.setPixelColor(i_barrel_led, C_WHITE);
 
       for(uint8_t i = 0; i < i_num_barrel_leds - 1; i++) {
-        system_leds[i] = getHueAsRGB(C_BLACK);
+        mgr.setPixelColor(i, C_BLACK);
       }
     break;
     case 6:
-      system_leds[i_barrel_led] = getHueAsRGB(C_BLACK);
+      mgr.setPixelColor(i_barrel_led, C_BLACK);
 
       for(uint8_t i = 0; i < i_num_barrel_leds - 1; i++) {
-        system_leds[i] = getHueAsRGB(C_WHITE);
+        mgr.setPixelColor(i, C_WHITE);
       }
     break;
     case 7:
-      system_leds[i_barrel_led] = getHueAsRGB(C_WHITE);
+      mgr.setPixelColor(i_barrel_led, C_WHITE);
 
       for(uint8_t i = 0; i < i_num_barrel_leds - 1; i++) {
-        system_leds[i] = getHueAsRGB(C_BLACK);
+        mgr.setPixelColor(i, C_BLACK);
       }
     break;
     case 8:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED4);
+      mgr.setPixelColor(i_barrel_led, C_RED4);
     break;
     case 9:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED2);
+      mgr.setPixelColor(i_barrel_led, C_RED2);
     break;
     case 10:
-      system_leds[i_barrel_led] = getHueAsRGB(C_RED);
+      mgr.setPixelColor(i_barrel_led, C_RED);
     break;
     case 11:
-      system_leds[i_barrel_led] = getHueAsRGB(C_BLACK);
+      mgr.setPixelColor(i_barrel_led, C_BLACK);
     break;
     default:
       // This is an invalid state, so turn off all the LEDs.
-      system_leds[i_barrel_led] = getHueAsRGB(C_BLACK);
+      mgr.setPixelColor(i_barrel_led, C_BLACK);\
       led_Tip.turnOff();
     break;
   }
@@ -640,7 +668,8 @@ void firePulseEffect() {
 
   #ifdef ESP32
     // Trigger infrared after firing pulse ends; will only send as a Proton stream.
-    irManager->sendCommand(IR_CMD_FIRING, IR_STREAM_PROTON, gpstarBlaster.getPowerLevel(), IR_CMD_STREAM);
+    irManager->sendCommand(IR_DEVICE_FIRING, IR_STREAM_PROTON, gpstarBlaster.getPowerLevel(), IR_CMD_STREAM);
+    sendInfraredTrigger(IR_TRIGGER_FIRING_END);
   #endif
   }
 }
@@ -660,6 +689,8 @@ void checkGeneralTimers() {
 }
 
 void ventTopLightControl(bool b_on) {
+  auto& mgr = LightingManager::getInstance(CHAIN_VENT);
+
   if(!b_on) {
     #ifndef ESP32
     if(!b_rgb_vent_light) {
@@ -669,8 +700,8 @@ void ventTopLightControl(bool b_on) {
     #endif
 
     // Turn off if not off already.
-    if(vent_leds[1]) {
-      vent_leds[1] = getHueAsRGB(C_BLACK);
+    if(mgr.getPixelColor(1) != LED_RGB_BLACK) {
+      mgr.setPixelColor(1, C_BLACK);
       b_vent_lights_changed = true;
     }
   }
@@ -683,14 +714,16 @@ void ventTopLightControl(bool b_on) {
     #endif
 
     // Turn on if not on already.
-    if(!vent_leds[1]) {
-      vent_leds[1] = getHueAsRGB(C_WHITE);
+    if(mgr.getPixelColor(1) == LED_RGB_BLACK) {
+      mgr.setPixelColor(1, C_WHITE);
       b_vent_lights_changed = true;
     }
   }
 }
 
 void ventLightControl(uint8_t i_intensity) {
+  auto& mgr = LightingManager::getInstance(CHAIN_VENT);
+
   if(b_rgb_vent_light) {
     // Put in a check just to be sure the non-addressable pin stays off.
   #ifndef ESP32
@@ -700,10 +733,10 @@ void ventLightControl(uint8_t i_intensity) {
   #endif
 
     if(i_intensity < 20) {
-      vent_leds[0] = getHueAsRGB(C_BLACK);
+      mgr.setPixelColor(0, C_BLACK);
     }
     else {
-      vent_leds[0] = getHueAsRGB(C_WARM_WHITE, i_intensity);
+      mgr.setPixelColor(0, C_WARM_WHITE, i_intensity);
     }
 
     b_vent_lights_changed = true;
@@ -866,6 +899,10 @@ void modePulseStart() {
 
   ms_firing_pulse.start(i_firing_pulse);
   ms_semi_automatic_firing.start(i_semi_automatic_duration);
+
+#ifdef ESP32
+  sendInfraredTrigger(IR_TRIGGER_FIRING_START);
+#endif
 }
 
 // Check if we should fire, or if the device was turned off.
@@ -964,6 +1001,10 @@ void postActivation() {
 }
 
 void modeActivate() {
+  if(vuMeter->hasDisplayed()) {
+    vuMeter->clear();
+  }
+
   setPowerOnReminder(false);
 
   // The device was started while the top switch was already on, so let's put the device into startup error mode.

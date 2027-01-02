@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com
  *                         & Dustin Grau <dustin.grau@gmail.com>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -18,154 +18,206 @@
  *
  */
 
-var websocket;
-var statusInterval;
-var musicTrackStart = 0,
-  musicTrackMax = 0,
-  musicTrackCurrent = 0,
-  musicTrackList = [];
+let musicTrackStart = 0,
+    musicTrackMax = 0,
+    musicTrackCurrent = 0,
+    musicTrackList = [];
+
+// Initialize connection wrappers
+const wsClient = new WebSocketClient({
+  onMessage: onWSMessage
+});
+
+function onWSMessage(event) {
+  try {
+    updateEquipment(JSON.parse(event.data));
+  } catch (e) {
+    console.log(event.data);
+  }
+}
+
+const esManager = new EventSourceManager({
+  eventHandlers: {
+    'debug': (data) => {
+      if (data === undefined) return;
+      console.log("Debug: ", data);
+    },
+    'network': (data) => {
+      try {
+        updateNetworkInfo(JSON.parse(data));
+      } catch (e) {}
+    },
+    'vu': (data) => {
+      try {
+        updateMusicViz(JSON.parse(data), "#22c55e");
+      } catch (e) {}
+    },
+    'gyroCal': (data) => {
+      if (data === undefined) return;
+
+      var calData = {};
+      try {
+        calData = JSON.parse(data);
+      } catch (e) {}
+
+      // Update the calibration time remaining.
+      timeRemaining = parseFloat(calData.t ?? 0).toFixed(2);
+      getEl("gyroCounter").innerHTML = timeRemaining + "s remaining";
+    },
+    'magCal': (data) => {
+      if (data === undefined) return;
+
+      var calData = {};
+      try {
+        calData = JSON.parse(data);
+      } catch (e) {}
+
+      // Update the calibration coverage percentage.
+      lastCoverage = parseFloat(calData.c ?? 0);
+      if (lastCoverage > 0) {
+        setHtml("coverage", `${formatFloat(lastCoverage)}%`);
+      }
+
+      // Report any status messages sent from the calibration process.
+      if (calData.s && calData.s != "") {
+        setHtml("deviceStatus", calData.s || "");
+      }
+
+      // Display the last added sample for reference.
+      if (calData.v && (calData.v || []).length == 3) {
+        setHtml("magX", `${formatFloat(calData.v[0] ?? 0)}&micro;T`);
+        setHtml("magY", `${formatFloat(calData.v[1] ?? 0)}&micro;T`);
+        setHtml("magZ", `${formatFloat(calData.v[2] ?? 0)}&micro;T`);
+      }
+
+      // Process enhanced bin distribution data for coverage analysis
+      if (calData.e && calData.a) {
+        updateElevationChart(calData.e);
+        updateAzimuthChart(calData.a);
+        updateDistributionStats(calData.e, calData.a);
+        updateUserFeedback(calData.e, calData.a, lastCoverage);
+      }
+
+      // Update existing 3D visualization with coordinate points, when available.
+      if (calibration3D && (calData.p || []).length > 0) {
+        calibration3D.setPoints(calData.p);
+      } else if (!calibration3D && (calData.p || []).length > 0) {
+        console.info("[magCal] calibration3D not initialized, attempting initialization...");
+        init3D();
+      }
+    },
+    'telemetry': (data) => {
+      var obj = {};
+      try {
+        obj = JSON.parse(data);
+      } catch (e) {}
+
+      // Update the HTML elements with the telemetry data
+      setHtml("gyroX", `${formatFloat(obj.gX ?? 0)}&deg;/s`);
+      setHtml("gyroY", `${formatFloat(obj.gY ?? 0)}&deg;/s`);
+      setHtml("gyroZ", `${formatFloat(obj.gZ ?? 0)}&deg;/s`);
+      setHtml("accelX", `${formatFloat(obj.aX ?? 0)}m/s<sup>2</sup>`);
+      setHtml("accelY", `${formatFloat(obj.aY ?? 0)}m/s<sup>2</sup>`);
+      setHtml("accelZ", `${formatFloat(obj.aZ ?? 0)}m/s<sup>2</sup>`);
+      setHtml("roll", `${formatFloat(obj.roll ?? 0)}&deg;`);
+      setHtml("pitch", `${formatFloat(obj.pitch ?? 0)}&deg;`);
+      setHtml("yaw", formatFloat(obj.yaw ?? 0) + "&deg;");
+      setHtml("gForce", `${formatFloat(obj.gForce ?? 0)}`);
+      setHtml("angVel", `${formatFloat(obj.angVel ?? 0)}&deg;/s`);
+      setHtml("shaken", `&nbsp;&nbsp;&nbsp;${obj.shaken ? "&oplus;" : "&mdash;"}`);
+      setHtml("magX", `${formatFloat(obj.mX ?? 0)}&micro;T`);
+      setHtml("magY", `${formatFloat(obj.mY ?? 0)}&micro;T`);
+      setHtml("magZ", `${formatFloat(obj.mZ ?? 0)}&micro;T`);
+
+      // Proceed with updating the rendered scene if all objects are present.
+      if (telemetry3D && telemetry3D.mesh) {
+        // Use quaternion (x,y,z,w) calculations for more accurate orientation and avoid gimbal lock.
+        // Map accordingly from device to view: Pitch (Y) -> X, Yaw (Z) -> Y, Roll (X) -> Z.
+        telemetry3D.setQuaternion(-obj.qY, -obj.qZ, obj.qX, obj.qW);
+
+        // Convert roll, pitch, and yaw from degrees to radians for Three.js
+        var rollRads = ((obj.roll ?? 0) * Math.PI) / 180;
+        var pitchRads = ((obj.pitch ?? 0) * Math.PI) / 180;
+        var yawRads = ((obj.yaw ?? 0) * Math.PI) / 180;
+
+        // Move camera behind the object based on yaw
+        const radius = 200; // Distance from object, adjust as needed
+        telemetry3D.setCameraPosition(
+          Math.sin(yawRads) * radius,
+          Math.sin(pitchRads) * radius,
+          Math.cos(yawRads) * radius,
+        );
+      } else if (!telemetry3D) {
+        console.info("[telemetry] telemetry3D not initialized, attempting initialization...");
+        init3D();
+      } else if (!telemetry3D.mesh) {
+        console.debug("[telemetry] telemetry3D.mesh not yet loaded (STL geometry still loading)");
+      }
+    }
+  }
+});
+
+window.addEventListener("load", onLoad);
 
 function onLoad(event) {
   document.getElementsByClassName("tablinks")[0].click();
   hideEl("calInfo"); // Hide the calibration coverage info.
   disableSensorButtons(); // Set button states by default.
+  startMusicViz(); // Start the VU meter animation.
   getDevicePrefs(); // Get all preferences.
   getNetworkInfo(); // Get networking info.
-  initWebSocket(); // Open the WebSocket.
   getStatus(updateEquipment); // Get status immediately.
   init3D(); // Initialize 3D representations.
-}
+  wsClient.connect(); // Open the WebSocket.
+  esManager.connect(); // Start EventSource connection.
 
-function initWebSocket() {
-  console.log("Attempting to open a WebSocket connection...");
-  let gateway = "ws://" + window.location.hostname + "/ws";
-  websocket = new WebSocket(gateway);
-  websocket.onopen = onOpen;
-  websocket.onclose = onClose;
-  websocket.onmessage = onMessage;
-  doHeartbeat();
-}
-
-function doHeartbeat() {
-  if (websocket.readyState == websocket.OPEN) {
-    websocket.send("heartbeat"); // Send a specific message.
-  }
-  getNetworkInfo(); // Refresh network statistics.
-  setTimeout(doHeartbeat, 8000);
-}
-
-function onOpen(event) {
-  console.log("WebSocket connection opened");
-
-  // Clear the automated status interval timer.
-  clearInterval(statusInterval);
-}
-
-function onClose(event) {
-  console.log("WebSocket connection closed");
-  setTimeout(initWebSocket, 1000);
-
-  // Fallback for when WebSocket is unavailable.
-  if (!statusInterval) {
-    statusInterval = setInterval(function () {
-      getStatus(updateEquipment); // Check for status every X seconds
-    }, 1000);
-  }
-}
-
-function onMessage(event) {
-  if (isJsonString(event.data)) {
-    // If JSON, use as status update.
-    updateEquipment(JSON.parse(event.data));
-  } else {
-    // Anything else gets sent to console.
-    console.log(event.data);
-  }
+  // Cleanup on page unload
+  window.addEventListener("beforeunload", () => {
+    wsClient.disconnect();
+    esManager.disconnect();
+  });
 }
 
 function getDevicePrefs() {
   // This is updated once per page load as it is not subject to frequent changes.
-  var xhttp = new XMLHttpRequest();
-  xhttp.onreadystatechange = function () {
-    if (this.readyState == 4 && this.status >= 200 && this.status < 300) {
-      var jObj = JSON.parse(this.responseText);
-      if (jObj) {
-        if (jObj.songList && jObj.songList != "") {
-          musicTrackList = jObj.songList.split("\n");
-          updateTrackListing();
-        }
-
-        // Device Info
-        setHtml("buildDate", "Build: " + (jObj.buildDate || ""));
-
-        switch (jObj.audioVersion ?? 0) {
-          case 0:
-            setHtml("audioInfo", "No Audio Detected");
-            break;
-          case 1:
-            setHtml("audioInfo", "WAV Trigger");
-            break;
-          case 100:
-            setHtml("audioInfo", "GPStar Audio Firmware: v100");
-            break;
-          default:
-            setHtml("audioInfo", "GPStar Audio Firmware: v" + (jObj.audioVersion || ""));
-            break;
-        }
-
-        // microSD Warnings
-        if (Boolean(jObj.audioCorrupt)) {
-          alert("Corruption has been detected on the microSD card. Please reformat the card as FAT32 and reload audio files.");
-        } else if (Boolean(jObj.audioOutdated)) {
-          // The file count on the microSD card does not match firmware; alert the user.
-          alert("Contents of microSD card do not match current firmware. Please make sure to update your microSD cards after updating firmware.");
-        }
+  xhrHelper.get("/config/device", (jObj) => {
+    if (jObj) {
+      if (jObj.songList && jObj.songList != "") {
+        musicTrackList = jObj.songList.split("\n");
+        updateTrackListing();
       }
-    } else if (this.readyState == 4) {
-      // Handle error responses
-      handleStatus(this.responseText);
-    }
-  };
-  xhttp.open("GET", "/config/device", true);
-  xhttp.send();
-}
 
-function getNetworkInfo() {
-  // Fetch network configuration and statistics from dedicated endpoint.
-  var xhttp = new XMLHttpRequest();
-  xhttp.onreadystatechange = function () {
-    if (this.readyState == 4 && this.status >= 200 && this.status < 300) {
-      var jObj = JSON.parse(this.responseText);
-      if (jObj) {
-        // Display local AP network name
-        if (jObj.localAP && jObj.localAP.ssid) {
-          setHtml("wifiName", "Private Network: " + jObj.localAP.ssid);
-        }
+      // Device Info
+      setHtml("buildDate", `Build: ${jObj.buildDate || ""}`);
 
-        // Display client counts
-        var clientText = "AP Clients: " + (jObj.apClients ?? 0) + " / WebSocket Clients: " + (jObj.wsClients ?? 0);
-        setHtml("clientInfo", clientText);
-
-        // Display external WiFi info if connected
-        if (jObj.extWifi && jObj.extWifi.enabled && jObj.extWifi.connected) {
-          var extInfo = jObj.extWifi.ssid + ": " + jObj.extWifi.address + " / " + jObj.extWifi.subnet;
-          setHtml("extWifi", extInfo);
-        } else {
-          setHtml("extWifi", ""); // Clear if not connected
-        }
+      switch (jObj.audioVersion ?? 0) {
+        case 0:
+          setHtml("audioInfo", "No Audio Detected");
+          break;
+        case 1:
+          setHtml("audioInfo", "WAV Trigger");
+          break;
+        case 100:
+          setHtml("audioInfo", "GPStar Audio Firmware: v100");
+          break;
+        default:
+          setHtml("audioInfo", `GPStar Audio Firmware: v${jObj.audioVersion || ""}`);
+          break;
       }
-    } else if (this.readyState == 4) {
-      // Handle error responses
-      console.log("Failed to fetch network info:", this.responseText);
+
+      // microSD Warnings
+      if (Boolean(jObj.audioCorrupt)) {
+        alert("Corruption has been detected on the microSD card. Please reformat the card as FAT32 and reload audio files.");
+      } else if (Boolean(jObj.audioOutdated)) {
+        // The file count on the microSD card does not match firmware; alert the user.
+        alert("Contents of microSD card do not match current firmware. Please make sure to update your microSD cards after updating firmware.");
+      }
     }
-  };
-  xhttp.open("GET", "/wifi/status", true);
-  xhttp.send();
+  });
 }
 
 function removeOptions(selectElement) {
-  var i,
-    len = selectElement.options.length - 1;
+  var i, len = selectElement.options.length - 1;
   for (i = len; i >= 0; i--) {
     selectElement.remove(i);
   }
@@ -193,9 +245,9 @@ function updateTrackListing() {
 
         trackName = musicTrackList[trackNum] || "";
         if (trackName != "") {
-          opt.appendChild(document.createTextNode("#" + i + " " + trackName));
+          opt.appendChild(document.createTextNode(`#${i} ${trackName}`));
         } else {
-          opt.appendChild(document.createTextNode("Track #" + i));
+          opt.appendChild(document.createTextNode(`Track #${i}`));
         }
 
         trackList.appendChild(opt); // Add the option.
@@ -284,7 +336,11 @@ function updateEquipment(jObj) {
     // Music Playback Status
     if (jObj.musicPlaying && !jObj.musicPaused) {
       // If music is playing (but not paused), show that status.
-      setHtml("playbackStatus", "Music Playing");
+      if (jObj.musicTitle != "") {
+        setHtml("playbackStatus", "Playing: " + jObj.musicTitle);
+      } else {
+        setHtml("playbackStatus", "Music Playing");
+      }
     } else if (jObj.musicPaused) {
       // If music is playing AND paused, show that status.
       setHtml("playbackStatus", "Music Paused");
@@ -292,6 +348,13 @@ function updateEquipment(jObj) {
       // If no music is playing or paused, show a default message.
       setHtml("playbackStatus", "No Music Playing");
     }
+
+    // Clear the meter when music is not playing.
+    if (!jObj.musicPlaying || jObj.musicPaused) {
+      clearMusicViz();
+    }
+
+    // Update the toggle states for looping/shuffling.
     setToggle("toggleLoop", jObj.musicLooping);
     setToggle("toggleShuffle", jObj.musicShuffled);
 
@@ -321,9 +384,12 @@ function parentHeight(elem) {
 class Telemetry3DView {
   constructor(domId, geometryUrl) {
     this.el = document.getElementById(domId);
+    console.debug("[Telemetry3DView] DOM element found:", this.el);
+    
     this.width = parentWidth(this.el);
     this.height = parentHeight(this.el);
     this.aspect = this.width / this.height;
+    console.debug("[Telemetry3DView] Canvas size:", this.width + "x" + this.height);
 
     // Create the scene with a transparent background.
     this.scene = new THREE.Scene();
@@ -332,7 +398,9 @@ class Telemetry3DView {
     // Set up renderer with a transparent background
     this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
     this.renderer.setSize(this.width, this.height);
+    console.debug("[Telemetry3DView] WebGL renderer created, canvas appending to DOM...");
     this.el.appendChild(this.renderer.domElement);
+    console.debug("[Telemetry3DView] Canvas appended to DOM");
 
     // Add lights to the scene for realistic shading and visibility.
     // HemisphereLight simulates ambient light from the sky and ground, providing soft global illumination.
@@ -350,11 +418,17 @@ class Telemetry3DView {
     // this.scene.add(axesHelper);
 
     // Load geometry from raw (binary) STL file via fetch.
+    console.debug("[Telemetry3DView] Starting STL fetch from:", geometryUrl);
     fetch(geometryUrl)
-      .then((res) => res.arrayBuffer())
+      .then((res) => {
+        console.debug("[Telemetry3DView] STL fetch response received, status:", res.status);
+        return res.arrayBuffer();
+      })
       .then((buffer) => {
+        console.debug("[Telemetry3DView] STL buffer loaded, size:", buffer.byteLength, "bytes");
         const loader = new THREE.STLLoader();
         const geometry = loader.parse(buffer);
+        console.debug("[Telemetry3DView] STL parsed successfully");
 
         // Center the geometry itself so the mesh rotates around its center
         geometry.computeBoundingBox();
@@ -369,6 +443,7 @@ class Telemetry3DView {
         const material = new THREE.MeshLambertMaterial({color: 0x00a000});
         this.mesh = new THREE.Mesh(geometry, material);
         this.scene.add(this.mesh);
+        console.debug("[Telemetry3DView] Mesh created and added to scene");
 
         // Calculate the frustum (conical viewing volume) and scale to fit the mesh comfortably.
         // This volume is shaped like a truncated pyramid with its apex at the camera's position.
@@ -398,6 +473,9 @@ class Telemetry3DView {
         // Camera positioning using the center of the mesh as the focal point
         this.camera.lookAt(new THREE.Vector3());
         this.render();
+      })
+      .catch((error) => {
+        console.error("[Telemetry3DView] Failed to load STL geometry:", error);
       });
   }
 
@@ -410,6 +488,8 @@ class Telemetry3DView {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(this.width, this.height);
       this.renderer.render(this.scene, this.camera);
+    } else {
+      console.warn("[Telemetry3DView.render] Cannot render - scene:", !!this.scene, "camera:", !!this.camera);
     }
   }
 
@@ -418,6 +498,8 @@ class Telemetry3DView {
     if (this.mesh) {
       this.mesh.quaternion.set(qx, qy, qz, qw);
       this.render();
+    } else {
+      console.warn("[Telemetry3DView.setQuaternion] Mesh not available yet");
     }
   }
 
@@ -427,6 +509,8 @@ class Telemetry3DView {
       this.camera.position.set(x, y, z);
       this.camera.lookAt(0, 0, 0);
       this.render();
+    } else {
+      console.warn("[Telemetry3DView.setCameraPosition] Camera not available");
     }
   }
 }
@@ -434,9 +518,12 @@ class Telemetry3DView {
 class Calibration3DView {
   constructor(domId) {
     this.el = document.getElementById(domId);
+    console.debug("[Calibration3DView] DOM element found:", this.el);
+    
     this.width = parentWidth(this.el);
     this.height = parentHeight(this.el);
     this.aspect = this.width / this.height;
+    console.debug("[Calibration3DView] Canvas size:", this.width + "x" + this.height);
 
     // Create the scene with a transparent background.
     this.scene = new THREE.Scene();
@@ -445,7 +532,9 @@ class Calibration3DView {
     // Set up renderer with antialiasing and alpha for transparency
     this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
     this.renderer.setSize(this.width, this.height);
+    console.debug("[Calibration3DView] WebGL renderer created, canvas appending to DOM...");
     this.el.appendChild(this.renderer.domElement);
+    console.debug("[Calibration3DView] Canvas appended to DOM");
 
     // Add lights to the scene for realistic shading and visibility.
     // HemisphereLight simulates ambient light from the sky and ground, providing soft global illumination.
@@ -495,7 +584,10 @@ class Calibration3DView {
       this.camera.aspect = this.aspect;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(this.width, this.height);
+      console.debug("[Calibration3DView.render] Rendering frame");
       this.renderer.render(this.scene, this.camera);
+    } else {
+      console.warn("[Calibration3DView.render] Cannot render - scene:", !!this.scene, "camera:", !!this.camera);
     }
   }
 
@@ -546,6 +638,7 @@ class Calibration3DView {
       }
     }
 
+    console.debug("[Calibration3DView.setPoints] Calling render");
     this.render();
   }
 
@@ -614,172 +707,48 @@ function formatFloat(value) {
 
 let lastCoverage = 0;
 
-if (!!window.EventSource) {
-  // Create events for the sensor readings.
-  var source = new EventSource("/events");
-
-  source.addEventListener(
-    "open",
-    function (e) {
-      console.log("Server-Side Events connected");
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "error",
-    function (e) {
-      if (e.target.readyState != EventSource.OPEN) {
-        console.log("Server-Side Events disconnected");
-      }
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "debug",
-    function (e) {
-      if (e.data === undefined) return;
-      console.log("Debug: ", e.data);
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "gyroCal",
-    function (e) {
-      if (e.data === undefined) return;
-
-      var calData = {}; // Always begin with an empty object.
-      try {
-        calData = JSON.parse(e.data); // Basic JSON with timer information
-      } catch (e) {}
-
-      // Update the calibration time remaining.
-      timeRemaining = parseFloat(calData.t ?? 0).toFixed(2);
-      getEl("gyroCounter").innerHTML = timeRemaining + "s remaining";
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "magCal",
-    function (e) {
-      if (e.data === undefined) return;
-
-      var calData = {}; // Always begin with an empty object.
-      try {
-        calData = JSON.parse(e.data); // Enhanced JSON with coverage, points, and bin distributions
-      } catch (e) {}
-
-      // Update the calibration coverage percentage.
-      lastCoverage = parseFloat(calData.c ?? 0);
-      if (lastCoverage > 0) {
-        setHtml("coverage", formatFloat(lastCoverage) + "%");
-      }
-
-      // Report any status messages sent from the calibration process.
-      if (calData.s && calData.s != "") {
-        setHtml("deviceStatus", calData.s || "");
-      }
-
-      // Display the last added sample for reference.
-      if (calData.v && (calData.v || []).length == 3) {
-        setHtml("magX", formatFloat(calData.v[0] ?? 0) + "&micro;T");
-        setHtml("magY", formatFloat(calData.v[1] ?? 0) + "&micro;T");
-        setHtml("magZ", formatFloat(calData.v[2] ?? 0) + "&micro;T");
-      }
-
-      // Process enhanced bin distribution data for coverage analysis
-      // Purpose: Update elevation and azimuth coverage visualizations with real-time data
-      if (calData.e && calData.a) {
-        updateElevationChart(calData.e); // Update vertical coverage bar chart
-        updateAzimuthChart(calData.a); // Update horizontal coverage circular chart
-        updateDistributionStats(calData.e, calData.a); // Update numerical coverage displays
-        updateUserFeedback(calData.e, calData.a, lastCoverage); // Provide user feedback
-      }
-
-      // Update existing 3D visualization with coordinate points, when available.
-      if (calibration3D && (calData.p || []).length > 0) {
-        calibration3D.setPoints(calData.p);
-      }
-    },
-    false,
-  );
-
-  source.addEventListener(
-    "telemetry",
-    function (e) {
-      var obj = {};
-      try {
-        obj = JSON.parse(e.data);
-      } catch (e) {}
-
-      // Update the HTML elements with the telemetry data
-      setHtml("gyroX", formatFloat(obj.gX ?? 0) + "&deg;/s");
-      setHtml("gyroY", formatFloat(obj.gY ?? 0) + "&deg;/s");
-      setHtml("gyroZ", formatFloat(obj.gZ ?? 0) + "&deg;/s");
-      setHtml("accelX", formatFloat(obj.aX ?? 0) + "m/s<sup>2</sup>");
-      setHtml("accelY", formatFloat(obj.aY ?? 0) + "m/s<sup>2</sup>");
-      setHtml("accelZ", formatFloat(obj.aZ ?? 0) + "m/s<sup>2</sup>");
-      setHtml("roll", formatFloat(obj.roll ?? 0) + "&deg;");
-      setHtml("pitch", formatFloat(obj.pitch ?? 0) + "&deg;");
-      setHtml("yaw", formatFloat(obj.yaw ?? 0) + "&deg;");
-      setHtml("gForce", formatFloat(obj.gForce ?? 0) + "");
-      setHtml("angVel", formatFloat(obj.angVel ?? 0) + "&deg;/s");
-      setHtml("shaken", "&nbsp;&nbsp;&nbsp;" + (obj.shaken ? "&oplus;" : "&mdash;"));
-      setHtml("magX", formatFloat(obj.mX ?? 0) + "&micro;T");
-      setHtml("magY", formatFloat(obj.mY ?? 0) + "&micro;T");
-      setHtml("magZ", formatFloat(obj.mZ ?? 0) + "&micro;T");
-
-      // Proceed with updating the rendered scene if all objects are present.
-      if (telemetry3D && telemetry3D.mesh) {
-        // Change cube rotation after checking for the available data (quaternion preferred).
-        // This uses a right-handed coordinate system with X (right), Y (up), and Z (towards viewer).
-        // Map accordingly from device to view: Pitch (Y) -> X, Yaw (Z) -> Y, Roll (X) -> Z.
-
-        // Use quaternion (x,y,z,w) calculations for more accurate orientation and avoid gimbal lock.
-        telemetry3D.setQuaternion(-obj.qY, -obj.qZ, obj.qX, obj.qW);
-
-        // Convert roll, pitch, and yaw from degrees to radians for Three.js
-        var rollRads = ((obj.roll ?? 0) * Math.PI) / 180;
-        var pitchRads = ((obj.pitch ?? 0) * Math.PI) / 180;
-        var yawRads = ((obj.yaw ?? 0) * Math.PI) / 180;
-
-        // Move camera behind the object based on yaw
-        const radius = 200; // Distance from object, adjust as needed
-        const camX = radius * Math.sin(yawRads);
-        const camZ = radius * Math.cos(yawRads);
-        if (telemetry3D.size) {
-          // Keep Y fixed just above the Z plane for a slight downward angle
-          telemetry3D.setCameraPosition(camX, telemetry3D.size.y * 2, camZ);
-        } else {
-          telemetry3D.setCameraPosition(camX, 0, camZ); // Keep Y fixed at 0 if size is not available
-        }
-      }
-    },
-    false,
-  );
-}
-
 // Instances for each visualization
 let telemetry3D, calibration3D;
 
+// Semaphore to prevent concurrent init3D calls
+let init3DInProgress = false;
+
 // Initialize both visualizations
 function init3D() {
-  telemetry3D = new Telemetry3DView("3Dtelemetry", "/geometry.stl");
-  calibration3D = new Calibration3DView("3Dcalibration");
+  // Prevent concurrent initialization attempts
+  if (init3DInProgress) {
+    return;
+  }
+
+  console.debug("[init3D] Starting 3D visualization initialization...");
+
+  // Verify Three.js is available
+  if (typeof THREE === "undefined") {
+    console.warn("[init3D] Waiting for Three.js library to load...");
+    return;
+  }
+  
+  // Verify DOM elements exist
+  const telemetryEl = document.getElementById("vizTelemetry");
+  const calibrationEl = document.getElementById("vizCalibration");
+
+  if (!telemetryEl || !calibrationEl) {
+    console.warn("[init3D] Waiting for DOM elements...");
+    return;
+  } 
+
+  // All prerequisites met, set the flag to indicate object creation in progress.
+  init3DInProgress = true;
+  telemetry3D = new Telemetry3DView("vizTelemetry", "/geometry.stl");
+  calibration3D = new Calibration3DView("vizCalibration");
+  init3DInProgress = false;
+  console.debug("[init3D] Both 3D visualizations initialized");
 }
 
 // Delay the onLoad event until all necessary JS has been loaded
 window.addEventListener("load", onLoad);
 
 /** API Commands **/
-
-function triggerInfrared() {
-  // Trigger an IR signal as sent by the PKE meter.
-  sendCommand("/infrared/signal?type=ghostintrap");
-}
 
 function doGyroCalibration() {
   if (confirm("Ready to start gyroscope calibration?")) {
@@ -1069,6 +1038,6 @@ function updateUserFeedback(elevationBins, azimuthBins, overallCoverage) {
     statusElement.innerHTML = statusMessage;
     statusElement.className = statusClass;
   } catch (error) {
-    console.log("Error updating coverage status: " + error.message);
+    console.error("Error updating coverage status: " + error.message);
   }
 }

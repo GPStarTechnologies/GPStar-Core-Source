@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2024-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2024-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -131,9 +131,9 @@ struct PowerMeter {
   float RawPower = 0;     // W - Calculation of power based on raw V*A values (non-smoothed)
   float AvgPower = 0;     // A - Running average from the RawPower value (smoothed)
   uint16_t PowerReadDelay = 20; // How often (ms) to read levels for changes
-  unsigned long LastRead = 0;     // Used to calculate Ah consumed since battery power-on
-  unsigned long ReadTick = 0;     // Difference of current read time - last read
-  millisDelay ReadTimer;          // Timer for reading latest values from power meter
+  unsigned long LastRead = 0;   // Used to calculate Ah consumed since battery power-on
+  unsigned long ReadTick = 0;   // Difference of current read time - last read
+  millisDelay ReadTimer;        // Timer for reading latest values from power meter
 };
 
 // Create instances of the PowerMeter object.
@@ -142,7 +142,7 @@ PowerMeter packReading;
 
 // Forward function declarations.
 void packStartup(bool fullStartup);
-void wandFiring();
+void wandFiring(uint16_t i_firing_mode = 1);
 void wandStoppedFiring(bool playSounds = true);
 void cyclotronSpeedRevert();
 void packOverheatingStart();
@@ -165,7 +165,7 @@ void powerMeterInit() {
 
   uint8_t i_monitor_status = monitor.begin();
 
-  sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
+  //sendDebug(String(F("Power Meter Result: ")) + String(i_monitor_status));
 
   if(i_monitor_status == 0) {
     // Result of 0 indicates no problems from device detection.
@@ -341,17 +341,10 @@ void doPackPowerReading() {
  *   - Standard technique for time-series analysis
  */
 
-// Take actions based on current power state, specifically when there is no GPStar Neutrona Wand connected.
-void updateWandPowerState() {
-  static uint8_t si_update; // Static var to keep up with update requests for responding to the latest readings.
-  si_update = (si_update + 1) % 20; // Keep a count of updates, rolling over every 20th time.
-
-  // Every X updates send the averaged, stable value which would determine a state change.
-  // This is called whenever the power meter is available--for wand hot-swapping purposes.
-  // Data is sent as integer so this is sent multiplied by 100 to get 2 decimal precision.
-  if(si_update == 0) {
-    f_wand_amps = f_sliding_window[19] * 100;
-    attenuatorSerialSend(A_WAND_POWER_AMPS, f_wand_amps);
+// Take actions based on current power state, but only when there is a stock Haslab Neutrona Wand connected.
+void applyPowerStateActions() {
+  if(packConfig.liteDevice != HASLAB_WAND) {
+    return; // Guard against executing changes when a non-stock wand is attached.
   }
 
   // Handle packside overheat sequence.
@@ -437,7 +430,7 @@ void updateWandPowerState() {
         b_wand_overheated = false;
 
         // Fake a full-power proton stream setting to the Attenuator
-        attenuatorSerialSend(A_POWER_LEVEL_5);
+        attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
         attenuatorSerialSend(A_SET_STREAM_MODE, (uint8_t)PROTON);
 
         // Tell the Attenuator the pack is powered on
@@ -514,12 +507,12 @@ void updateWandPowerState() {
           if(gpstarPack.getSystemTheme() == SYSTEM_1989 && gpstarPack.getPowerLevel() != LEVEL_4) {
             // In GB2 mode, switch to PL4 for unique GB2 firing sound.
             gpstarPack.setPowerLevel(LEVEL_4);
-            attenuatorSerialSend(A_POWER_LEVEL_4);
+            attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_4);
           }
           else if(gpstarPack.getSystemTheme() != SYSTEM_1989 && gpstarPack.getPowerLevel() != MAX_POWER_LEVEL) {
             // Make sure we are back in PL5 otherwise.
             gpstarPack.setPowerLevel(LEVEL_5);
-            attenuatorSerialSend(A_POWER_LEVEL_5);
+            attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
           }
           f_idle_value = f_sliding_window[0];
           b_firing_intensify = true;
@@ -538,6 +531,21 @@ void updateWandPowerState() {
         }
       }
     }
+  }
+}
+
+// Read the latest wand power data and report as necessary to connected devices.
+void updateWandPowerState() {
+  const uint8_t i_update_interval = (packConfig.liteDevice == HASLAB_WAND) ? 20 : 40;
+  static uint8_t si_update; // Static var to keep up with update requests for responding to the latest readings.
+  si_update = (si_update + 1) % i_update_interval; // Keep a count of updates, rolling over at the selected interval.
+
+  // Every X updates send the averaged, stable value which would determine a state change.
+  // This is called whenever the power meter is available--for wand hot-swapping purposes.
+  // Data is sent as integer so this is sent multiplied by 100 to get 2 decimal precision.
+  if(si_update == 0) {
+    f_wand_amps = f_sliding_window[19] * 100;
+    attenuatorSerialSend(A_WAND_POWER_AMPS, f_wand_amps);
   }
 }
 
@@ -593,11 +601,17 @@ void wandPowerDisplay() {
 // Check the available timers for reading power meter data.
 void checkPowerMeter() {
   if(wandReading.ReadTimer.justFinished()) {
+    doWandPowerReading(); // Get latest V/A readings.
+    updateWandPowerState(); // Send data to other devices.
+
     // Only perform GPStar Lite functions if a GPStar Neutrona Wand is not connected/syncing.
     if(WAND_CONN_STATE != WAND_CONNECTED && WAND_CONN_STATE != WAND_SYNCING) {
-      doWandPowerReading(); // Get latest V/A readings.
-      wandPowerDisplay(); // Show values on serial plotter.
-      updateWandPowerState(); // Take action on V/A values.
+      wandPowerDisplay(); // Report values to a serial plotter, when activated.
+
+      // Take appropriate action only when a Haslab wand is set as the attached device.
+      if(packConfig.liteDevice == HASLAB_WAND) {
+        applyPowerStateActions();
+      }
     }
     else {
       // If previously started via the power meter but a GPStar wand is connected,
@@ -607,7 +621,7 @@ void checkPowerMeter() {
         b_pack_started_by_meter = false;
         PACK_ACTION_STATE = ACTION_OFF;
         attenuatorSerialSend(A_WAND_OFF);
-        attenuatorSerialSend(A_POWER_LEVEL_5);
+        attenuatorSerialSend(A_SET_POWER_LEVEL, LEVEL_5);
         attenuatorSerialSend(A_WAND_POWER_AMPS, 0);
       }
     }

@@ -13,76 +13,16 @@
 			"path": "scripts"
 		},
 		{
-			"name": "SharedLib-Communication",
-			"path": "source/SharedLib/Communication"
+			"name": "Shared Libraries",
+			"path": "source/SharedLib"
 		},
 		{
-			"name": "SharedLib-DeviceState",
-			"path": "source/SharedLib/DeviceState"
+			"name": "Devices",
+			"path": "source"
 		},
 		{
-			"name": "SharedLib-InfraredManager",
-			"path": "source/SharedLib/InfraredManager"
-		},
-		{
-			"name": "SharedLib-Lighting",
-			"path": "source/SharedLib/Lighting"
-		},
-		{
-			"name": "SharedLib-MagCalibration",
-			"path": "source/SharedLib/MagCalibration"
-		},
-		{
-			"name": "SharedLib-ShuffleMusic",
-			"path": "source/SharedLib/ShuffleMusic"
-		},
-		{
-			"name": "SharedLib-WebAssets",
-			"path": "source/SharedLib/WebAssets"
-		},
-		{
-			"name": "SharedLib-WebRouter",
-			"path": "source/SharedLib/WebRouter"
-		},
-		{
-			"name": "SharedLib-WirelessManager",
-			"path": "source/SharedLib/WirelessManager"
-		},
-		{
-			"name": "Attenuator",
-			"path": "source/Attenuator"
-		},
-		{
-			"name": "ProtonPack",
-			"path": "source/ProtonPack"
-		},
-		{
-			"name": "NeutronaWand",
-			"path": "source/NeutronaWand"
-		},
-		{
-			"name": "GhostTrapBase",
-			"path": "source/GhostTrapBase"
-		},
-		{
-			"name": "GhostTrapCartridge",
-			"path": "source/GhostTrapCartridge"
-		},
-		{
-			"name": "SingleShot",
-			"path": "source/SingleShot"
-		},
-		{
-			"name": "BeltGizmo",
-			"path": "source/BeltGizmo"
-		},
-		{
-			"name": "StreamEffects",
-			"path": "source/StreamEffects"
-		},
-		{
-			"name": "PSTT",
-			"path": "source/PSTT"
+			"name": "Sounds",
+			"path": "../GPStar-Sounds"
 		}
 	],
 	"settings": {
@@ -98,11 +38,14 @@
 		},
 		"files.exclude": {
 			"**/.pio": true,
-			"**/.platformio": true
+			"**/.platformio": true,
+			"**/SharedLib": true,
+			"**/TemplateESP32S3": true
 		},
 		"search.exclude": {
 			"**/.pio/**": true,
-			"**/.platformio/**": true
+			"**/.platformio/**": true,
+			"**/TemplateESP32S3": true
 		},
 		"files.watcherExclude": {
 			"**/.pio/**": true,

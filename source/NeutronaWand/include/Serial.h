@@ -1,6 +1,6 @@
 /**
  *   GPStar Neutrona Wand - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,7 +23,9 @@
 #ifdef ESP32
 void restartWireless(); // From Webhandler.h
 void shutdownWireless(); // From Webhandler.h
+void sendMusicVU(uint8_t i_vu, uint8_t i_zone, uint8_t i_position); // From Webhandler.h
 #endif
+void handlePacket(uint8_t i_packet_type);
 void toggleStandaloneMode(bool); // From System.h
 
 /*
@@ -48,22 +50,20 @@ SerialTransfer packComs;
 // Command and Message Data Packets
 struct CommandPacket sendCmd;
 struct CommandPacket recvCmd;
-struct MessagePacket sendData;
-struct MessagePacket recvData;
+struct DataPacket sendData;
+struct DataPacket recvData;
 
 // Protocol signature for detecting incompatible firmware versions.
 // Calculated from packet sizes and message type counts at compile time.
 const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
   sizeof(CommandPacket),         // cmd_packet_size
-  sizeof(MessagePacket),         // msg_packet_size
+  sizeof(DataPacket),            // data_packet_size
   sizeof(PackPrefs),             // pack_prefs_size
   sizeof(WandPrefs),             // wand_prefs_size
   sizeof(SmokePrefs),            // smoke_prefs_size
   sizeof(WandSyncData),          // wand_sync_size
   sizeof(AttenuatorSyncData),    // atten_sync_size
-  P_NO_OP,                       // pack_msg_max
-  W_NO_OP,                       // wand_msg_max
-  A_NO_OP                        // api_msg_max
+  A_CMD_MAX                      // api_cmd_max
 );
 
 /*
@@ -74,15 +74,17 @@ const uint16_t PROTOCOL_SIGNATURE = calculateProtocolSignature(
 void getWandPrefsObject() {
   sendDebug(F("Getting Wand Preferences"));
 
-  uint8_t i_eeprom_volume_master_percentage = getVolumePercentage(i_volume_master_eeprom);
+  uint8_t i_eeprom_volume_master_percentage = AudioCore::getVolumePercentage(i_volume_master_eeprom, b_audio_boost);
 
   // Return an indication of whether the device is an ESP32 or not.
 #ifdef ESP32
   wandConfig.isESP32 = true;
+  wandConfig.enableWiFiDefault = WIFI_BOOT_MODE == WIFI_ENABLED;
   wandConfig.isWiFiEnabled = wirelessMgr->isWifiActive(); // Set true if Wifi is physically enabled.
   wandConfig.resetWifiPassword = false; // Always set to false to prevent repeated resets.
 #else
   wandConfig.isESP32 = false;
+  wandConfig.enableWiFiDefault = false;
   wandConfig.isWiFiEnabled = false;
   wandConfig.resetWifiPassword = false;
 #endif
@@ -100,12 +102,15 @@ void getWandPrefsObject() {
   wandConfig.quickVenting = b_quick_vent;
   wandConfig.rgbVentEnabled = b_rgb_vent_light;
   wandConfig.rgbVentColours = b_vent_light_stream_colours;
+  wandConfig.rgbClippardEnable = b_rgb_clippard;
+  wandConfig.rgbTopHatEnable = b_rgb_top_hat;
   wandConfig.autoVentLight = b_vent_light_control;
   wandConfig.wandBeepLoop = b_beep_loop;
   wandConfig.wandBootError = b_wand_boot_errors;
   wandConfig.extraProtonSounds = b_stream_effects;
   wandConfig.audioVolumeBoosted = b_audio_boost;
   wandConfig.gpstarAudioLed = b_gpstar_audio_led_enabled;
+  wandConfig.vuColorTheme = vuMeter->getColorTheme();
 
   switch(WAND_YEAR_MODE) {
     case YEAR_DEFAULT:
@@ -198,25 +203,59 @@ void getWandPrefsObject() {
   }
 }
 
+void getSmokePrefsObject() {
+  sendDebug(F("Getting Smoke Preferences"));
+
+  // Determines whether overheating is enabled for a power level.
+  smokeConfig.overheatLevel5 = b_overheat_level_5;
+  smokeConfig.overheatLevel4 = b_overheat_level_4;
+  smokeConfig.overheatLevel3 = b_overheat_level_3;
+  smokeConfig.overheatLevel2 = b_overheat_level_2;
+  smokeConfig.overheatLevel1 = b_overheat_level_1;
+
+  // Time (seconds) before an overheat event takes place by level.
+  smokeConfig.overheatDelay5 = (uint8_t)(i_ms_overheat_initiate_level_5 / 1000);
+  smokeConfig.overheatDelay4 = (uint8_t)(i_ms_overheat_initiate_level_4 / 1000);
+  smokeConfig.overheatDelay3 = (uint8_t)(i_ms_overheat_initiate_level_3 / 1000);
+  smokeConfig.overheatDelay2 = (uint8_t)(i_ms_overheat_initiate_level_2 / 1000);
+  smokeConfig.overheatDelay1 = (uint8_t)(i_ms_overheat_initiate_level_1 / 1000);
+}
+
 /*
  * Serial API Communication Handlers
  */
 
  // Helper function to check if a command is excluded from WebSocket notifications.
-bool isExcludedCommand(uint8_t i_command) {
-  return i_command == W_HANDSHAKE ||
-         i_command == W_SYNC_NOW ||
-         i_command == W_SYNCHRONIZED ||
-         i_command == W_SAVE_CONFIG_EEPROM_SETTINGS ||
-         i_command == W_CLEAR_CONFIG_EEPROM_SETTINGS ||
-         i_command == W_SAVE_LED_EEPROM_SETTINGS ||
-         i_command == W_CLEAR_LED_EEPROM_SETTINGS ||
-         i_command == W_SEND_PREFERENCES_WAND ||
-         i_command == W_SEND_PREFERENCES_SMOKE;
+bool isExcludedCommand(uint16_t i_command) {
+  return i_command == A_HANDSHAKE ||
+         i_command == A_SYNC_WAND ||
+         i_command == A_SYNCHRONIZED ||
+         i_command == A_SAVE_CONFIG_EEPROM_SETTINGS ||
+         i_command == A_CLEAR_CONFIG_EEPROM_SETTINGS ||
+         i_command == A_SAVE_LED_EEPROM_SETTINGS ||
+         i_command == A_CLEAR_LED_EEPROM_SETTINGS ||
+         i_command == A_SEND_PREFERENCES_WAND ||
+         i_command == A_SEND_PREFERENCES_SMOKE;
 }
 
+// Sends the latest orientation to the pack as its own packet type.
+#ifdef ESP32
+void sendWandOrientation() {
+  if(b_wand_standalone) {
+    return;
+  }
+
+  OrientationPacket orientation = {
+    spatialData.quaternion[0], spatialData.quaternion[1],
+    spatialData.quaternion[2], spatialData.quaternion[3],
+    spatialData.roll, spatialData.pitch, spatialData.yaw
+  };
+  packComs.sendData(packComs.txObj(orientation), (uint8_t) PACKET_MOTION);
+}
+#endif
+
 // Outgoing commands to the pack.
-void wandSerialSend(uint8_t i_command, uint16_t i_value) {
+void packSerialSend(uint16_t i_command, uint16_t i_value) {
   uint16_t i_send_size = 0;
 
 #ifdef ESP32
@@ -234,84 +273,42 @@ void wandSerialSend(uint8_t i_command, uint16_t i_value) {
 
   // sendDebug(String(F("Command to Pack: ")) + String(i_command));
 
-  sendCmd.s = W_COM_START;
-  sendCmd.c = i_command;
-  sendCmd.d1 = i_value;
-  sendCmd.e = W_COM_END;
-
-  if(WAND_CONN_STATE == PACK_CONNECTED) {
-    // Once connected, each send of data should restart the timer.
-    ms_handshake.restart();
-  }
-
-  i_send_size = packComs.txObj(sendCmd);
-  packComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
-}
-// Override function to handle calls with a single parameter.
-void wandSerialSend(uint8_t i_command) {
-  wandSerialSend(i_command, 0);
-}
-
-// Outgoing payloads to the pack.
-void wandSerialSendData(uint8_t i_message) {
-  uint16_t i_send_size = 0;
-
-#ifdef ESP32
-  // Send latest status to the WebSocket (ESP32 only), skipping this action on certain commands.
-  // We make a special case for a disconnected pack, or one in standalone mode, so that the WebSocket gets updates.
-  if((WAND_CONN_STATE == PACK_DISCONNECTED || WAND_CONN_STATE == NC_BENCHTEST) && !isExcludedCommand(i_message)) {
-    notifyWSClients();
-  }
-#endif
-
-  // Leave when a pack is not intended to be connected.
-  if(b_wand_standalone) {
-    return;
-  }
-
-  sendDebug(String(F("Data to Pack: ")) + String(i_message));
-
-  sendData.s = W_COM_START;
-  sendData.m = i_message;
-  sendData.e = W_COM_END;
-
-  // Set all elements of the data array to 0
-  memset(sendData.d, 0, sizeof(sendData.d));
-
-  switch(i_message) {
-    case W_SEND_PREFERENCES_WAND:
+  switch(i_command) {
+    case A_SEND_PREFERENCES_WAND:
       getWandPrefsObject(); // Call common function (also used by local web UI)
       i_send_size = packComs.txObj(wandConfig);
       packComs.sendData(i_send_size, (uint8_t) PACKET_WAND);
     break;
 
-    case W_SEND_PREFERENCES_SMOKE:
-      // Determines whether overheating is enabled for a power level.
-      smokeConfig.overheatLevel5 = b_overheat_level_5;
-      smokeConfig.overheatLevel4 = b_overheat_level_4;
-      smokeConfig.overheatLevel3 = b_overheat_level_3;
-      smokeConfig.overheatLevel2 = b_overheat_level_2;
-      smokeConfig.overheatLevel1 = b_overheat_level_1;
-
-      // Time (seconds) before an overheat event takes place by level.
-      smokeConfig.overheatDelay5 = (uint8_t)(i_ms_overheat_initiate_level_5 / 1000);
-      smokeConfig.overheatDelay4 = (uint8_t)(i_ms_overheat_initiate_level_4 / 1000);
-      smokeConfig.overheatDelay3 = (uint8_t)(i_ms_overheat_initiate_level_3 / 1000);
-      smokeConfig.overheatDelay2 = (uint8_t)(i_ms_overheat_initiate_level_2 / 1000);
-      smokeConfig.overheatDelay1 = (uint8_t)(i_ms_overheat_initiate_level_1 / 1000);
-
+    case A_SEND_PREFERENCES_SMOKE:
+      getSmokePrefsObject(); // Call common function (also used by local web UI)
       i_send_size = packComs.txObj(smokeConfig);
       packComs.sendData(i_send_size, (uint8_t) PACKET_SMOKE);
     break;
 
     default:
-      // No-op for all other actions.
+      sendCmd.s = A_COM_START;
+      sendCmd.c = i_command;
+      sendCmd.d1 = i_value;
+      sendCmd.e = A_COM_END;
+
+      if(WAND_CONN_STATE == PACK_CONNECTED) {
+        // Once connected, each send of data should restart the timer.
+        ms_handshake.restart();
+      }
+
+      i_send_size = packComs.txObj(sendCmd);
+      packComs.sendData(i_send_size, (uint8_t) PACKET_COMMAND);
     break;
   }
 }
+// Override function to handle calls with a single parameter.
+void packSerialSend(uint16_t i_command) {
+  packSerialSend(i_command, 0);
+}
 
 // Forward function declarations.
-bool handlePackCommand(uint8_t i_command, uint16_t i_value);
+bool handlePackCommand(uint16_t i_command, uint16_t i_value);
 
 // Perform update of the wand preferences based on the current configuration object.
 void handleWandPrefsUpdate() {
@@ -335,6 +332,11 @@ void handleWandPrefsUpdate() {
   b_overheat_enabled = wandConfig.overheatEnabled;
   i_spectral_wand_custom_colour = wandConfig.ledWandHue;
   i_spectral_wand_custom_saturation = wandConfig.ledWandSat;
+
+  // Transfer custom color to the Lighting library for both barrel and vent light
+  LED_HSV barrelCustom = {i_spectral_wand_custom_colour, i_spectral_wand_custom_saturation, 255};
+  LightingManager::getInstance(CHAIN_BARREL).setCustomColorHSV(barrelCustom);
+  LightingManager::getInstance(CHAIN_VENT).setCustomColorHSV(barrelCustom);
 
   // Set the updated stream mode flags.
   gpstarWand.setStreamModeOpts(wandConfig.streamFlags);
@@ -405,13 +407,13 @@ void handleWandPrefsUpdate() {
     default:
       // First set into VG mode with default stream flags.
       gpstarWand.setFiringModeVG();
-      wandSerialSend(W_SET_FIRING_MODE, FLAG_VG_MODE); // Tell the pack about the change.
+      packSerialSend(A_SET_FIRING_MODE, FLAG_VG_MODE); // Tell the pack about the change.
     break;
 
     case 1:
       // Cross the Streams (CTS)
       gpstarWand.setFiringModeCTS();
-      wandSerialSend(W_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
+      packSerialSend(A_SET_FIRING_MODE, FLAG_CTS_MODE); // Tell the pack about the change.
 
       if(gpstarWand.setStreamMode(PROTON)) {
         streamModeCheck();
@@ -421,7 +423,7 @@ void handleWandPrefsUpdate() {
     case 3:
       // CTS Mix
       gpstarWand.setFiringModeCTSMix();
-      wandSerialSend(W_SET_FIRING_MODE, FLAG_CTS_MIX_MODE); // Tell the pack about the change.
+      packSerialSend(A_SET_FIRING_MODE, FLAG_CTS_MIX_MODE); // Tell the pack about the change.
 
       if(gpstarWand.setStreamMode(PROTON)) {
         streamModeCheck();
@@ -481,11 +483,14 @@ void handleWandPrefsUpdate() {
   b_rgb_vent_light = wandConfig.rgbVentEnabled;
   #endif
   b_vent_light_stream_colours = wandConfig.rgbVentColours;
+  b_rgb_clippard = wandConfig.rgbClippardEnable;
+  b_rgb_top_hat = wandConfig.rgbTopHatEnable;
   b_vent_light_control = wandConfig.autoVentLight;
   b_beep_loop = wandConfig.wandBeepLoop;
   b_wand_boot_errors = wandConfig.wandBootError;
   b_stream_effects = wandConfig.extraProtonSounds;
   b_gpstar_audio_led_enabled = wandConfig.gpstarAudioLed;
+  setVUColorTheme(wandConfig.vuColorTheme);
 
   switch(wandConfig.defaultYearModeWand) {
     case 1:
@@ -570,7 +575,7 @@ void handleWandPrefsUpdate() {
   // Update and reset wand components.
   setAudioLED(b_gpstar_audio_led_enabled);
   toggleAudioBoost(wandConfig.audioVolumeBoosted);
-  i_volume_master_eeprom = getGainValue(wandConfig.defaultWandVolume);
+  i_volume_master_eeprom = AudioCore::getGainValue(wandConfig.defaultWandVolume, b_audio_boost);
   bargraphYearModeUpdate();
   updateOverheatLevels();
   resetWhiteLEDBlinkRate();
@@ -580,7 +585,7 @@ void handleWandPrefsUpdate() {
   playEffect(S_BEEPS);
 
   // Inform the pack of our current stream flags.
-  wandSerialSend(W_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
+  packSerialSend(A_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
 
 #ifdef ESP32
   if(wandConfig.resetWifiPassword) {
@@ -591,7 +596,12 @@ void handleWandPrefsUpdate() {
     wandConfig.resetWifiPassword = false;
   }
 
-  if(wandConfig.isWiFiEnabled) {
+  WIFI_BOOT_MODE = wandConfig.enableWiFiDefault ? WIFI_ENABLED : WIFI_DISABLED;
+  if(WIFI_BOOT_MODE == WIFI_ENABLED) {
+    WIFI_USER_MODE = WIFI_ENABLED;
+    restartWireless();
+  }
+  else if(wandConfig.isWiFiEnabled) {
     // Flag indicates WiFi should be enabled, whether by default or user choice.
     if(WIFI_USER_MODE != WIFI_ENABLED && !wirelessMgr->isWifiActive()) {
       // If the WiFi user-mode is default or disabled, and WiFi is not already active,
@@ -628,210 +638,280 @@ void checkPack() {
       switch(i_packet_id) {
         case PACKET_COMMAND:
           packComs.rxObj(recvCmd);
-          if(recvCmd.c > 0 && recvCmd.s == P_COM_START && recvCmd.e == P_COM_END) {
-            sendDebug(String(F("Recv. Command: ")) + String(recvCmd.c));
-            if(handlePackCommand(recvCmd.c, recvCmd.d1)) {
-              // Begin timer for future keepalive handshakes from the wand.
-              ms_handshake.start(i_heartbeat_delay);
-
-              // Turn off the sync indicator LED as the sync is completed.
-              ventTopLightControl(false);
-              digitalWriteFast(WAND_STATUS_LED_PIN, LOW);
-
-              // Indicate that a pack is now connected.
-              WAND_CONN_STATE = PACK_CONNECTED;
-
-              // Set the first boot variable to 10 to make sure this doesn't run twice.
-              i_boot_connection_count = 10;
-
-              // Disable the built-in wifi as the pack now handles it.
-              #ifdef ESP32
-              if(WIFI_USER_MODE == WIFI_DEFAULT) {
-                WIFI_USER_MODE = WIFI_DISABLED; // Disable WiFi as the Pack handles it.
-              }
-              #endif
-            }
-          }
-          else if(recvCmd.s == W_COM_START && recvCmd.c == W_SYNC_NOW && recvCmd.d1 == PROTOCOL_SIGNATURE && recvCmd.e == W_COM_END) {
-            // We just received our own heartbeat echoed back, so switch to standalone mode.
-            toggleStandaloneMode(true);
-
-            // Immediately exit the serial data functions.
-            return;
-          }
         break;
-
         case PACKET_DATA:
           packComs.rxObj(recvData);
-          if(recvData.m > 0 && recvData.s == P_COM_START && recvData.e == P_COM_END) {
-            sendDebug(String(F("Recv. Message: ")) + String(recvData.m));
-
-            switch(recvData.m) {
-              default:
-                // Nothing here yet.
-              break;
-            }
-          }
         break;
-
         case PACKET_WAND:
           packComs.rxObj(wandConfig);
-          sendDebug(F("Recv. Wand Config"));
-
-          // Writes new preferences back to runtime variables.
-          // This action does not save changes to the EEPROM!
-          handleWandPrefsUpdate();
         break;
-
         case PACKET_SMOKE:
           packComs.rxObj(smokeConfig);
-          sendDebug(F("Recv. Smoke Config"));
-
-          // Writes new preferences back to runtime variables.
-          // This action does not save changes to the EEPROM!
-          b_overheat_level_5 = smokeConfig.overheatLevel5;
-          b_overheat_level_4 = smokeConfig.overheatLevel4;
-          b_overheat_level_3 = smokeConfig.overheatLevel3;
-          b_overheat_level_2 = smokeConfig.overheatLevel2;
-          b_overheat_level_1 = smokeConfig.overheatLevel1;
-
-          // Values are sent as seconds, must convert to milliseconds.
-          i_ms_overheat_initiate_level_5 = smokeConfig.overheatDelay5 * 1000;
-          i_ms_overheat_initiate_level_4 = smokeConfig.overheatDelay4 * 1000;
-          i_ms_overheat_initiate_level_3 = smokeConfig.overheatDelay3 * 1000;
-          i_ms_overheat_initiate_level_2 = smokeConfig.overheatDelay2 * 1000;
-          i_ms_overheat_initiate_level_1 = smokeConfig.overheatDelay1 * 1000;
-
-          // Update and reset wand components.
-          updateOverheatLevels();
         break;
-
         case PACKET_SYNC:
           packComs.rxObj(wandSyncData);
-          sendDebug(F("Recv. Sync Payload"));
-
-          // Set whether the Proton Pack is currently on or off.
-          if(wandSyncData.packOn) {
-            // Pack is on.
-            b_pack_on = true;
-          }
-          else {
-            // Pack is off.
-            if(b_pack_on) {
-              // Turn wand off.
-              if(WAND_STATUS != MODE_OFF) {
-                if(WAND_STATUS == MODE_ERROR) {
-                  b_wand_mash_lockout = false;
-                  wandOff();
-                }
-                else {
-                  b_wand_mash_lockout = false;
-                  WAND_ACTION_STATUS = ACTION_OFF;
-                }
-              }
-            }
-
-            b_pack_on = false;
-          }
-
-          // Import sync data into DeviceState using centralized method
-          gpstarWand.importData(wandSyncData);
-
-          vgModeCheck(); // Re-check VG/CTS mode.
-
-          // Set whether the switch under the ion arm is on or off.
-          changeIonArmSwitchState(wandSyncData.ionArmSwitch);
-
-          // Reset the bargraph now that we have our gpstarWand.systemMode and gpstarWand.systemTheme set.
-          bargraphYearModeUpdate();
-
-          // Reset the white LED blink rate in case we changed wand year.
-          resetWhiteLEDBlinkRate();
-
-          // Set up master vibration switch if not configured to override it.
-          if(VIBRATION_MODE_EEPROM == VIBRATION_DEFAULT) {
-            b_vibration_switch_on = wandSyncData.vibrationToggle;
-          }
-
-          // Update cyclotron lid status.
-          b_pack_cyclotron_lid_on = wandSyncData.cyclotronLidState;
-
-          // Update pack board audio revision.
-          i_pack_audio_version = wandSyncData.packAudioVersion;
-
-          // Update music status.
-          b_repeat_track = wandSyncData.repeatMusicTrack;
-          b_shuffle_tracks = wandSyncData.shuffleMusicTracks;
-          switch(wandSyncData.musicStatus) {
-            case 1:
-            default:
-              // Music stopped.
-              b_playing_music = false;
-              b_music_paused = false;
-            break;
-            case 2:
-              // Music started.
-              b_playing_music = true;
-              b_music_paused = false;
-            break;
-            case 3:
-              // Music resumed.
-              b_playing_music = true;
-              b_music_paused = false;
-            break;
-            case 4:
-              // Music paused.
-              b_playing_music = true;
-              b_music_paused = true;
-            break;
-          }
-
-          // Set the percentage volume.
-          i_volume_effects_percentage = wandSyncData.effectsVolume;
-
-          // Set the decibel volume.
-          i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
-          updateEffectsVolume();
-
-          if(wandSyncData.masterMuted) {
-            // Remember the current master volume level.
-            i_volume_revert = i_volume_master;
-
-            // The pack is telling us to be silent.
-            i_volume_master = i_volume_abs_min;
-            updateMasterVolume();
-          }
         break;
       }
+
+      handlePacket(i_packet_id);
+      return;
     }
   }
 }
 
-bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
+void handlePacket(uint8_t i_packet_type) {
+  // Take action based on the packet type and extracted data object.
+  switch(i_packet_type) {
+    case PACKET_COMMAND:
+      // Immediately and always check for a loopback echo FIRST before general command handler, and assuming it came from the Proton Pack.
+      if(recvCmd.s == A_COM_START && recvCmd.c == A_SYNC_WAND && recvCmd.d1 == PROTOCOL_SIGNATURE && recvCmd.e == A_COM_END) {
+        // The user shorted the Tx/Rx pins on the Neutrona Wand, creating a loopback (echo) of the request to start synchronization.
+        // This is a special case where the wand is not connected to a Proton Pack, but the user wants to use it in standalone mode.
+        toggleStandaloneMode(true);
+
+        // Immediately exit the serial data functions because there is no true hardware serial connection.
+        return;
+      }
+      // Handle all other commands from the pack which are a non-zero value.
+      else if(recvCmd.c > 0 && recvCmd.s == A_COM_START && recvCmd.e == A_COM_END) {
+        sendDebug(String(F("Recv. Command: ")) + String(recvCmd.c));
+        if(handlePackCommand(recvCmd.c, recvCmd.d1)) {
+          // Begin timer for future keepalive handshakes from the wand.
+          ms_handshake.start(i_heartbeat_delay);
+
+          // Turn off the sync indicator LED as the sync is completed.
+          ventTopLightControl(false);
+          digitalWriteFast(WAND_STATUS_LED_PIN, LOW);
+
+          // Indicate that a pack is now connected.
+          WAND_CONN_STATE = PACK_CONNECTED;
+
+          // Set the first boot variable to 10 to make sure this doesn't run twice.
+          i_boot_connection_count = 10;
+
+          // Disable the built-in wifi as the pack now handles it.
+          #ifdef ESP32
+          if(WIFI_USER_MODE == WIFI_DEFAULT) {
+            WIFI_USER_MODE = WIFI_DISABLED; // Disable WiFi as the Pack handles it.
+          }
+          #endif
+        }
+      }
+    break;
+
+    case PACKET_DATA:
+      if(recvData.c > 0 && recvData.s == A_COM_START && recvData.e == A_COM_END) {
+        sendDebug(String(F("Recv. Message: ")) + String(recvData.c));
+
+        switch(recvData.c) {
+          case A_MUSIC_VU:
+            // d[0] = raw VU, d[1] = zone, d[2] = normalized position.
+            if(vuMeter->isVUActive()) {
+              vuMeter->update(recvData.d[0], recvData.d[1], recvData.d[2]);
+            }
+            
+          #ifdef ESP32
+            // Always forward VU data to web clients for UI display
+            sendMusicVU(recvData.d[0], recvData.d[1], recvData.d[2]);
+          #endif
+          break;
+
+          default:
+            // Nothing here yet.
+          break;
+        }
+      }
+    break;
+
+    case PACKET_WAND:
+      sendDebug(F("Recv. Wand Config"));
+
+      // Writes new preferences back to runtime variables.
+      // This action does not save changes to the EEPROM!
+      handleWandPrefsUpdate();
+    break;
+
+    case PACKET_SMOKE:
+      sendDebug(F("Recv. Smoke Config"));
+
+      // Writes new preferences back to runtime variables.
+      // This action does not save changes to the EEPROM!
+      b_overheat_level_5 = smokeConfig.overheatLevel5;
+      b_overheat_level_4 = smokeConfig.overheatLevel4;
+      b_overheat_level_3 = smokeConfig.overheatLevel3;
+      b_overheat_level_2 = smokeConfig.overheatLevel2;
+      b_overheat_level_1 = smokeConfig.overheatLevel1;
+
+      // Values are sent as seconds, must convert to milliseconds.
+      i_ms_overheat_initiate_level_5 = smokeConfig.overheatDelay5 * 1000;
+      i_ms_overheat_initiate_level_4 = smokeConfig.overheatDelay4 * 1000;
+      i_ms_overheat_initiate_level_3 = smokeConfig.overheatDelay3 * 1000;
+      i_ms_overheat_initiate_level_2 = smokeConfig.overheatDelay2 * 1000;
+      i_ms_overheat_initiate_level_1 = smokeConfig.overheatDelay1 * 1000;
+
+      // Update and reset wand components.
+      updateOverheatLevels();
+    break;
+
+    case PACKET_SYNC:
+      sendDebug(F("Recv. Sync Payload"));
+
+      // Set whether the Proton Pack is currently on or off.
+      if(wandSyncData.packOn) {
+        if(!b_pack_on && WAND_STATUS == MODE_OFF && vuMeter->hasDisplayed()) {
+          // Sync told us the pack is on but we have not yet reflected that state.
+          vuMeter->clear();
+        }
+
+        // Pack is on.
+        b_pack_on = true;
+      }
+      else {
+        // Pack is off.
+        if(b_pack_on) {
+          // Turn wand off.
+          if(WAND_STATUS != MODE_OFF) {
+            if(WAND_STATUS == MODE_ERROR) {
+              b_wand_mash_lockout = false;
+              wandOff();
+            }
+            else {
+              b_wand_mash_lockout = false;
+              WAND_ACTION_STATUS = ACTION_OFF;
+            }
+          }
+        }
+
+        // Reset our power-on indicator in case it is currently blinking.
+        if(ms_power_indicator.isRunning()) {
+          setClippardLED(false);
+        }
+        setPowerOnReminder(true);
+        b_pack_on = false;
+      }
+
+      // Import sync data into DeviceState using centralized method
+      gpstarWand.importData(wandSyncData);
+      i_pack_vibration_level = wandSyncData.packVibrationLevel;
+
+      vgModeCheck(); // Re-check VG/CTS mode.
+
+      // Set whether the switch under the ion arm is on or off.
+      changeIonArmSwitchState(wandSyncData.ionArmSwitch);
+
+      // Reset the bargraph now that we have our gpstarWand.systemMode and gpstarWand.systemTheme set.
+      bargraphYearModeUpdate();
+
+      // Reset the white LED blink rate in case we changed wand year.
+      resetWhiteLEDBlinkRate();
+
+      // Set up master vibration switch if not configured to override it.
+      if(VIBRATION_MODE_EEPROM == VIBRATION_DEFAULT) {
+        b_vibration_switch_on = wandSyncData.vibrationToggle;
+      }
+
+      // Update cyclotron lid status.
+      b_pack_cyclotron_lid_on = wandSyncData.cyclotronLidState;
+
+      // Update pack board audio revision.
+      i_pack_audio_version = wandSyncData.packAudioVersion;
+
+      // Update music status.
+      b_repeat_track = wandSyncData.repeatMusicTrack;
+      b_shuffle_tracks = wandSyncData.shuffleMusicTracks;
+      switch(wandSyncData.musicStatus) {
+        case 1:
+        default:
+          // Music stopped.
+          b_playing_music = false;
+          clearMusicVU();
+          b_music_paused = false;
+        break;
+        case 2:
+          // Music started.
+          b_playing_music = true;
+          b_music_paused = false;
+        break;
+        case 3:
+          // Music resumed.
+          b_playing_music = true;
+          b_music_paused = false;
+        break;
+        case 4:
+          // Music paused.
+          b_playing_music = true;
+          b_music_paused = true;
+        break;
+      }
+
+      // Set the percentage volume.
+      i_volume_effects_percentage = wandSyncData.effectsVolume;
+
+      // Set the decibel volume.
+      i_volume_effects = MINIMUM_VOLUME - (MINIMUM_VOLUME * i_volume_effects_percentage / 100);
+      updateEffectsVolume();
+
+      if(wandSyncData.masterMuted) {
+        // Remember the current master volume level.
+        i_volume_revert = i_volume_master;
+
+        // The pack is telling us to be silent.
+        i_volume_master = i_volume_abs_min;
+        updateMasterVolume();
+      }
+    break;
+  }
+}
+
+bool handlePackCommand(uint16_t i_command, uint16_t i_value) {
   // This function returns true only when the synchronization process is completed.
   (void)(i_value); // Suppress unused variable warning.
 
   switch(i_command) {
-    case P_HANDSHAKE:
+    case A_PACK_VIBRATION:
+      if(i_value <= 255) {
+        i_pack_vibration_level = (uint8_t)i_value;
+      }
+      else {
+        sendDebug(F("Invalid pack vibration level"));
+      }
+    break;
+
+#ifdef ESP32
+    case A_REQUEST_WAND_ORIENTATION:
+      b_send_wand_orientation = true;
+    break;
+#endif
+
+    case A_HANDSHAKE:
       // Check protocol signature to ensure firmware compatibility.
       if(i_value != PROTOCOL_SIGNATURE) {
         sendDebug(F("Pack protocol mismatch!"));
         WAND_CONN_STATE = PACK_MISMATCH;
+        if(!ms_packsync.isRunning()) {
+          ms_packsync.start(0); // Restart the pack sync timer
+        }
+        #ifdef ESP32
+        if(WIFI_USER_MODE == WIFI_DISABLED) {
+          // Switch the WiFi mode back to default just in case.
+          WIFI_USER_MODE = WIFI_DEFAULT;
+        }
+        #endif
         return false; // Block sync due to incompatible firmware.
       }
 
       // The pack is asking us if we are still here so respond accordingly.
       if(WAND_CONN_STATE != PACK_CONNECTED) {
         // If still waiting for the pack, trigger an immediate synchronization.
-        wandSerialSend(W_SYNC_NOW, PROTOCOL_SIGNATURE);
+        packSerialSend(A_SYNC_WAND, PROTOCOL_SIGNATURE);
       }
       else {
         // The wand had already synchronized with the pack, so respond with handshake.
-        wandSerialSend(W_HANDSHAKE, PROTOCOL_SIGNATURE);
+        packSerialSend(A_HANDSHAKE, PROTOCOL_SIGNATURE);
       }
     break;
 
-    case P_SYNC_START:
+    case A_SYNC_START:
       sendDebug(F("Pack Sync Start"));
 
       if(i_value == 1) {
@@ -843,17 +923,21 @@ bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
       ms_packsync.stop();
     break;
 
-    case P_SYNC_END:
+    case A_SYNC_END:
       sendDebug(F("Pack Sync End"));
 
+      // Start control-state comparisons from the default after every synchronization.
+      deserializeWandControlState(0, wandControlState);
+      deserializeWandControlState(0, lastWandControlState);
+
       // Acknowledgement that the wand is now synchronized.
-      wandSerialSend(W_SYNCHRONIZED);
+      packSerialSend(A_SYNCHRONIZED);
 
       // Inform the pack of our audio configuration.
-      wandSerialSend(W_WAND_AUDIO_VERSION, i_audio_version);
+      packSerialSend(A_WAND_AUDIO_VERSION, i_audio_version);
 
       // Inform the pack of our current stream flags.
-      wandSerialSend(W_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
+      packSerialSend(A_STREAM_FLAGS, gpstarWand.getStreamModeOpts());
 
       // If pack is off, switch to our default stream mode before proceeding.
       if(!b_pack_on) {
@@ -868,16 +952,16 @@ bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
       else {
         if(gpstarWand.isFiringModeCTS()) {
           // If we are in CTS or CTS Mix, make sure the pack knows.
-          wandSerialSend(W_SET_FIRING_MODE, gpstarWand.isFiringModeCTSMix() ? FLAG_CTS_MIX_MODE : FLAG_CTS_MODE); // Tell the pack about the change.
+          packSerialSend(A_SET_FIRING_MODE, gpstarWand.isFiringModeCTSMix() ? FLAG_CTS_MIX_MODE : FLAG_CTS_MODE); // Tell the pack about the change.
         }
         else {
           // Make sure the pack knows we are in VG mode.
-          wandSerialSend(W_SET_FIRING_MODE, FLAG_VG_MODE);
+          packSerialSend(A_SET_FIRING_MODE, FLAG_VG_MODE);
         }
       }
 
       // Tell the pack the status of the proton stream effects flag.
-      wandSerialSend(W_PROTON_STREAM_IMPACT_TOGGLE, b_stream_effects ? 4 : 3);
+      packSerialSend(A_SET_PROTON_STREAM_IMPACT, b_stream_effects ? 4 : 3);
 
       if(gpstarWand.getBarrelState() == BARREL_UNKNOWN) {
         // If the barrel state is unknown, this function will automatically report upstream.
@@ -885,13 +969,13 @@ bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
       }
       else {
         // Tell the pack the status of the Neutrona Wand barrel.
-        wandSerialSend(gpstarWand.getBarrelState() == BARREL_EXTENDED ? W_BARREL_EXTENDED : W_BARREL_RETRACTED);
+        packSerialSend(gpstarWand.getBarrelState() == BARREL_EXTENDED ? A_BARREL_EXTENDED : A_BARREL_RETRACTED);
       }
 
       return true;
     break;
 
-    case P_SYSTEM_LOCKOUT:
+    case A_SYSTEM_LOCKOUT:
       // Pack just said we need to start lockout if applicable.
       if(!b_wand_mash_lockout) {
         // Setting i_bmash_count to the max value will trigger the lockout.
@@ -899,7 +983,7 @@ bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case P_CANCEL_LOCKOUT:
+    case A_CANCEL_LOCKOUT:
       // Pack just said we need to cancel the lockout if applicable.
       if(b_wand_mash_lockout) {
         // Stopping the timer will trigger the restart sequence.
@@ -907,25 +991,25 @@ bool handlePackCommand(uint8_t i_command, uint16_t i_value) {
       }
     break;
 
-    case P_POST_FINISH:
+    case A_POST_FINISH:
       // Pack has completed the Power On Self Test sequence.
       b_pack_post_finish = true;
     break;
 
-    case P_REQUEST_BEEP_SYNC:
+    case A_REQUEST_BEEP_SYNC:
       // Pack is requesting we re-sync our beep loop, if applicable.
       b_beeping = false;
       ms_reset_sound_beep.start(0);
     break;
 
-    case P_SEND_PREFERENCES_WAND:
+    case A_SEND_PREFERENCES_WAND:
       // The pack wants the latest wand preferences.
-      wandSerialSendData(W_SEND_PREFERENCES_WAND);
+      packSerialSend(A_SEND_PREFERENCES_WAND);
     break;
 
-    case P_SEND_PREFERENCES_SMOKE:
+    case A_SEND_PREFERENCES_SMOKE:
       // The pack wants the latest smoke preferences.
-      wandSerialSendData(W_SEND_PREFERENCES_SMOKE);
+      packSerialSend(A_SEND_PREFERENCES_SMOKE);
     break;
 
     default:

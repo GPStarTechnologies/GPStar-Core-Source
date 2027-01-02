@@ -20,10 +20,6 @@
 // Required for PlatformIO
 #include <Arduino.h>
 
-// Suppress warning about SPI hardware pins
-// Define this before including <FastLED.h>
-#define FASTLED_INTERNAL
-
 // Set to 1 to enable built-in debug messages via Serial device output.
 // Use with DEBUG_SEND_TO_CONSOLE and other DEBUG_'s in Configuration.h
 #define GPSTAR_DEBUG 0
@@ -47,19 +43,8 @@
 
 // 3rd-Party Libraries
 #include <millisDelay.h>
-#include <FastLED.h>
 #include <esp_system.h>
 #include <nvs_flash.h>
-
-// Writes a debug message to the serial console or sends to the WebSocket.
-void sendDebug(const String& message) {
-  #if defined(DEBUG_SEND_TO_CONSOLE)
-    debugln(message); // Print to serial console.
-  #endif
-  #if defined(DEBUG_SEND_TO_WEBSOCKET)
-    ws.textAll(message); // Send a copy to the WebSocket.
-  #endif
-}
 
 // Shared Libraries
 #include <DeviceState.h>
@@ -70,13 +55,25 @@ void sendDebug(const String& message) {
 DeviceState gpstarSystem;
 
 // Local Files
+#include "LightConfig.h"
 #include "Configuration.h"
 #include "Header.h"
-#include "Colours.h"
 #include "Wireless.h"
 #include "Webhandler.h"
 #include "Webrouting.h"
 #include "System.h"
+
+// Writes a debug message to the serial console or sends to the WebSocket.
+void sendDebug(const String& message) {
+  #if defined(DEBUG_SEND_TO_CONSOLE)
+    debugln(message); // Print to serial console.
+  #endif
+  #if defined(DEBUG_SEND_TO_WEBSOCKET)
+    if(b_httpd_started) {
+      ws.textAll(message); // Send a copy to the WebSocket.
+    }
+  #endif
+}
 
 // Define the WirelessManager pointer globally (initialized to nullptr).
 // This matches the extern declaration in Wireless.h
@@ -125,12 +122,16 @@ void AnimationTask(void *parameter) {
       debugln(uxTaskGetStackHighWaterMark(NULL));
     #endif
 
-    // Update light animation based on websocket data (or self-test mode).
-    updateStreamColor();
-    animateLights();
+    auto& mgr = LightingManager::getInstance(); // Get a reference to the LED device (default: 0).
+    // Calculate animation speed (40% of normal) adjusted by the current wand power level.
+    float f_speed = (0.4f * wsData.wandPower);
 
-    // Update the device LEDs and restart the timer.
-    FastLED.show();
+    // Update light animation based on websocket data (or self-test mode).
+    updateStreamPalette(); // Get the current palette based on the test or stream mode.
+    mgr.fillPalette(cp_StreamPalette, f_speed); // Animate the LEDs using the palette.
+
+    // Update the device LEDs.
+    mgr.show();
 
     vTaskDelay(16 / portTICK_PERIOD_MS); // 16ms delay
   }
@@ -209,14 +210,6 @@ void WiFiManagementTask(void *parameter) {
         ms_cleanup.start(i_websocketCleanup);
       }
 
-      if(ms_apclient.remaining() < 1) {
-        // Update the current count of AP clients.
-        i_ap_client_count = WiFi.softAPgetStationNum();
-
-        // Restart timer for next count.
-        ms_apclient.start(i_apClientDelay);
-      }
-
       if(WiFi.status() == WL_CONNECTED && b_ext_wifi_started) {
         b_ext_wifi_paused = false; // Resume WiFi retries when needed.
         checkWebSocketClient(); // Always check the WebSocket client.
@@ -262,37 +255,16 @@ void WiFiSetupTask(void *parameter) {
   }
 
   // Set a visual indicator that WiFi is being configured.
-  switch(LED_COLOR_TYPE) {
-    case LED_RGB:
-      device_leds[0] = getHueAsRGB(PRIMARY_LED, C_RED, 255);
-    break;
-    case LED_GRB:
-      device_leds[0] = getHueAsGRB(PRIMARY_LED, C_RED, 255);
-    break;
-    case LED_GBR:
-    default:
-      device_leds[0] = getHueAsGBR(PRIMARY_LED, C_RED, 255);
-    break;
-  }
-  FastLED.show();
+  auto& mgr = LightingManager::getInstance();
+  mgr.setPixelColor(PRIMARY_LED, C_RED);
+  mgr.show();
 
   // Begin by setting up WiFi as a prerequisite to all else.
   if(startWiFi()) {
     if(b_local_ap_started) {
       // Indicate we've established the private network.
-      switch(LED_COLOR_TYPE) {
-        case LED_RGB:
-          device_leds[0] = getHueAsRGB(PRIMARY_LED, C_BLUE, 255);
-        break;
-        case LED_GRB:
-          device_leds[0] = getHueAsGRB(PRIMARY_LED, C_BLUE, 255);
-        break;
-        case LED_GBR:
-        default:
-          device_leds[0] = getHueAsGBR(PRIMARY_LED, C_BLUE, 255);
-        break;
-      }
-      FastLED.show();
+      mgr.setPixelColor(PRIMARY_LED, C_BLUE);
+      mgr.show();
     }
 
     // Start the local web server.
@@ -307,8 +279,8 @@ void WiFiSetupTask(void *parameter) {
   vTaskDelay(200 / portTICK_PERIOD_MS); // 200ms delay
 
   // Clear LED once we have the AP and web server started.
-  device_leds[0] = CRGB::Black;
-  FastLED.show();
+  mgr.setPixelColor(PRIMARY_LED, C_BLACK);
+  mgr.show();
 
   #if defined(DEBUG_TASK_TO_CONSOLE)
     // Get the stack high water mark for optimizing bytes allocated.
@@ -322,13 +294,12 @@ void WiFiSetupTask(void *parameter) {
 }
 
 void setup() {
-  // Device RGB LEDs for use when needed.
-  FastLED.addLeds<NEOPIXEL, DEVICE_LED_PIN>(device_leds, DEVICE_MAX_LEDS).setCorrection(TypicalLEDStrip);
-  FastLED.setMaxRefreshRate(0); // Disable FastLED's blocking 2.5ms delay.
-  FastLED.setBrightness(128); // Use a lower brightness (50%) to save power.
+  // Initialize the LED driver first
+  LightingManager::getInstance().initializeDriver();
 
-  // Update all addressable LEDs to prevent stale LED states.
-  FastLED.show();
+  // Initialize custom color in the Lighting library
+  LED_HSV customColor = {i_spectral_custom_colour, i_spectral_custom_saturation, 255};
+  LightingManager::getInstance().setCustomColorHSV(customColor);
 
   Serial.begin(115200); // Serial monitor via USB connection.
 
@@ -354,9 +325,8 @@ void setup() {
   btStop(); // Disable Bluetooth which is not needed for this hardware.
 
   // Make sure all LEDs are off and set the default palette for stream mode.
-  ms_anim_change.start(i_animation_duration); // Default animation time.
-  ledsOff();
-  updateStreamColor();
+  LightingManager::getInstance().lightsOff();
+  updateStreamPalette();
 
   // Create Preferences object to handle non-volatile storage (NVS).
   Preferences preferences;
@@ -377,13 +347,27 @@ void setup() {
           i_num_leds = 8;
         break;
       }
-      i_animation_duration = ANIMATION_DURATION_MS / i_num_leds;
     }
     if(preferences.isKey("ledType")) {
-      LED_COLOR_TYPE = (LED_COLOR_TYPES)preferences.getUChar("ledType", (uint8_t)LED_GBR);
+      LED_COLOR_TYPE = (ColorOrder)preferences.getUChar("ledType", (uint8_t)ORDER_GBR);
+    }
+    if(preferences.isKey("maxBrightness")) {
+      i_max_brightness = preferences.getUChar("maxBrightness", 255);
+    }
+    if(preferences.isKey("defaultPower")) {
+      i_default_wand_power = preferences.getUChar("defaultPower", 1);
+    }
+    if(preferences.isKey("invertDirection")) {
+      b_invert_direction = preferences.getBool("invertDirection", false);
     }
     preferences.end();
   }
+
+  // Sync the user's stored color order to the Lighting library for the default device slot (0).
+  LightingManager::getInstance().setColorOrder(LED_COLOR_TYPE);
+
+  // Set the default power level for animations.
+  wsData.wandPower = i_default_wand_power;
 
   // Prepare the on-board RGB LED to be used as an output pin for indication.
   digitalWrite(BUILT_IN_LED, LOW); // Turn off the built-in LED.
@@ -415,14 +399,14 @@ void setup() {
   vTaskDelay(100 / portTICK_PERIOD_MS); // Delay for 100ms to avoid competition.
 
   // Create a single-run setup task with the highest priority for WiFi/WebServer startup.
-  xTaskCreatePinnedToCore(WiFiSetupTask, "WiFiSetupTask", 4096, NULL, 3, &WiFiSetupTaskHandle, 1);
+  xTaskCreatePinnedToCore(WiFiSetupTask, "WiFiSetupTask", 4096, NULL, 5, &WiFiSetupTaskHandle, 0);
 
   // Delay all lower priority tasks until WiFi and WebServer setup is done.
   vTaskDelay(200 / portTICK_PERIOD_MS); // Delay for 200ms to avoid competition.
 
   // Create tasks which utilize a loop for continuous operation (prioritized highest to lowest).
   xTaskCreatePinnedToCore(AnimationTask, "AnimationTask", 4096, NULL, 2, &AnimationTaskHandle, 1);
-  xTaskCreatePinnedToCore(WiFiManagementTask, "WiFiManagementTask", 4096, NULL, 1, &WiFiManagementTaskHandle, 0);
+  xTaskCreatePinnedToCore(WiFiManagementTask, "WiFiManagementTask", 4096, NULL, 4, &WiFiManagementTaskHandle, 0);
 
   // Create idle tasks for each core, used to estimate % busy for core.
   #if defined(DEBUG_PERFORMANCE)

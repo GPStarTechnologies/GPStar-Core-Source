@@ -1,6 +1,6 @@
 /**
  *   GPStar Proton Pack - Ghostbusters Proton Pack & Neutrona Wand.
- *   Copyright (C) 2023-2026 Michael Rajotte <michael.rajotte@gpstartechnologies.com>
+ *   Copyright (C) 2023-2026 Michael Rajotte <contact@gpstartechnologies.com>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -29,13 +29,12 @@ extern const uint16_t PROTOCOL_SIGNATURE;
 /**
  * Centralized handler for commands, allowing the Pack and Attenuator to both perform the same action.
  * This approach is applying the Command Pattern to decouple the sender from the receiver.
- * In order for this to work, the command value must come from a unique source: API_MESSAGE
  *
  * Inputs:
- *   - i_command: Command identifier (API_MESSAGE enum)
+ *   - i_command: Command identifier (API_COMMAND enum, uint16_t)
  *   - i_value: Optional value for the command (default 0)
  */
-void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
+void executeCommand(uint16_t i_command, uint16_t i_value = 0) {
   switch(i_command) {
     case A_SYNC_START:
       // Attenuator has explicitly asked to be synchronized.
@@ -43,6 +42,12 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       if(i_value != PROTOCOL_SIGNATURE) {
         sendDebug(String(F("Attenuator protocol mismatch! | Received: ")) + String(i_value) + String(F(" | Expected: ")) + String(PROTOCOL_SIGNATURE));
         ATTENUATOR_CONN_STATE = ATTENUATOR_MISMATCH;
+        #ifdef ESP32
+        if(WIFI_USER_MODE == WIFI_DISABLED) {
+          // Switch the WiFi mode back to default just in case.
+          WIFI_USER_MODE = WIFI_DEFAULT;
+        }
+        #endif
         return; // Block sync due to incompatible firmware.
       }
 
@@ -56,6 +61,12 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       if(i_value != PROTOCOL_SIGNATURE) {
         sendDebug(String(F("Attenuator protocol mismatch! | Received: ")) + String(i_value) + String(F(" | Expected: ")) + String(PROTOCOL_SIGNATURE));
         ATTENUATOR_CONN_STATE = ATTENUATOR_MISMATCH;
+        #ifdef ESP32
+        if(WIFI_USER_MODE == WIFI_DISABLED) {
+          // Switch the WiFi mode back to default just in case.
+          WIFI_USER_MODE = WIFI_DEFAULT;
+        }
+        #endif
         return; // Block sync due to incompatible firmware.
       }
 
@@ -87,7 +98,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       }
 
       // Tell the Neutrona Wand that power to the Proton Pack is on.
-      packSerialSend(P_ION_ARM_SWITCH_ON);
+      wandSerialSend(A_ION_ARM_SWITCH_ON);
 
       // Tell the Attenuator or any other device that the power to the Proton Pack is on.
       attenuatorSerialSend(A_ION_ARM_SWITCH_ON);
@@ -102,22 +113,34 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       }
 
       // Tell the Neutrona Wand that power to the Proton Pack is off.
-      packSerialSend(P_ION_ARM_SWITCH_OFF);
+      wandSerialSend(A_ION_ARM_SWITCH_OFF);
 
       // Tell the Attenuator or any other device that the power to the Proton Pack is off.
       attenuatorSerialSend(A_ION_ARM_SWITCH_OFF);
     break;
 
+    case A_ENABLE_PACK_WIFI:
+    #ifdef ESP32
+      if(WIFI_USER_MODE != WIFI_ENABLED) {
+        WIFI_USER_MODE = WIFI_ENABLED;
+      }
+    #endif
+    break;
+
+    case A_ENABLE_WAND_WIFI:
+      wandSerialSend(A_ENABLE_WAND_WIFI);
+    break;
+
     case A_WARNING_CANCELLED:
       // Tell wand to reset overheat warning.
-      packSerialSend(P_WARNING_CANCELLED);
+      wandSerialSend(A_WARNING_CANCELLED);
     break;
 
     case A_MANUAL_OVERHEAT:
       // Trigger a manual overheat vent if not already overheating/venting/in alarm state.
       if(!b_venting && !b_overheating && !b_pack_alarm) {
         if(WAND_CONN_STATE == WAND_CONNECTED) {
-          packSerialSend(P_MANUAL_OVERHEAT);
+          wandSerialSend(A_MANUAL_OVERHEAT);
         }
         else if(PACK_STATE == MODE_ON) {
           packOverheatingStart();
@@ -129,7 +152,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       // Trigger a manual quick vent if not already overheating/venting/in alarm state.
       if(!b_venting && !b_overheating && !b_pack_alarm) {
         if(WAND_CONN_STATE == WAND_CONNECTED) {
-          packSerialSend(P_MANUAL_QUICK_VENT);
+          wandSerialSend(A_MANUAL_QUICK_VENT);
         }
         else if(PACK_STATE == MODE_ON) {
           packVentingStart();
@@ -157,7 +180,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       // Simulate a lockout as if by repeated button presses on the wand.
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Tell the wand to lock us out.
-        packSerialSend(P_SYSTEM_LOCKOUT);
+        wandSerialSend(A_SYSTEM_LOCKOUT);
       }
       else {
         // No wand connected, so do it ourselves.
@@ -180,7 +203,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       // Initiate a restart of the pack after a lockout event has occurred.
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // Tell the wand to restart us.
-        packSerialSend(P_CANCEL_LOCKOUT);
+        wandSerialSend(A_CANCEL_LOCKOUT);
       }
       else {
         // No wand connected, so do it ourselves.
@@ -205,7 +228,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
         if(PACK_STATE != MODE_ON) {
           // Only play voice clips when off.
           playEffect(S_VOICE_SMOKE_ENABLED);
-          packSerialSend(P_SMOKE_ENABLED);
+          wandSerialSend(A_SET_SMOKE, 1);
         }
       }
       else {
@@ -214,7 +237,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
         if(PACK_STATE != MODE_ON) {
           // Only play voice clips when off.
           playEffect(S_VOICE_SMOKE_DISABLED);
-          packSerialSend(P_SMOKE_DISABLED);
+          wandSerialSend(A_SET_SMOKE, 0);
         }
       }
 
@@ -234,11 +257,11 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       stopEffect(S_VOICE_VIBRATION_DISABLED);
       if(b_vibration_switch_on) {
         playEffect(S_VOICE_VIBRATION_ENABLED);
-        packSerialSend(P_VIBRATION_ENABLED);
+        wandSerialSend(A_SET_WAND_VIBRATION_MODE, 1); // 1 = ALWAYS
       }
       else {
         playEffect(S_VOICE_VIBRATION_DISABLED);
-        packSerialSend(P_VIBRATION_DISABLED);
+        wandSerialSend(A_SET_WAND_VIBRATION_MODE, 3); // 3 = NEVER
       }
 
       attenuatorSerialSend(A_TOGGLE_VIBRATION, b_vibration_switch_on ? 2 : 1);
@@ -262,7 +285,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
         if(PACK_STATE != MODE_ON) {
           // Only play voice clips when off.
           playEffect(S_VOICE_CYCLOTRON_CLOCKWISE);
-          packSerialSend(P_CYCLOTRON_CLOCKWISE);
+          wandSerialSend(A_CYCLOTRON_CLOCKWISE);
         }
       }
       else {
@@ -270,7 +293,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
         if(PACK_STATE != MODE_ON) {
           // Only play voice clips when off.
           playEffect(S_VOICE_CYCLOTRON_COUNTER_CLOCKWISE);
-          packSerialSend(P_CYCLOTRON_COUNTER_CLOCKWISE);
+          wandSerialSend(A_CYCLOTRON_COUNTER_CLOCKWISE);
         }
       }
 
@@ -280,7 +303,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
     case A_TOGGLE_MUTE:
       toggleMute(i_value == 2);
       attenuatorSerialSend(A_TOGGLE_MUTE, i_volume_master == i_volume_abs_min ? 2 : 1);
-      packSerialSend(P_MASTER_AUDIO_STATUS, i_volume_master == i_volume_abs_min ? 2 : 1);
+      wandSerialSend(A_MASTER_AUDIO_STATUS, i_volume_master == i_volume_abs_min ? 2 : 1);
     break;
 
     case A_VOLUME_DECREASE:
@@ -303,7 +326,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       decreaseVolumeEffects();
 
       // Tell wand to decrease effects volume.
-      packSerialSend(P_VOLUME_SOUND_EFFECTS_DECREASE);
+      wandSerialSend(A_VOLUME_SOUND_EFFECTS_DECREASE);
     break;
 
     case A_VOLUME_SOUND_EFFECTS_INCREASE:
@@ -311,7 +334,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       increaseVolumeEffects();
 
       // Tell wand to increase effects volume.
-      packSerialSend(P_VOLUME_SOUND_EFFECTS_INCREASE);
+      wandSerialSend(A_VOLUME_SOUND_EFFECTS_INCREASE);
     break;
 
     case A_VOLUME_MUSIC_DECREASE:
@@ -360,20 +383,20 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
     case A_MUSIC_TRACK_LOOP_TOGGLE:
       toggleMusicLoop(i_value == 2);
       attenuatorSerialSend(A_MUSIC_TRACK_LOOP_TOGGLE, b_repeat_track ? 2 : 1);
-      packSerialSend(P_MUSIC_LOOP_STATUS, b_repeat_track ? 2 : 1);
+      wandSerialSend(A_MUSIC_TRACK_LOOP_STATUS, b_repeat_track ? 2 : 1);
     break;
 
     case A_MUSIC_TRACK_SHUFFLE_TOGGLE:
       toggleMusicShuffle(i_value == 2);
       attenuatorSerialSend(A_MUSIC_TRACK_SHUFFLE_TOGGLE, b_shuffle_tracks ? 2 : 1);
-      packSerialSend(P_MUSIC_SHUFFLE_STATUS, b_shuffle_tracks ? 2 : 1);
+      wandSerialSend(A_MUSIC_TRACK_SHUFFLE_STATUS, b_shuffle_tracks ? 2 : 1);
     break;
 
     case A_YEAR_1984:
       gpstarPack.setSystemTheme(SYSTEM_1984);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_1984);
+      wandSerialSend(A_YEAR_1984);
       attenuatorSerialSend(A_YEAR_1984);
       playEffect(S_VOICE_1984);
       resetRampSpeeds();
@@ -385,7 +408,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       gpstarPack.setSystemTheme(SYSTEM_1989);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_1989);
+      wandSerialSend(A_YEAR_1989);
       attenuatorSerialSend(A_YEAR_1989);
       playEffect(S_VOICE_1989);
       resetRampSpeeds();
@@ -397,7 +420,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       gpstarPack.setSystemTheme(SYSTEM_AFTERLIFE);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_AFTERLIFE);
+      wandSerialSend(A_YEAR_AFTERLIFE);
       attenuatorSerialSend(A_YEAR_AFTERLIFE);
       playEffect(S_VOICE_AFTERLIFE);
       resetRampSpeeds();
@@ -409,7 +432,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       gpstarPack.setSystemTheme(SYSTEM_FROZEN_EMPIRE);
       SYSTEM_THEME_TEMP = gpstarPack.getSystemTheme();
       b_switch_mode_override = true; // Explicit mode set, override mode toggle.
-      packSerialSend(P_YEAR_FROZEN_EMPIRE);
+      wandSerialSend(A_YEAR_FROZEN_EMPIRE);
       attenuatorSerialSend(A_YEAR_FROZEN_EMPIRE);
       playEffect(S_VOICE_FROZEN_EMPIRE);
       resetRampSpeeds();
@@ -423,7 +446,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
 
       // Propagate the stream mode change to both Attenuator and Wand.
       attenuatorSerialSend(A_SET_STREAM_MODE, gpstarPack.getStreamModeByte());
-      packSerialSend(P_SET_STREAM_MODE, gpstarPack.getStreamModeByte());
+      wandSerialSend(A_SET_STREAM_MODE, gpstarPack.getStreamModeByte());
 
       // Meson requires a more rapid-fire triggering of sound effects.
       if(gpstarPack.inStreamMode(MESON) && i_audio_version < 109) {
@@ -475,7 +498,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
                 playEffect(S_AFTERLIFE_PACK_IDLE_LOOP, true);
               }
 
-              packSerialSend(P_REQUEST_BEEP_SYNC);
+              wandSerialSend(A_REQUEST_BEEP_SYNC);
             break;
             case SYSTEM_FROZEN_EMPIRE:
               stopEffect(S_FROZEN_EMPIRE_PACK_IDLE_LOOP);
@@ -488,7 +511,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
               }
 
               if(!isBrassPack()) {
-                packSerialSend(P_REQUEST_BEEP_SYNC);
+                wandSerialSend(A_REQUEST_BEEP_SYNC);
               }
             break;
           }
@@ -558,7 +581,13 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
     case A_REQUEST_PREFERENCES_PACK:
       // If requested by the Attenuator, send back all pack EEPROM preferences.
       // This will send a data payload directly from the pack as all data is local.
-      attenuatorSendData(A_SEND_PREFERENCES_PACK);
+      attenuatorSerialSend(A_SEND_PREFERENCES_PACK);
+    break;
+
+    case A_REQUEST_WAND_ORIENTATION:
+      if(WAND_CONN_STATE == WAND_CONNECTED) {
+        wandSerialSend(A_REQUEST_WAND_ORIENTATION);
+      }
     break;
 
     case A_REQUEST_PREFERENCES_WAND:
@@ -567,7 +596,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       b_received_prefs_wand = false;
 
       if(WAND_CONN_STATE == WAND_CONNECTED) {
-        packSerialSend(P_SEND_PREFERENCES_WAND);
+        wandSerialSend(A_SEND_PREFERENCES_WAND);
       }
     break;
 
@@ -575,11 +604,11 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
       if(WAND_CONN_STATE == WAND_CONNECTED) {
         // If requested by the Attenuator, tell the wand we need its EEPROM preferences.
         // This is merely a command to the wand which tells it to send back a data payload.
-        packSerialSend(P_SEND_PREFERENCES_SMOKE);
+        wandSerialSend(A_SEND_PREFERENCES_SMOKE);
       }
       else {
         // If a wand is not connected, simply return the smoke settings from the pack.
-        attenuatorSendData(A_SEND_PREFERENCES_SMOKE);
+        attenuatorSerialSend(A_SEND_PREFERENCES_SMOKE);
       }
     break;
 
@@ -613,7 +642,7 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
 
     case A_SAVE_EEPROM_SETTINGS_WAND:
       // Commit changes to the EEPROM on the wand controller
-      packSerialSend(P_SAVE_EEPROM_WAND);
+      wandSerialSend(A_SAVE_EEPROM_SETTINGS_WAND);
 
       // Offer some feedback to the user
       stopEffect(S_VOICE_EEPROM_SAVE);
@@ -632,11 +661,38 @@ void executeCommand(uint8_t i_command, uint16_t i_value = 0) {
 
     case A_RESET_EEPROM_SETTINGS_WAND:
       // Reset the EEPROM on the wand controller
-      packSerialSend(P_RESET_EEPROM_WAND);
+      wandSerialSend(A_RESET_EEPROM_SETTINGS_WAND);
 
       // Offer some feedback to the user
       stopEffect(S_VOICE_EEPROM_ERASE);
       playEffect(S_VOICE_EEPROM_ERASE);
+    break;
+
+    case A_SET_CYCLOTRON_FADING:
+      if(i_value != 0) {
+        b_fade_cyclotron_led = i_value == 1;
+      }
+      else {
+        b_fade_cyclotron_led = !b_fade_cyclotron_led;
+      }
+
+      if(b_fade_cyclotron_led) {
+        i_1984_delay = CYCLOTRON_DELAY_TVG;
+      }
+      else {
+        clearCyclotronFades();
+      }
+    break;
+
+    case A_SET_SPECTRAL_LIGHTS:
+      if(i_value != 0) {
+        if(i_value == 1) {
+          spectralLightsOn();
+        }
+        else {
+          spectralLightsOff();
+        }
+      }
     break;
 
     default:
