@@ -1965,7 +1965,8 @@ AsyncCallbackJsonWebHandler *infraredChangeHandler = new AsyncCallbackJsonWebHan
     }
     parsedEntry.protocol = static_cast<uint8_t>(protocol);
 
-    if(protocol == IR_NEC) {
+    if(protocol == IR_NEC ||
+       (protocol == IR_NEC_RAW && commandEntries[index].protection == IR_READ_WRITE)) {
       if(!parseBytePair(entry["address"], parsedEntry.address) ||
          !parseBytePair(entry["command"], parsedEntry.command)) {
         sendInvalidRequest("Address and command must each contain two byte values from 0 to 255.");

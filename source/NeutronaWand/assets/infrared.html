@@ -281,7 +281,7 @@
       function updateProtocolFields(row) {
         var protocol = row.querySelector(".ir-protocol-select").value;
         var dataRow = row.nextElementSibling;
-        dataRow.querySelector(".ir-nec-only").hidden = protocol !== "0";
+        dataRow.querySelector(".ir-nec-only").hidden = protocol !== "0" && protocol !== "1";
         dataRow.querySelector(".ir-timing-input").hidden = protocol !== "2";
       }
 

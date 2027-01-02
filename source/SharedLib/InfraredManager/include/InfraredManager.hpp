@@ -470,6 +470,25 @@ void InfraredManager::sendConfiguredProtocolCommand(JsonDocument& jsonResult, co
       IrSender.sendNEC(necAddress, necCommand, 0);
     break;
 
+    case IR_NEC_RAW:
+      jsonResult["status"] = "success";
+      IrSender.sendNECRaw(static_cast<uint32_t>(commandEntry.address[0]) |
+                         (static_cast<uint32_t>(commandEntry.address[1]) << 8) |
+                         (static_cast<uint32_t>(commandEntry.command[0]) << 16) |
+                         (static_cast<uint32_t>(commandEntry.command[1]) << 24), 0);
+    break;
+
+    case IR_RAW_TIMINGS:
+      if(commandEntry.rawDataLength == 0 || commandEntry.rawDataLength > IR_COMMAND_RAW_MAX) {
+        jsonResult["status"] = "failure";
+        jsonResult["error"] = "Invalid raw timing length";
+        break;
+      }
+
+      jsonResult["status"] = "success";
+      IrSender.sendRaw(commandEntry.rawData, commandEntry.rawDataLength, CARRIER_KHZ);
+    break;
+
     default:
       // Unsupported protocol encountered.
       jsonResult["status"] = "failure";

@@ -893,13 +893,8 @@ void saveInfraredTriggerSettings(const IR_TRIGGER_CONFIG (&settings)[IR_TRIGGER_
   }
 
   Preferences preferences;
-  if(!preferences.begin("infrared", false)) {
-    sendDebug("Unable to open infrared preferences to save trigger settings.");
-    return;
-  }
-  size_t bytesWritten = preferences.putBytes("triggers", storedSettings, sizeof(storedSettings));
-  preferences.end();
-  if(bytesWritten != sizeof(storedSettings)) {
-    sendDebug("Unable to save infrared trigger settings.");
+  if(preferences.begin("infrared", false)) {
+    preferences.putBytes("triggers", storedSettings, sizeof(storedSettings));
+    preferences.end();
   }
 }

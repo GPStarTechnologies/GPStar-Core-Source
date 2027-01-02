@@ -143,8 +143,8 @@ struct IR_COMMAND_ENTRY {
   char name[IR_COMMAND_NAME_MAX + 1] = {}; // Command name + null terminator; empty == unused slot.
   uint8_t protocol = 0;    // Protocol for IR signaling (eg. NEC or Timings).
   uint8_t protection = 0;  // Indicate read/write ability for this entry.
-  uint8_t address[2] = {}; // NEC: Low byte first, matching captured NEC byte order.
-  uint8_t command[2] = {}; // NEC: Captured command and inverse; sendNEC uses the first byte.
+  uint8_t address[2] = {}; // NEC/NEC RAW: Low byte first, matching captured byte order.
+  uint8_t command[2] = {}; // NEC: Command and inverse; NEC RAW: Third and fourth frame bytes.
   uint16_t rawData[IR_COMMAND_RAW_MAX] = {}; // Data values (up to max) for RAW_TIMINGS protocol.
   uint16_t rawDataLength = 0; // Actual length of any raw data timings entered.
 };

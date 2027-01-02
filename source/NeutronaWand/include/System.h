@@ -1550,6 +1550,7 @@ void ctsFiringEnd() {
     sendInfraredTrigger(IR_TRIGGER_CTS_END);
   }
   IR_TRIGGERS[IR_TRIGGER_CTS_START].triggered = false;
+  IR_TRIGGERS[IR_TRIGGER_CTS_DELAY].triggered = false;
   IR_TRIGGERS[IR_TRIGGER_CTS_END].triggered = false;
 #endif
   b_firing_cross_streams = false;
